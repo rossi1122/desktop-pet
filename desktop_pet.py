@@ -24,6 +24,8 @@ import urllib.request
 import zipfile
 import py_compile
 import subprocess
+import ssl
+import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir
@@ -70,6 +72,17 @@ DEFAULT_SETTINGS = {
     "_device_rules 範例": [["WH-1000XM5", "overear"], ["Realtek", "wired"]],
     "auto_update": True,
     "update_check_hours": 3,
+    "weather_outfit": True,
+    "outfit_mode": "auto",
+    "_outfit_mode 可用值": "auto(依溫度) / short(短袖) / long(長袖) / none(不穿)",
+    "weather_city": "台南",
+    "latitude": 22.9969,
+    "longitude": 120.2196,
+    "temp_threshold": 20,
+    "_temp_threshold 說明": "溫度大於等於這個值穿短袖，低於這個值穿長袖（攝氏）",
+    "weather_check_minutes": 30,
+    "stock_chest": True,
+    "stocks": [["0050", "元大台灣50"], ["2330", "台積電"]],
 }
 
 
@@ -389,6 +402,329 @@ def mark_seen():
     save_json(STATE_FILE, state)
 
 
+# ======================= 天氣 → 衣服 =======================
+OUTFIT_NAMES = {"auto": "依溫度自動", "short": "短袖", "long": "長袖", "none": "不穿"}
+WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+               "&current=temperature_2m&timezone=Asia%2FTaipei")
+
+
+def outfit_for_temp(temp, threshold=None):
+    if temp is None:
+        return "none"
+    threshold = S["temp_threshold"] if threshold is None else threshold
+    return "short" if temp >= threshold else "long"
+
+
+def fetch_temperature():
+    url = WEATHER_URL.format(lat=S["latitude"], lon=S["longitude"])
+    req = urllib.request.Request(url, headers={"User-Agent": "desktop-pet"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    return float(data["current"]["temperature_2m"])
+
+
+# ======================= 台股收盤 =======================
+TW_TZ = datetime.timezone(datetime.timedelta(hours=8))
+STOCK_DAY_URL = "https://www.twse.com.tw/exchangeReport/STOCK_DAY?response=json&date={ym}01&stockNo={code}"
+
+
+def twse_context():
+    """證交所憑證在 Python 3.13+ 的嚴格檢查下會失敗，只關掉 strict 旗標（仍然驗證憑證）"""
+    ctx = ssl.create_default_context()
+    if hasattr(ssl, "VERIFY_X509_STRICT"):
+        ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return ctx
+
+
+def to_num(text):
+    t = str(text).replace(",", "").replace("X", "").replace("+", "").strip()
+    try:
+        return float(t)
+    except ValueError:
+        return 0.0
+
+
+def parse_stock_day(js, code, default_name):
+    """解析證交所 STOCK_DAY 回傳的 JSON，回傳最後一個交易日的資料，沒有資料回傳 None"""
+    if js.get("stat") != "OK" or not js.get("data"):
+        return None
+    row = js["data"][-1]
+    y, m, d = (int(x) for x in row[0].split("/"))
+    close = to_num(row[6])
+    change = to_num(row[7])
+    if str(row[7]).strip().startswith("-"):
+        change = -abs(change)
+    prev = close - change
+    name = default_name
+    parts = str(js.get("title", "")).split()
+    if code in parts and parts.index(code) + 1 < len(parts):
+        name = parts[parts.index(code) + 1]
+    return {"code": code, "name": name, "date": f"{y + 1911:04d}{m:02d}{d:02d}",
+            "close": close, "change": change, "pct": (change / prev * 100) if prev else 0.0}
+
+
+def fetch_stock(code, name):
+    now = datetime.datetime.now(TW_TZ)
+    months = [now.strftime("%Y%m")]
+    first = now.replace(day=1) - datetime.timedelta(days=1)
+    months.append(first.strftime("%Y%m"))           # 月初還沒有資料時改看上個月
+    ctx = twse_context()
+    for ym in months:
+        req = urllib.request.Request(STOCK_DAY_URL.format(ym=ym, code=code),
+                                     headers={"User-Agent": "Mozilla/5.0 desktop-pet"})
+        with urllib.request.urlopen(req, timeout=15, context=ctx) as r:
+            js = json.loads(r.read().decode("utf-8"))
+        info = parse_stock_day(js, code, name)
+        if info:
+            return info
+        time.sleep(1.5)
+    return None
+
+
+def fetch_stocks():
+    result = []
+    for code, name in S["stocks"]:
+        info = fetch_stock(code, name)
+        if info:
+            result.append(info)
+        time.sleep(1.5)                             # 證交所有頻率限制，慢慢查
+    if not result:
+        return None
+    return {"date": max(x["date"] for x in result), "items": result}
+
+
+def stock_check_due(cached_date):
+    """要不要現在查收盤價：還沒有今天的資料，而且已經過了 13:40（收盤後）"""
+    now = datetime.datetime.now(TW_TZ)
+    today = now.strftime("%Y%m%d")
+    if cached_date == today:
+        return False
+    if now.weekday() >= 5:                          # 週末只在沒有任何資料時查一次
+        return cached_date is None
+    return now.hour * 60 + now.minute >= 13 * 60 + 40 or cached_date is None
+
+
+class InfoFetcher(QObject):
+    """在背景執行緒抓天氣和股價，抓到後用 signal 通知主畫面"""
+    weather = Signal(float)
+    stocks = Signal(dict)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.busy = set()
+
+    def _bg(self, key, func):
+        if key in self.busy:
+            return
+        self.busy.add(key)
+
+        def run():
+            try:
+                func()
+            except Exception as err:
+                print(f"[{key}] 失敗：", err)
+            finally:
+                self.busy.discard(key)
+        threading.Thread(target=run, daemon=True).start()
+
+    def check_weather(self):
+        def job():
+            t = fetch_temperature()
+            print(f"[天氣] {S['weather_city']} {t:.1f}°C")
+            self.weather.emit(t)
+        self._bg("weather", job)
+
+    def check_stocks(self, force=False):
+        cached = load_json(STATE_FILE, {}).get("stock_data")
+        if not force and not stock_check_due(cached and cached.get("date")):
+            return
+
+        def job():
+            data = fetch_stocks()
+            if data:
+                print(f"[台股] {data['date']} " + "、".join(f"{x['code']} {x['close']}" for x in data["items"]))
+                st = load_json(STATE_FILE, {})
+                st["stock_data"] = data
+                save_json(STATE_FILE, st)
+                self.stocks.emit(data)
+        self._bg("stocks", job)
+
+
+# ======================= 台股寶箱 =======================
+CHEST_DIR = SPRITE_DIR / "items"
+
+
+class Chest(QWidget):
+    """從天上掉下來的寶箱，點一下打開顯示收盤價"""
+    def __init__(self, pet, data):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.pet, self.data = pet, data
+        scale = max(2, min(3, round(SIZE / 64) + 1))
+        self.cs = 32 * scale
+        self.setFixedSize(self.cs, self.cs)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("台股收盤寶箱，點我打開！")
+        self.pm = {}
+        for kind in ("closed", "open"):
+            pm = QPixmap(str(CHEST_DIR / f"chest_{kind}.png"))
+            if not pm.isNull():
+                self.pm[kind] = pm.scaled(self.cs, self.cs, Qt.KeepAspectRatio, Qt.FastTransformation)
+        self.opened = False
+        self.vy = 0.0
+        self.bounced = False
+        self.landed = False
+        self.frame = 0
+        geo = pet.screen_geo()
+        side = 1 if pet.x() + SIZE + self.cs + 20 < geo.right() else -1
+        x = pet.x() + SIZE + 10 if side > 0 else pet.x() - self.cs - 10
+        self.move(int(x), geo.top() - self.cs)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+
+    def ground(self):
+        return self.pet.screen_geo().bottom() - self.cs + 1
+
+    def tick(self):
+        self.frame += 1
+        if not self.landed:
+            self.vy += GRAVITY
+            y = self.y() + self.vy
+            if y >= self.ground():
+                y = self.ground()
+                if not self.bounced and self.vy > 6:
+                    self.vy = -self.vy * 0.35
+                    self.bounced = True
+                else:
+                    self.vy, self.landed = 0, True
+                    self.pet.set_state("happy", 1.5)
+            self.move(self.x(), int(y))
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        pm = self.pm.get("open" if self.opened else "closed")
+        if pm is None:
+            p.setBrush(QColor(156, 96, 52))
+            p.setPen(QPen(QColor(70, 40, 26), 3))
+            p.drawRect(4, self.cs // 3, self.cs - 8, self.cs * 2 // 3 - 4)
+        else:
+            dx = 0
+            if self.landed and not self.opened and (self.frame // 3) % 30 in (0, 2):
+                dx = 2                                    # 沒打開時偶爾抖一下
+            elif self.landed and not self.opened and (self.frame // 3) % 30 == 1:
+                dx = -2
+            p.drawPixmap(dx, 0, pm)
+        p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton or not self.landed:
+            return
+        self.opened = True
+        self.update()
+        self.pet.set_state("happy", 2)
+        QTimer.singleShot(350, self.show_card)
+
+    def show_card(self):
+        dlg = StockDialog(self.data, pet_icon_pixmap(self.pet))
+        dlg.finished.connect(lambda _: self.finish())
+        dlg.show()
+        self._dlg = dlg
+
+    def finish(self):
+        st = load_json(STATE_FILE, {})
+        st["chest_opened_date"] = self.data["date"]
+        save_json(STATE_FILE, st)
+        self.close()
+        self.deleteLater()
+        self.pet.chest = None
+
+
+def card_widget(dialog, min_width=380):
+    dialog.setWindowFlags(Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
+    dialog.setAttribute(Qt.WA_TranslucentBackground)
+    dialog.setMinimumWidth(min_width)
+    card = QWidget(dialog)
+    card.setObjectName("card")
+    card.setStyleSheet("""
+        #card { background: #FFF8F2; border: 3px solid #5A3A2E; border-radius: 16px; }
+        QLabel { color: #4A2E26; }
+        QPushButton { background: #F08024; color: white; border: none; border-radius: 10px;
+                      padding: 8px 28px; font-size: 15px; font-weight: bold; }
+        QPushButton:hover { background: #FF9640; }
+    """)
+    outer = QVBoxLayout(dialog)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.addWidget(card)
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(22, 18, 22, 18)
+    lay.setSpacing(10)
+    return lay
+
+
+class StockDialog(QDialog):
+    def __init__(self, data, icon_pm=None):
+        super().__init__(None)
+        self.setWindowTitle("台股收盤寶箱")
+        lay = card_widget(self, 360)
+        head = QHBoxLayout()
+        chest_pm = QPixmap(str(CHEST_DIR / "chest_open.png"))
+        if not chest_pm.isNull():
+            ic = QLabel()
+            ic.setPixmap(chest_pm.scaled(64, 64, Qt.KeepAspectRatio, Qt.FastTransformation))
+            head.addWidget(ic)
+        dt = datetime.datetime.strptime(data["date"], "%Y%m%d")
+        wd = "一二三四五六日"[dt.weekday()]
+        t = QLabel(f"台股收盤寶箱<br><span style='font-size:14px; font-weight:normal;'>"
+                   f"{dt.year}/{dt.month:02d}/{dt.day:02d}（{wd}）收盤</span>")
+        t.setTextFormat(Qt.RichText)
+        t.setStyleSheet("font-size: 19px; font-weight: bold;")
+        head.addWidget(t, 1)
+        lay.addLayout(head)
+
+        rows = ""
+        for x in data["items"]:
+            ch, pct = x["change"], x["pct"]
+            if ch > 0:
+                color, sign = "#D6303A", f"▲ {ch:,.2f}（+{pct:.2f}%）"     # 台股：紅漲
+            elif ch < 0:
+                color, sign = "#1E9A4A", f"▼ {abs(ch):,.2f}（{pct:.2f}%）"  # 綠跌
+            else:
+                color, sign = "#777777", "— 0.00（0.00%）"
+            rows += (f"<tr><td style='padding:6px 10px 6px 0;'><b>{x['name']}</b><br>"
+                     f"<span style='color:#8A6A5E;'>{x['code']}</span></td>"
+                     f"<td align='right' style='padding:6px 0;'><span style='font-size:20px; font-weight:bold;'>"
+                     f"{x['close']:,.2f}</span><br><span style='color:{color}; font-weight:bold;'>{sign}</span></td></tr>")
+        body = QLabel(f"<table width='100%'>{rows}</table>")
+        body.setTextFormat(Qt.RichText)
+        body.setStyleSheet("font-size: 14px;")
+        lay.addWidget(body)
+        note = QLabel("資料來源：臺灣證券交易所")
+        note.setStyleSheet("font-size: 11px; color: #A08878;")
+        lay.addWidget(note)
+
+        btn = QPushButton("確認")
+        btn.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch(); row.addWidget(btn); row.addStretch()
+        lay.addLayout(row)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        scr = QApplication.primaryScreen().availableGeometry()
+        self.adjustSize()
+        self.move(scr.center().x() - self.width() // 2, scr.center().y() - self.height() // 2)
+
+    def mousePressEvent(self, e):
+        self._drag = e.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, e):
+        if getattr(self, "_drag", None) is not None and e.buttons() & Qt.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -460,6 +796,13 @@ class Pet(QWidget):
         self.accessory = "base" if self.acc_mode == "auto" else self.acc_mode
         self.on_status_changed = None
 
+        # 衣服（依溫度）與寶箱
+        self.outfit_mode = S["outfit_mode"] if S["outfit_mode"] in OUTFIT_NAMES else "auto"
+        self.temperature = load_json(STATE_FILE, {}).get("last_temperature")
+        self.outfit = "none"
+        self.refresh_outfit(react=False)
+        self.chest = None
+
         geo = self.screen_geo()
         self.move(geo.center().x() - SIZE // 2, self.ground_y())
 
@@ -503,8 +846,46 @@ class Pet(QWidget):
             self.on_status_changed()
 
     def status_text(self):
+        temp = f"{self.temperature:.1f}°C" if self.temperature is not None else "(還沒取得)"
         return (f"大蛇丸 v{VERSION}\n音訊裝置：{self.device_name or '(偵測不到)'}\n"
-                f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）")
+                f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）\n"
+                f"{S['weather_city']}氣溫：{temp} → {OUTFIT_NAMES[self.outfit]}")
+
+    # ---------- 衣服 ----------
+    def refresh_outfit(self, react=True):
+        if self.outfit_mode == "auto":
+            new = outfit_for_temp(self.temperature) if S["weather_outfit"] else "none"
+        else:
+            new = self.outfit_mode
+        if new != self.outfit:
+            self.outfit = new
+            if react and self.state not in ("drag", "fall"):
+                self.set_state("happy", 1.2)
+            if self.on_status_changed:
+                self.on_status_changed()
+            self.update()
+
+    def on_weather(self, temp):
+        self.temperature = temp
+        st = load_json(STATE_FILE, {})
+        st["last_temperature"] = temp
+        save_json(STATE_FILE, st)
+        self.refresh_outfit()
+        if self.on_status_changed:
+            self.on_status_changed()
+
+    def set_outfit_mode(self, mode):
+        self.outfit_mode = mode
+        self.refresh_outfit()
+
+    # ---------- 寶箱 ----------
+    def on_stocks(self, data, force=False):
+        if not S["stock_chest"] and not force:
+            return
+        opened = load_json(STATE_FILE, {}).get("chest_opened_date") or ""
+        if (data["date"] > opened or force) and self.chest is None:
+            self.chest = Chest(self, data)
+            self.chest.show()
 
     # ---------- 位置 ----------
     def screen_geo(self):
@@ -573,7 +954,10 @@ class Pet(QWidget):
 
     # ---------- 繪圖 ----------
     def pick_frames(self):
-        order = [self.accessory, "base"] + list(self.variants)
+        o = self.outfit
+        order = [f"{self.accessory}_{o}", f"base_{o}", self.accessory, "base"] if o != "none" \
+            else [self.accessory, "base"]
+        order += list(self.variants)
         states = [self.state, FALLBACK.get(self.state), "idle"]
         for var in order:
             sprites = self.variants.get(var)
@@ -700,6 +1084,26 @@ def build_menu(pet: Pet, updater=None, parent=None):
     info.setEnabled(False)
     acc_menu.addAction(info)
 
+    out_menu = menu.addMenu("衣服")
+    og = QActionGroup(out_menu)
+    for mode in ("auto", "short", "long", "none"):
+        label = OUTFIT_NAMES[mode]
+        if mode == "auto":
+            t = f"{pet.temperature:.1f}°C" if pet.temperature is not None else "還沒取得氣溫"
+            label += f"（{S['weather_city']} {t}）"
+        act = QAction(label, out_menu, checkable=True)
+        act.setChecked(pet.outfit_mode == mode)
+        act.triggered.connect(lambda _=False, m=mode: pet.set_outfit_mode(m))
+        og.addAction(act)
+        out_menu.addAction(act)
+
+    cached = load_json(STATE_FILE, {}).get("stock_data")
+    if cached:
+        again = QAction("再看一次台股收盤", menu)
+        again.triggered.connect(lambda: StockDialog(cached, pet_icon_pixmap(pet)).exec())
+        menu.addAction(again)
+    menu.addSeparator()
+
     set_menu = menu.addMenu("設定")
     auto = QAction("開機自動啟動", set_menu, checkable=True)
     auto.setChecked(autostart_enabled())
@@ -793,6 +1197,26 @@ def main():
         upd_timer = QTimer(app)
         upd_timer.timeout.connect(updater.check)
         upd_timer.start(int(float(S["update_check_hours"]) * 3600 * 1000))
+
+    # 天氣與台股
+    fetcher = InfoFetcher(app)
+    app.setProperty("fetcher", fetcher)
+    fetcher.weather.connect(pet.on_weather)
+    fetcher.stocks.connect(pet.on_stocks)
+    if os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
+        if S["weather_outfit"]:
+            QTimer.singleShot(3000, fetcher.check_weather)
+            w_timer = QTimer(app)
+            w_timer.timeout.connect(fetcher.check_weather)
+            w_timer.start(int(float(S["weather_check_minutes"]) * 60 * 1000))
+        if S["stock_chest"]:
+            cached = load_json(STATE_FILE, {}).get("stock_data")
+            if cached:                                   # 有還沒打開的寶箱 → 開機就掉下來
+                QTimer.singleShot(4000, lambda: pet.on_stocks(cached))
+            QTimer.singleShot(8000, fetcher.check_stocks)
+            s_timer = QTimer(app)
+            s_timer.timeout.connect(fetcher.check_stocks)
+            s_timer.start(20 * 60 * 1000)
 
     # 更新完第一次啟動 → 跳出更新內容
     pend = pending_changes()

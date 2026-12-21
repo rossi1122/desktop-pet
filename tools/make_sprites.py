@@ -29,6 +29,12 @@ HPA = (255, 196, 120, 255)
 HPC = (88, 60, 52, 255)
 CABLE  = (240, 240, 244, 255)
 CABLED = (176, 176, 188, 255)
+# outfits
+TEE   = (120, 186, 232, 255)     # short-sleeve T-shirt (light blue)
+TEED  = (80, 140, 196, 255)
+KNIT  = (66, 84, 140, 255)       # long-sleeve sweater (navy)
+KNITD = (46, 60, 108, 255)
+KNITL = (120, 136, 190, 255)
 
 GROUND = 62
 COLLAR_RECT = (21, 31, 23, 5)
@@ -40,7 +46,7 @@ def outlined_line(d, pts, color, width):
     d.line(pts, fill=color, width=width)
 
 
-def gecko(state, i, acc):
+def gecko(state, i, acc, outfit="none"):
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
 
@@ -149,6 +155,26 @@ def gecko(state, i, acc):
     for x, yy in ((29, 42), (35, 45), (31, 50)):
         d.point((x, Y(yy)), fill=(226, 208, 215, 255))
 
+    # ---------- clothes ----------
+    if outfit in ("short", "long"):
+        main, dark = (TEE, TEED) if outfit == "short" else (KNIT, KNITD)
+        smask = Image.new("L", (N, N), 0)
+        sm = ImageDraw.Draw(smask)
+        sm.ellipse(body_box, fill=255)
+        sm.rectangle((0, Y(51), N, N), fill=0)                 # shirt ends above the hips
+        cloth = Image.new("RGBA", (N, N), main)
+        cd = ImageDraw.Draw(cloth)
+        cd.line([(0, Y(50)), (N, Y(50))], fill=dark)          # hem
+        if outfit == "short":
+            cd.rectangle((35, Y(40), 39, Y(43)), fill=TEED)    # little pocket
+            cd.line([(35, Y(40)), (39, Y(40))], fill=(170, 215, 245, 255))
+        else:
+            for x in range(20, 46, 3):                         # knit rib at the hem
+                cd.point((x, Y(49)), fill=KNITL)
+            cd.line([(32, Y(36)), (32, Y(49))], fill=KNITD)    # cable-knit stripe
+        im.paste(cloth, (0, 0), smask)
+        d = ImageDraw.Draw(im)
+
     # ---------- head (front view, wide gecko head) ----------
     hb = (13, Y(5), 51, Y(33))
     d.ellipse(hb, fill=BASE)
@@ -226,6 +252,13 @@ def gecko(state, i, acc):
         outlined_line(d, [s, e, h], FOOT, 3)
         hx, hy = h
         d.point([(hx - 1, hy + 1), (hx + 1, hy + 1), (hx + side, hy - 1)], fill=FOOT)
+        if outfit == "short":                                   # short sleeve over the shoulder
+            mid = ((s[0] + e[0]) // 2, (s[1] + e[1]) // 2)
+            outlined_line(d, [s, mid], TEE, 4)
+        elif outfit == "long":                                  # long sleeve down to the wrist
+            wrist = (e[0] + (h[0] - e[0]) * 2 // 3, e[1] + (h[1] - e[1]) * 2 // 3)
+            outlined_line(d, [s, e, wrist], KNIT, 3)
+            d.point(wrist, fill=KNITL)
 
     arm(21, arms[0], -1)
     arm(43, arms[1], +1)
@@ -263,6 +296,59 @@ def gecko(state, i, acc):
     return res, dy
 
 
+def make_chest(folder):
+    """Original pixel-art treasure chest (32x32): closed / open."""
+    os.makedirs(folder, exist_ok=True)
+    WOOD, WOODD, WOODL = (156, 96, 52, 255), (110, 64, 34, 255), (190, 128, 74, 255)
+    GOLD, GOLDD, GOLDL = (246, 196, 62, 255), (196, 140, 30, 255), (255, 236, 150, 255)
+    COIN = (255, 214, 80, 255)
+    for kind in ("closed", "open"):
+        c = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        d = ImageDraw.Draw(c)
+        # base box
+        d.rectangle((4, 16, 27, 29), fill=WOOD)
+        for y in (20, 24):
+            d.line([(5, y), (26, y)], fill=WOODD)
+        d.line([(5, 17), (26, 17)], fill=WOODL)
+        d.rectangle((4, 16, 6, 29), fill=GOLD)
+        d.rectangle((25, 16, 27, 29), fill=GOLD)
+        if kind == "closed":
+            d.rounded_rectangle((4, 7, 27, 16), radius=4, fill=WOOD)
+            d.line([(7, 9), (24, 9)], fill=WOODL)
+            d.line([(5, 13), (26, 13)], fill=WOODD)
+            d.rectangle((4, 8, 6, 16), fill=GOLD)
+            d.rectangle((25, 8, 27, 16), fill=GOLD)
+            d.line([(4, 16), (27, 16)], fill=GOLDD)
+            d.rectangle((14, 13, 17, 19), fill=GOLD)           # lock
+            d.point((15, 16), fill=WOODD)
+            d.point((14, 13), fill=GOLDL)
+        else:
+            # lid tilted back
+            d.polygon([(5, 3), (26, 3), (27, 9), (4, 9)], fill=WOODD)
+            d.line([(6, 4), (25, 4)], fill=WOOD)
+            d.rectangle((4, 3, 6, 9), fill=GOLD)
+            d.rectangle((25, 3, 27, 9), fill=GOLD)
+            # glowing inside with coins
+            d.rectangle((7, 10, 24, 16), fill=(255, 244, 190, 255))
+            for x, y in ((9, 13), (13, 12), (17, 13), (21, 12), (11, 15), (19, 15), (15, 14)):
+                d.ellipse((x - 2, y - 1, x + 1, y + 2), fill=COIN, outline=GOLDD)
+            d.rectangle((14, 16, 17, 19), fill=GOLD)
+            for x, y in ((8, 1), (16, 0), (23, 1), (12, 2)):
+                d.point((x, y), fill=GOLDL)
+        d.point([(5, 28), (26, 28), (5, 18), (26, 18)], fill=GOLDL)
+        # outline
+        src = c.load(); res = c.copy(); rp = res.load()
+        for y in range(32):
+            for x in range(32):
+                if src[x, y][3] == 0:
+                    for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        xx, yy = x + ddx, y + ddy
+                        if 0 <= xx < 32 and 0 <= yy < 32 and src[xx, yy][3] > 0:
+                            rp[x, y] = (70, 40, 26, 255)
+                            break
+        res.save(f"{folder}/chest_{kind}.png")
+
+
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4}
 
 if __name__ == "__main__":
@@ -270,11 +356,14 @@ if __name__ == "__main__":
     meta = {"size": [N, N], "tag": list(COLLAR_RECT), "tag_font": 0.85,
             "tag_color": [255, 236, 205], "zzz": list(ZZZ_PT), "dy": {}}
     for acc in ("base", "overear", "wired"):
-        os.makedirs(f"{out}/{acc}", exist_ok=True)
-        for st, n in FRAMES.items():
-            for k in range(n):
-                img, dy = gecko(st, k, acc)
-                img.save(f"{out}/{acc}/{st}_{k}.png")
-                meta["dy"][f"{st}_{k}"] = dy
+        for outfit in ("none", "short", "long"):
+            folder = acc if outfit == "none" else f"{acc}_{outfit}"
+            os.makedirs(f"{out}/{folder}", exist_ok=True)
+            for st, n in FRAMES.items():
+                for k in range(n):
+                    img, dy = gecko(st, k, acc, outfit)
+                    img.save(f"{out}/{folder}/{st}_{k}.png")
+                    meta["dy"][f"{st}_{k}"] = dy
+    make_chest(f"{out}/items")
     with open(f"{out}/meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)

@@ -7,6 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["DESKTOPPET_NO_UPDATE"] = "1"
+os.environ["DESKTOPPET_NO_NETWORK"] = "1"
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -34,7 +35,8 @@ app = QApplication.instance() or QApplication(sys.argv)
 
 pet = d.Pet()
 pet.show()
-check({"base", "overear", "wired"} <= set(pet.variants), f"缺少造型資料夾：{set(pet.variants)}")
+need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
+check(need <= set(pet.variants), f"缺少造型資料夾：{need - set(pet.variants)}")
 for var, sprites in pet.variants.items():
     for st in ("idle", "walk", "sleep", "drag", "fall", "happy"):
         check(st in sprites, f"{var} 缺少 {st} 動作圖片")
@@ -52,6 +54,48 @@ for acc in ("base", "overear", "wired"):
         check(not img.isNull(), "畫面截圖失敗")
 
 check(d.classify_device("喇叭 (Realtek(R) Audio)") == "base", "喇叭判斷錯誤")
+
+# 溫度 → 衣服
+check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")
+check(d.outfit_for_temp(19.9, 20) == "long", "19.9 度要穿長袖")
+check(d.outfit_for_temp(None, 20) == "none", "沒有氣溫時不穿")
+for temp, want in ((25.0, "short"), (15.0, "long")):
+    pet.outfit_mode = "auto"
+    pet.on_weather(temp)
+    check(pet.outfit == want, f"{temp} 度應該是 {want}，結果 {pet.outfit}")
+    frames, _ = pet.pick_frames()
+    check(frames is not None, "換衣服後找不到圖片")
+pet.set_outfit_mode("none")
+check(pet.outfit == "none", "手動選不穿失敗")
+
+# 台股資料解析
+sample = {"stat": "OK", "title": "115年12月 2330 台積電 各日成交資訊",
+          "data": [["115/12/18", "1", "1", "1", "1", "1", "1,080.00", "-5.00", "1"],
+                   ["115/12/21", "1", "1", "1", "1", "1", "1,090.00", "+10.00", "1"]]}
+sinfo = d.parse_stock_day(sample, "2330", "台積電")
+check(sinfo and sinfo["date"] == "20261221" and sinfo["close"] == 1090.0 and sinfo["change"] == 10.0, f"解析錯誤 {sinfo}")
+check(abs(sinfo["pct"] - 10 / 1080 * 100) < 1e-6, "漲跌幅計算錯誤")
+down = d.parse_stock_day({"stat": "OK", "data": [["115/12/21", "", "", "", "", "", "190.50", "-1.25", ""]]}, "0050", "元大台灣50")
+check(down["change"] == -1.25 and down["name"] == "元大台灣50", f"下跌解析錯誤 {down}")
+check(d.parse_stock_day({"stat": "很抱歉，沒有符合條件的資料!"}, "2330", "x") is None, "沒資料時要回傳 None")
+
+# 寶箱：掉下來 → 落地 → 打開
+data = {"date": "20261221", "items": [sinfo, down]}
+st_file = d.STATE_FILE
+st_backup = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+pet.on_stocks(data, force=True)
+check(pet.chest is not None, "寶箱沒有出現")
+for _ in range(200):
+    pet.chest.tick()
+check(pet.chest.landed, "寶箱沒有落地")
+sd = d.StockDialog(data)
+sd.show(); sd.close()
+pet.chest.finish()
+check(pet.chest is None, "寶箱關閉失敗")
+if st_backup is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup, encoding="utf-8")
 check(d.classify_device("耳機 (Realtek(R) Audio)") == "wired", "有線耳機判斷錯誤")
 check(d.classify_device("耳機 (WH-1000XM5)") == "overear", "耳罩式耳機判斷錯誤")
 
