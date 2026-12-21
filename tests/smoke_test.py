@@ -32,6 +32,11 @@ if sf.exists():
 
 import desktop_pet as d
 from PySide6.QtWidgets import QApplication
+# 節日看的是真的日期、電量和網路看的是真的電腦：先關掉，不然聖誕週或筆電沒電時跑測試會多說話（v1.22.0 的測試再用假的）
+d.save_setting("holiday_enabled", False)
+_real_battery, _real_net = d.battery_status, d.net_online
+d.battery_status = lambda: None
+d.net_online = lambda: None
 # 測試時不能用到真的 Spotify 登入憑證（不然會真的連到 Spotify）
 _tok_file_top = d.SPOTIFY_TOKEN_FILE
 _tok_backup_top = _tok_file_top.read_bytes() if _tok_file_top.exists() else None
@@ -1896,6 +1901,173 @@ if st_dia is None:
 else:
     st_file.write_text(st_dia, encoding="utf-8")
 pet.reload_adv()
+
+# v1.22.0 節日（聖誕週、跨年、農曆新年）、筆電電量、網路斷線、設定補上日記和便條的開關
+st_hol = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_hol) if st_hol else {}
+for k_ in ("holiday_said", "inventory", "equipped", "gems", "pending_gift", "last_sky"):
+    st0.pop(k_, None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+d.save_setting("holiday_enabled", True)
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"; pet.focus = None; pet.game = None; pet.sky = ""
+pet.finish_switch("cat")
+check({"santa_hat", "red_envelope"} <= set(pet.acc_items) and pet.acc_items["santa_hat"]["slot"] == "head"
+      and pet.acc_items["red_envelope"]["slot"] == "hand" and all(pet.acc_items[a]["event"] for a in ("santa_hat", "red_envelope")),
+      "缺少節日限定配件")
+check(not {"santa_hat", "red_envelope"} & set(pet.locked_items()) and not {"santa_hat", "red_envelope"} & set(pet.shop_items()),
+      "節日配件不該從禮物盒掉出來或在商店賣")
+D22 = d.datetime.date
+check([d.holiday_today(D22(2026, 12, k)) for k in (19, 20, 25, 26, 27, 30, 31)] == [None, "xmas", "xmas", "xmas", None, None, "newyear"]
+      and d.holiday_today(D22(2027, 1, 1)) == "newyear" and d.holiday_today(D22(2027, 1, 2)) is None, "聖誕週、跨年日期不對")
+check([d.lunar_offset(D22(2027, 2, k)) for k in (4, 5, 6, 10, 11)] == [None, -1, 0, 4, None]
+      and d.holiday_today(D22(2027, 2, 5)) == "lunar" and d.holiday_today(D22(2028, 1, 26)) == "lunar"
+      and d.lunar_offset(D22(2040, 2, 12)) is None, "農曆新年日期不對")
+gems22 = lambda: int(d.load_json(d.STATE_FILE, {}).get("gems", 0))
+at22 = lambda y, m, dd, h=10, mi=0: d.datetime.datetime(y, m, dd, h, mi)
+# 聖誕週：第一次見面送聖誕帽、聖誕節送 20 晶石、一天只說一次
+check(pet.check_holiday(at22(2026, 12, 22), idle=999) is None, "人不在電腦前不該說節日")
+check(pet.check_holiday(at22(2026, 12, 22), idle=0) == "xmas" and "santa_hat" in pet.inventory()
+      and "離聖誕節還有 3 天" in pet.bubble.text and "送你一頂「聖誕帽」" in pet.bubble.text and pet.fan is not None,
+      f"聖誕週沒有送聖誕帽 {pet.bubble.text}")
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"
+check(pet.check_holiday(at22(2026, 12, 22, 15), idle=0) is None, "節日一天只說一次")
+check(pet.check_holiday(at22(2026, 12, 24), idle=0) == "xmas" and "平安夜" in pet.bubble.text
+      and "送你一頂" not in pet.bubble.text and pet.fan is None, "平安夜不對")
+pet.bubble.hide(); pet.state = "idle"
+g22 = gems22()
+check(pet.check_holiday(at22(2026, 12, 25), idle=0) == "xmas" and gems22() == g22 + d.XMAS_GEMS
+      and "聖誕節快樂" in pet.bubble.text and f"晶石 +{d.XMAS_GEMS}" in pet.bubble.text, "聖誕節沒有送晶石")
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"
+check(pet.refresh_holiday(D22(2026, 12, 25)) == "santa_hat" and pet.worn().get("head") == "santa_hat", "聖誕週沒有自動戴聖誕帽")
+pet.equip("straw_hat"); pet.state = "idle"
+check(pet.worn().get("head") == "straw_hat", "自己戴了帽子就不該換成聖誕帽")
+pet.unequip("head")
+if pet.weather_on():
+    pet.sky = "sun"
+    check(pet.worn().get("head") == "santa_hat", "聖誕週大太陽也要戴聖誕帽")
+    pet.sky = ""
+for _ in range(12):
+    pet.tick()
+pet.repaint()
+check(not pet.grab().toImage().isNull(), "下雪畫不出來")
+check(pet.refresh_holiday(D22(2026, 12, 27)) is None and pet.worn().get("head") is None, "聖誕週過了就不戴聖誕帽")
+# 跨年：最後一天、最後一小時倒數、午夜放煙火
+check(pet.check_holiday(at22(2026, 12, 31, 15), idle=0) == "newyear" and "2026 年的最後一天" in pet.bubble.text, "跨年最後一天沒有說")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_holiday(at22(2026, 12, 31, 23, 20), idle=0) == "newyear" and "再 40 分鐘就跨年" in pet.bubble.text, "跨年倒數不對")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_holiday(at22(2026, 12, 31, 23, 50), idle=0) is None, "跨年倒數只說一次")
+check(pet.check_holiday(at22(2027, 1, 1, 0, 5), idle=0) == "newyear" and pet.fireworks == d.FIREWORK_FRAMES
+      and "新年快樂！2027" in pet.bubble.text, "跨年午夜沒有放煙火")
+for k_ in range(d.FIREWORK_FRAMES // 2):
+    pet.tick()
+pet.repaint()
+check(0 < pet.fireworks < d.FIREWORK_FRAMES and not pet.grab().toImage().isNull(), "煙火畫不出來")
+for k_ in range(d.FIREWORK_FRAMES):
+    pet.tick()
+check(pet.fireworks == 0, "煙火沒有結束")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_holiday(at22(2027, 1, 1, 10), idle=0) is None, "放過煙火就不用再說新年快樂")
+# 農曆新年：除夕到初五每天一個紅包，初一放煙火
+g22 = gems22()
+check(pet.check_holiday(at22(2027, 2, 5), idle=0) == "lunar" and "red_envelope" in pet.inventory() and gems22() == g22 + 6
+      and "除夕！" in pet.bubble.text and "晶石 +6" in pet.bubble.text, f"除夕紅包不對 {pet.bubble.text}")
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"
+check(pet.check_holiday(at22(2027, 2, 6), idle=0) == "lunar" and gems22() == g22 + 14 and pet.fireworks
+      and "初一！" in pet.bubble.text and d.LUNAR_LINES["cat"] in pet.bubble.text, "初一紅包不對")
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"; pet.fireworks = 0
+check(pet.check_holiday(at22(2027, 2, 6, 20), idle=0) is None, "紅包一天只給一次")
+check(pet.refresh_holiday(D22(2027, 2, 7)) == "red_envelope" and pet.worn().get("hand") == "red_envelope", "新年沒有拿紅包")
+check(len(d.load_json(d.STATE_FILE, {})["holiday_said"]) <= 30, "節日紀錄要有上限")
+d.save_setting("holiday_enabled", False)
+check(pet.check_holiday(at22(2027, 2, 7), idle=0) is None and pet.worn().get("hand") is None, "關掉節日就不該有反應")
+d.save_setting("holiday_enabled", True)
+pet.refresh_holiday(D22(2027, 3, 1))
+# 筆電電量：低於 20% 提醒、10% 再提醒、插電說謝謝
+check(_real_battery() is None or isinstance(_real_battery(), tuple), "讀電量不該出錯")
+pet.batt_warned = 0; pet.bubble.hide()
+check(pet.check_battery((50, False)) is None and pet.battery == (50, False) and "筆電電量 50%" in pet.status_text(), "電量沒有記下來")
+check(pet.check_battery((19, False)) == "low" and "19%" in pet.bubble.text, "低電量沒有提醒")
+pet.bubble.hide()
+check(pet.check_battery((15, False)) is None, "同一段低電量只提醒一次")
+check(pet.check_battery((9, False)) == "low" and "9%" in pet.bubble.text, "10% 以下沒有再提醒")
+pet.bubble.hide()
+check(pet.check_battery((9, True)) == "plugged" and "插上電了" in pet.bubble.text and "（充電中）" in pet.status_text(), "插電沒有說謝謝")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_battery((40, True)) is None and pet.check_battery((19, False)) == "low", "插過電後再沒電要再提醒")
+pet.bubble.hide()
+d.save_setting("battery_warn", 0)
+pet.batt_warned = 0
+check(pet.check_battery((5, False)) is None, "關掉低電量提醒就不該說")
+d.save_setting("battery_warn", 20)
+check(pet.check_battery(None) is None and pet.battery is None, "桌機沒有電池就不顯示電量")
+# 網路斷線：連續兩次沒網路才算、恢復時開心
+check(_real_net() is None or isinstance(_real_net(), bool), "讀網路狀態不該出錯")
+pet.offline, pet.net_bad = False, 0
+check(pet.check_network(True) is None and pet.check_network(False) is None and not pet.offline, "閃斷一下不該算斷線")
+check(pet.check_network(False) == "offline" and pet.offline and "網路好像斷了" in pet.bubble.text and "網路：斷線中" in pet.status_text(),
+      "斷線沒有反應")
+pet.bubble.hide()
+check(pet.check_network(False) is None, "斷線只說一次")
+pet.repaint()
+check(not pet.grab().toImage().isNull(), "斷線的問號畫不出來")
+check(pet.check_network(True) == "online" and not pet.offline and "網路回來了" in pet.bubble.text, "網路恢復沒有反應")
+pet.bubble.hide(); pet.state = "idle"
+d.net_online = lambda: False
+for _ in range(20 * d.FPS + 2):
+    pet.tick()
+check(pet.offline, "每 10 秒沒有檢查網路")
+d.net_online = lambda: None
+pet.check_network(True)
+d.save_setting("net_react", False)
+pet.offline = True
+check(pet.check_network(False) is None and not pet.offline, "關掉網路感應就不該冒問號")
+d.save_setting("net_react", True)
+pet.bubble.hide(); pet.state = "idle"
+# 右鍵選單：生活提醒有電量、網路、開關；設定有日記、便條、節日、網路
+pet.battery, pet.offline = (8, True), True
+m22_ = d.build_menu(pet)
+lm22 = next((a.menu() for a in m22_.actions() if a.text().startswith("生活提醒")), None)
+lt22 = [a.text() for a in lm22.actions()] if lm22 else []
+check("筆電電量 8%（充電中）" in lt22 and "網路：斷線中" in lt22 and "筆電低電量提醒（20% 以下）" in lt22
+      and "節日（聖誕帽、跨年煙火、新年紅包）" in lt22 and "網路斷線時頭上冒「？」" in lt22, f"生活提醒選單不對 {lt22}")
+bat22 = next(a for a in lm22.actions() if a.text().startswith("筆電低電量提醒"))
+bat22.trigger()
+check(float(d.S["battery_warn"]) == 0, "選單關掉低電量提醒沒有存")
+bat22.trigger()
+check(float(d.S["battery_warn"]) == 20, "選單打開低電量提醒沒有存")
+set22 = next(a.menu() for a in m22_.actions() if a.text() == "設定")
+st22 = [a.text() for a in set22.actions()]
+check(all(t in st22 for t in ("寵物日記（每天的次數、週日總結）", "便條（到時間拿給你）", "節日（聖誕帽、跨年煙火、新年紅包）", "網路斷線感應")),
+      f"設定選單少了開關 {st22}")
+# 手上拿的東西不能超出視窗（齒的手在最邊邊，以前棒棒糖、地圖卷軸會被切掉一半）
+it22 = pet.acc_items["red_envelope"]
+w22 = it22["pm"].width()
+lo22, hi22 = it22["cols"]
+check(0 <= lo22 < hi22 < w22 and d.opaque_columns(it22["pm"]) == (lo22, hi22), f"配件的寬度算錯 {it22['cols']}")
+check(pet.clamp_hand_x("red_envelope", d.SIZE, False) == d.SIZE - 1 - hi22 and pet.clamp_hand_x("red_envelope", -50, False) == -lo22
+      and pet.clamp_hand_x("red_envelope", 10, False) == 10 and pet.clamp_hand_x("red_envelope", -50, True) == -(w22 - 1 - hi22),
+      "手上的東西沒有被拉回視窗裡")
+pet.finish_switch("tooth"); pet.state = "idle"; pet.direction = 1
+pet.equip("red_envelope"); pet.state = "idle"
+pet.repaint()
+img22 = pet.grab().toImage()
+dpr22 = img22.devicePixelRatio() or 1
+redcols22 = {x for x in range(img22.width()) for y in range(0, img22.height(), 2)
+             if (lambda c: c.alpha() > 200 and c.red() > 180 and c.green() < 80 and c.blue() < 80)(img22.pixelColor(x, y))}
+check(redcols22 and max(redcols22) < img22.width() - 1 and max(redcols22) > img22.width() * 0.75,
+      "齒拿的紅包被切掉或沒有畫出來")
+pet.unequip("hand")
+pet.battery, pet.offline = None, False
+d.save_setting("holiday_enabled", False)
+pet.finish_switch("gecko")
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"
+if st_hol is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_hol, encoding="utf-8")
+pet.reload_adv()
+pet.refresh_holiday()
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None

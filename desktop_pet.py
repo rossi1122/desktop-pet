@@ -200,6 +200,12 @@ DEFAULT_SETTINGS = {
     "notes_enabled": True,
     "_notes 說明": "便條：右鍵 → 寫一張便條，到時間寵物拿給你（人不在電腦前就等你回來）；便條只存在自己電腦的 local_state.json",
     "sun_react": True,
+    "holiday_enabled": True,
+    "_holiday 說明": "節日：聖誕週（12/20～12/26）戴聖誕帽、旁邊下小雪，聖誕節送 20 晶石；跨年最後一小時倒數、午夜放煙火；農曆新年除夕到初五每天一個紅包（晶石）",
+    "battery_warn": 20,
+    "_battery 說明": "筆電沒插電、電量低於 battery_warn%（再低到 10% 會再說一次）時提醒插電；只讀 Windows 的電量，桌機不會有反應；0 = 關閉",
+    "net_react": True,
+    "_net 說明": "網路斷線感應：Windows 說沒有網路時，寵物頭上冒「？」，恢復時開心一下（只問 Windows，不會連任何網站）",
     "_sun_react 說明": "日出日落：天氣一起讀 Open-Meteo 的日出日落時間（同一個網站），天黑後大蛇丸（夜行性）比較活潑、白天比較愛睡；太陽下山時說一聲",
     "cpu_sense": True,
     "cpu_busy_percent": 85,
@@ -2690,6 +2696,15 @@ SLOT_ANCHOR = {"head": "head", "face": "eyes", "neck": "neck", "hand": "hand"}
 SLOT_ORDER = ["neck", "face", "head", "hand"]           # 畫的順序：手上的東西最後畫
 
 
+def opaque_columns(pm):
+    """圖片裡真的有畫東西的最左、最右一欄（手上拿的東西用來算會不會超出視窗）"""
+    img = pm.toImage().convertToFormat(QImage.Format_Alpha8)
+    w, h, bpl = img.width(), img.height(), img.bytesPerLine()
+    buf = bytes(img.constBits())[:bpl * h]
+    cols = [x for x in range(w) if any(buf[y * bpl + x] for y in range(h))]
+    return (cols[0], cols[-1]) if cols else (0, max(0, w - 1))
+
+
 def load_accessories():
     """回傳 {id: {"name", "slot", "pivot", "pm"}}，依照 catalog.json 的順序"""
     items = {}
@@ -2702,7 +2717,8 @@ def load_accessories():
             continue
         pm = pm.scaled(round(pm.width() * scale), round(pm.height() * scale), Qt.KeepAspectRatio, mode)
         items[it["id"]] = {"name": it["name"], "slot": it["slot"], "pivot": it.get("pivot", [16, 16]), "pm": pm,
-                           "craft": bool(it.get("craft")), "shop": bool(it.get("shop"))}
+                           "craft": bool(it.get("craft")), "shop": bool(it.get("shop")), "event": bool(it.get("event")),
+                           "cols": opaque_columns(pm)}
     return items
 
 
@@ -5219,6 +5235,14 @@ def add_life_menu(menu, pet):
         sun = QAction(f"今天日出 {pet.sun_times.get('rise')}・日落 {pet.sun_times.get('set')}", lm)
         sun.setEnabled(False)
         lm.addAction(sun)
+    hol = holiday_today()
+    info2 = [f"今天是{HOLIDAY_NAMES[hol]}！" if hol and S["holiday_enabled"] else "",
+             f"筆電電量 {pet.battery[0]}%{'（充電中）' if pet.battery[1] else ''}" if pet.battery else "",
+             "網路：斷線中" if pet.offline else ""]
+    for t in [t for t in info2 if t]:
+        a = QAction(t, lm)
+        a.setEnabled(False)
+        lm.addAction(a)
     eye = QAction(f"現在看遠方 {EYE_REST_SECONDS} 秒", lm)
     eye.setEnabled(not pet.eye_rest and not pet.hatch)
     eye.triggered.connect(pet.start_eye_rest)
@@ -5231,7 +5255,13 @@ def add_life_menu(menu, pet):
         a.setChecked(cur > 0)
         a.triggered.connect(lambda on, k=key, v=on_val: save_setting(k, v if on else 0))
         lm.addAction(a)
-    for key, label in (("sun_react", "日出日落（大蛇丸天黑後比較有精神）"), ("morning_line", "每天第一次見面說一句鼓勵的話")):
+    bw = float(S["battery_warn"])
+    bat = QAction(f"筆電低電量提醒（{bw:g}% 以下）" if bw > 0 else "筆電低電量提醒（20% 以下）", lm, checkable=True)
+    bat.setChecked(bw > 0)
+    bat.triggered.connect(lambda on: save_setting("battery_warn", 20 if on else 0))
+    lm.addAction(bat)
+    for key, label in (("sun_react", "日出日落（大蛇丸天黑後比較有精神）"), ("morning_line", "每天第一次見面說一句鼓勵的話"),
+                       ("holiday_enabled", "節日（聖誕帽、跨年煙火、新年紅包）"), ("net_react", "網路斷線時頭上冒「？」")):
         a = QAction(label, lm, checkable=True)
         a.setChecked(bool(S[key]))
         a.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
@@ -5604,6 +5634,83 @@ class NoteDialog(MovableCard):
         return True
 
 
+# ======================= 節日（聖誕週、跨年、農曆新年）、筆電電量、網路斷線 =======================
+# 農曆新年（初一）的國曆日期；表格用完之後就不會有農曆新年活動，記得往後補
+LUNAR_NEW_YEAR = {2027: (2, 6), 2028: (1, 26), 2029: (2, 13), 2030: (2, 3), 2031: (1, 23), 2032: (2, 11),
+                  2033: (1, 31), 2034: (2, 19), 2035: (2, 8), 2036: (1, 28)}
+LUNAR_DAY_NAMES = {-1: "除夕", 0: "初一", 1: "初二", 2: "初三", 3: "初四", 4: "初五"}
+RED_ENVELOPE_GEMS = {-1: 6, 0: 8, 1: 3, 2: 3, 3: 3, 4: 3}
+HOLIDAY_NAMES = {"xmas": "聖誕週", "newyear": "跨年", "lunar": "農曆新年"}
+HOLIDAY_ITEMS = {"xmas": "santa_hat", "lunar": "red_envelope"}
+XMAS_GEMS = 20
+FIREWORK_FRAMES = 6 * FPS
+XMAS_LINES = {"gecko": "聖誕快樂！守宮戴上聖誕帽，尾巴也想綁個蝴蝶結～",
+              "cat": "聖誕快樂喵～聖誕帽好溫暖，禮物盒的紙箱可以給我嗎？",
+              "tooth": "聖誕快樂！聖誕大餐吃完記得刷牙喔～"}
+LUNAR_LINES = {"gecko": "新年快樂！守宮祝你今年順順利利，像我的尾巴一樣胖嘟嘟～",
+               "cat": "新年快樂喵～恭喜發財，年夜飯的魚可以分我一口嗎？",
+               "tooth": "新年快樂！年糕和糖果吃完一定要刷牙喔～"}
+BATTERY_LOW_LINES = {"gecko": "電量剩 {pct}%…守宮要冬眠了，快幫電腦插電！",
+                     "cat": "喵！電量只剩 {pct}%，快去拿充電線～",
+                     "tooth": "電量剩 {pct}%！跟刷牙一樣，充電不能忘記喔"}
+NET_CHECK_TIMES = 2                         # 連續兩次（20 秒）都沒網路才算斷線，不會閃一下就叫
+
+
+def lunar_offset(day=None):
+    """今天是農曆新年的第幾天（-1 除夕、0 初一 … 4 初五），不是就回傳 None"""
+    day = day or datetime.date.today()
+    ny = LUNAR_NEW_YEAR.get(day.year)
+    if not ny:
+        return None
+    k = (day - datetime.date(day.year, *ny)).days
+    return k if -1 <= k <= 4 else None
+
+
+def holiday_today(day=None):
+    """今天是什麼節日（每年自動算）：聖誕週 12/20～12/26、跨年 12/31～1/1、農曆新年 除夕～初五"""
+    day = day or datetime.date.today()
+    if day.month == 12 and 20 <= day.day <= 26:
+        return "xmas"
+    if (day.month, day.day) in ((12, 31), (1, 1)):
+        return "newyear"
+    if lunar_offset(day) is not None:
+        return "lunar"
+    return None
+
+
+def battery_status():
+    """筆電電量（Windows 的 GetSystemPowerStatus）：(百分比, 有沒有插電)；桌機、讀不到就是 None"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+
+        class SYSTEM_POWER_STATUS(ctypes.Structure):
+            _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                        ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                        ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+        s = SYSTEM_POWER_STATUS()
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)):
+            return None
+        if s.BatteryFlag & 128 or s.BatteryLifePercent > 100:      # 128 = 沒有電池（桌機）
+            return None
+        return int(s.BatteryLifePercent), s.ACLineStatus == 1
+    except Exception:
+        return None
+
+
+def net_online():
+    """Windows 自己知道的連線狀態（InternetGetConnectedState，不會連任何網站）；讀不到就是 None"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        flags = ctypes.c_ulong(0)
+        return bool(ctypes.windll.wininet.InternetGetConnectedState(ctypes.byref(flags), 0))
+    except Exception:
+        return None
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -5734,6 +5841,11 @@ class Pet(QWidget):
         self.eye_since = self.sit_since = time.time()
         self.sit_nag, self.eye_rest = 0, 0
         self.sun_times = load_json(STATE_FILE, {}).get("last_sun") or None
+        # 節日、筆電電量、網路斷線
+        self.holiday_item, self.fireworks = None, 0
+        self.battery, self.batt_warned = None, 0
+        self.offline, self.net_bad = False, 0
+        self.refresh_holiday()
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -5846,6 +5958,8 @@ class Pet(QWidget):
                 f"羈絆 Lv.{bond_info(self.affection())[0]}（親密度 ♥ {self.affection()}）"
                 + (f"\n愛心 {hearts_text(self.adv)}" if S["hearts_enabled"] and adventure() else "")
                 + (f"\n日出 {self.sun_times['rise']}・日落 {self.sun_times['set']}" if S["sun_react"] and self.sun_times else "")
+                + (f"\n筆電電量 {self.battery[0]}%{'（充電中）' if self.battery[1] else ''}" if self.battery else "")
+                + ("\n網路：斷線中" if self.offline else "")
                 + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
 
     # ---------- 切換角色（孵蛋動畫）----------
@@ -6137,7 +6251,7 @@ class Pet(QWidget):
         """還沒拿到、可以從禮物盒或商店拿到的配件（合成台做的配件不算）"""
         inv = set(self.inventory())
         return [a for a in self.acc_items if a not in inv and not self.acc_items[a].get("craft")
-                and not self.acc_items[a].get("shop")]
+                and not self.acc_items[a].get("shop") and not self.acc_items[a].get("event")]
 
     def next_gift_text(self):
         if not S["gift_enabled"] or not self.locked_items():
@@ -6280,6 +6394,7 @@ class Pet(QWidget):
         now = time.time() if now is None else now
         if S["diary_enabled"]:
             update_diary()                                       # 每分鐘把今天的次數寫進日記
+        self.refresh_holiday()
         if self.hatch or self.bubble.isVisible() or self.focusing():
             return None
         if self.check_quests():
@@ -6288,6 +6403,8 @@ class Pet(QWidget):
             return "music_report"
         if self.show_next_video():
             return "video"
+        if self.check_holiday():
+            return "holiday"
         if self.check_morning():
             return "morning"
         if self.check_sun():
@@ -6875,9 +6992,14 @@ class Pet(QWidget):
             self.dust -= 1
         if self.eye_rest:                               # 護眼倒數中
             self.tick_eye_rest()
-        if self.frame % (FPS * 10) == 0:                # 每 10 秒：護眼、久坐、便條
+        if self.frame % (FPS * 10) == 0:                # 每 10 秒：護眼、久坐、便條、網路
             self.check_wellness()
             self.check_notes()
+            self.check_network()
+        if self.frame % (FPS * 60) == FPS * 5:          # 每分鐘：筆電電量
+            self.check_battery()
+        if self.fireworks:
+            self.fireworks -= 1
         self.update_notes()
         if self.rewind is not None:                     # 時光倒流中：沿著剛剛的路倒著走回去
             self.tick_rewind()
@@ -7028,6 +7150,7 @@ class Pet(QWidget):
                 p.translate(SIZE / 64, 0)
             self.paint_fanfare(p, back=True)
             self.paint_rain(p)                             # 雨畫在後面，不會打在臉上
+            self.paint_snow(p)
             if self.buff_on("glow"):
                 self.paint_glow(p, back=True)
             if self.rewind is not None:                    # 時光倒流：整隻染成金色
@@ -7067,6 +7190,10 @@ class Pet(QWidget):
             if self.bond_t:
                 self.paint_bond(p)
             self.paint_stamina(p)
+            if self.offline:
+                self.paint_offline(p)
+            if self.fireworks:
+                self.paint_fireworks(p)
             if self.flash:
                 self.paint_flash(p)
         p.end()
@@ -7214,7 +7341,7 @@ class Pet(QWidget):
     def shop_items(self):
         """晶石商店賣的：還沒拿到的一般配件＋商店限定配件（合成的不賣）"""
         inv = set(self.inventory())
-        return [a for a, it in self.acc_items.items() if a not in inv and not it.get("craft")]
+        return [a for a, it in self.acc_items.items() if a not in inv and not it.get("craft") and not it.get("event")]
 
     def item_price(self, aid):
         return SHOP_SPECIAL_PRICE if self.acc_items.get(aid, {}).get("shop") else SHOP_PRICE
@@ -7274,6 +7401,209 @@ class Pet(QWidget):
             self.codex_add("fortune")
         self.speak(fortune_text() + ("\n（晶石 +2）" if first else ""), 12)
         return first
+
+    # ---------- 節日、筆電電量、網路斷線 ----------
+    def refresh_holiday(self, day=None):
+        """今天要戴的節日配件（聖誕週的聖誕帽、農曆新年的紅包），要先拿到才會戴"""
+        aid = HOLIDAY_ITEMS.get(holiday_today(day))
+        self.holiday_item = aid if aid in self.acc_items and aid in self.inventory() else None
+        return self.holiday_item
+
+    def holiday_gift(self, aid, gems=0):
+        """節日禮物：第一次給節日配件（舉起來的演出），再加晶石"""
+        first = aid in self.acc_items and aid not in self.inventory()
+        if first:
+            self.collect_gift(aid)
+        if gems:
+            st = load_json(STATE_FILE, {})
+            st["gems"] = int(st.get("gems", 0)) + gems
+            save_json(STATE_FILE, st)
+        pm = self.acc_items[aid]["pm"] if aid in self.acc_items else gem_pixmap(48)
+        self.bubble.hide()
+        self.fanfare(pm)
+        return first
+
+    def check_holiday(self, now=None, idle=None):
+        """節日的第一次見面：聖誕週（送聖誕帽、聖誕節 20 晶石）、跨年倒數＋午夜煙火、農曆新年紅包"""
+        if not S["holiday_enabled"]:
+            return None
+        dt = now or datetime.datetime.now()
+        day = dt.date()
+        hol = holiday_today(day)
+        if hol is None or self.hatch or self.fs_hidden or self.state in ("drag", "fall"):
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 300:
+            return None
+        st = load_json(STATE_FILE, {})
+        said = st.get("holiday_said", [])
+        y = day.year
+        if hol == "newyear":
+            if day.month == 12:
+                key = f"eve{y}" if dt.hour >= 23 else f"last{y}"
+            else:
+                key = f"fire{y}" if dt.hour == 0 else f"day{y}"
+            if key in said or (key == f"day{y}" and f"fire{y}" in said) or (key == f"last{y}" and f"eve{y}" in said):
+                return None
+            if key.startswith("last"):
+                text = f"今天是 {y} 年的最後一天！這一年辛苦了，謝謝你一直陪著我～"
+            elif key.startswith("eve"):
+                text = f"再 {60 - dt.minute} 分鐘就跨年了！一起倒數吧～"
+            else:
+                text = f"新年快樂！{y} 年也請多多指教～"
+                if key.startswith("fire"):
+                    self.fireworks = FIREWORK_FRAMES
+            self.speak(text, 10)
+        elif hol == "xmas":
+            key = f"xmas{day.isoformat()}"
+            if key in said:
+                return None
+            gems = XMAS_GEMS if day.day == 25 and f"xmasgift{y}" not in said else 0
+            if gems:
+                said.append(f"xmasgift{y}")
+            head = {24: "今天是平安夜！", 25: "聖誕節快樂！", 26: "聖誕週最後一天，聖誕帽今天戴完就收進背包囉～"}.get(
+                day.day, f"離聖誕節還有 {25 - day.day} 天！")
+            first = self.holiday_gift("santa_hat", gems) if (gems or "santa_hat" not in self.inventory()) else False
+            text = head + ("" if day.day == 26 else XMAS_LINES.get(self.character, "聖誕快樂！"))
+            if first:
+                text += "\n送你一頂「聖誕帽」，聖誕週會自動戴上（背包裡也找得到）"
+            if gems:
+                text += f"\n聖誕禮物：晶石 +{gems}"
+            self.speak(text, 12)
+        else:
+            k = lunar_offset(day)
+            key = f"lunar{day.isoformat()}"
+            if key in said:
+                return None
+            gems = RED_ENVELOPE_GEMS[k]
+            first = self.holiday_gift("red_envelope", gems)
+            if k == 0:
+                self.fireworks = FIREWORK_FRAMES
+                line = LUNAR_LINES.get(self.character, "新年快樂！")
+            elif k == -1:
+                line = "今天除夕，記得吃年夜飯、早點回家團圓～"
+            else:
+                line = "新年快樂，恭喜發財！"
+            text = f"{LUNAR_DAY_NAMES[k]}！{line}\n給你一個紅包：晶石 +{gems}"
+            if first:
+                text += "\n（紅包會拿在手上到初五）"
+            self.speak(text, 12)
+        said.append(key)
+        st = load_json(STATE_FILE, {})                     # 送禮物時存過檔，重新讀一次
+        st["holiday_said"] = said[-30:]
+        save_json(STATE_FILE, st)
+        self.refresh_holiday(day)
+        if self.state not in ("drag", "fall", "cheer"):
+            self.set_state("happy", 2)
+        return hol
+
+    def check_battery(self, status=None):
+        """筆電沒插電、電量太低時提醒插電；插上電後說謝謝（只讀 Windows 的電量）"""
+        warn = float(S["battery_warn"])
+        status = battery_status() if status is None else status
+        if not status or warn <= 0:
+            self.battery = status or None
+            return None
+        pct, plugged = status
+        self.battery = (int(pct), bool(plugged))
+        if plugged:
+            if not self.batt_warned:
+                return None
+            self.batt_warned = 0
+            if not (self.hatch or self.fs_hidden):
+                self.speak("插上電了！謝謝你～充電中⚡", 4)
+                if self.state not in ("drag", "fall"):
+                    self.set_state("happy", 1.5)
+            return "plugged"
+        if pct > warn + 5:
+            self.batt_warned = 0
+        level = 2 if pct <= min(10, warn) else 1 if pct <= warn else 0
+        if level <= self.batt_warned or self.hatch or self.fs_hidden:
+            return None
+        self.batt_warned = level
+        self.speak(BATTERY_LOW_LINES.get(self.character, "電量剩 {pct}%，快去插電！").format(pct=int(pct)), 8)
+        return "low"
+
+    def check_network(self, online=None):
+        """網路斷線：頭上冒「？」；恢復時開心一下（只問 Windows，不會連任何網站）"""
+        if not S["net_react"]:
+            self.offline, self.net_bad = False, 0
+            return None
+        online = net_online() if online is None else online
+        if online is None:
+            return None
+        if not online:
+            self.net_bad += 1
+            if self.net_bad < NET_CHECK_TIMES or self.offline:
+                return None
+            self.offline = True
+            if not (self.hatch or self.fs_hidden or self.focusing()):
+                self.speak("網路好像斷了…我在這裡陪你等它回來", 5)
+            self.update()
+            return "offline"
+        self.net_bad = 0
+        if not self.offline:
+            return None
+        self.offline = False
+        if not (self.hatch or self.fs_hidden or self.focusing()):
+            self.speak("網路回來了！", 3)
+            if self.state not in ("drag", "fall"):
+                self.set_state("happy", 1.2)
+        self.update()
+        return "online"
+
+    def paint_snow(self, p):
+        """聖誕週：旁邊飄小雪花（下雨時不下雪）"""
+        if not (S["holiday_enabled"] and self.holiday_item == "santa_hat") or (
+                self.weather_on() and self.sky in ("rain", "storm")):
+            return
+        p.save()
+        s = max(2.0, SIZE / 27)
+        span = SIZE + TOP
+        for i in range(7):
+            x = SIZE * ((i * 0.149 + 0.06) % 1.0) + math.sin(self.frame * 0.05 + i) * SIZE * 0.04
+            y = -TOP + (self.frame * SIZE / 140 + i * span * 0.43) % span
+            k = s if i % 3 else s * 0.7                        # 大小不一的雪花
+            p.fillRect(QRectF(x - k / 2 - 1, y - k / 2 - 1, k + 2, k + 2), QColor(120, 146, 180, 170))
+            p.fillRect(QRectF(x - k / 2, y - k / 2, k, k), QColor(255, 255, 255, 245))
+        p.restore()
+
+    def paint_offline(self, p):
+        """網路斷線：頭上一個會上下晃的「？」"""
+        p.save()
+        f = QFont(p.font())
+        f.setPixelSize(max(12, int(SIZE * 0.24)))
+        f.setBold(True)
+        p.setFont(f)
+        x = SIZE * 0.74
+        y = -TOP + f.pixelSize() + 1 + math.sin(self.frame * 0.15) * SIZE * 0.02
+        p.setPen(QColor(255, 255, 255))
+        p.drawText(QPointF(x + 1, y + 1), "？")
+        p.setPen(QColor(110, 86, 60))
+        p.drawText(QPointF(x, y), "？")
+        p.restore()
+
+    def paint_fireworks(self, p):
+        """跨年午夜、初一：頭上放 4 朵原創小煙火（一圈一圈散開的光點）"""
+        t = FIREWORK_FRAMES - self.fireworks
+        cols = [QColor(255, 206, 80), QColor(255, 120, 150), QColor(120, 196, 255), QColor(150, 226, 130)]
+        s = max(1.5, SIZE / 40)
+        p.save()
+        for b in range(4):
+            age = t - b * FPS * 1.1
+            life = FPS * 1.6
+            if age < 0 or age > life:
+                continue
+            cx = SIZE * (0.22 + 0.56 * ((b * 0.61) % 1.0))
+            cy = -TOP * 0.45 + (b % 2) * SIZE * 0.1
+            r = SIZE * 0.24 * min(1.0, age / (FPS * 0.6))
+            p.setOpacity(max(0.0, 1 - age / life))
+            for k in range(10):
+                a = k * math.pi / 5 + b
+                for frac in (1.0, 0.6):
+                    px, py = cx + math.cos(a) * r * frac, cy + math.sin(a) * r * frac + age * 0.05
+                    p.fillRect(QRectF(px - s / 2, py - s / 2, s, s), cols[(b + (frac < 1)) % 4])
+        p.restore()
 
     # ---------- 寵物日記、便條 ----------
     def check_diary_week(self, now=None, idle=None):
@@ -8097,10 +8427,14 @@ class Pet(QWidget):
     def worn(self, char=None):
         """實際戴在身上的配件：背包裡戴的，再加上天氣自動換的（下雨撐芋頭葉、大太陽戴探險帽）"""
         eq = dict(self.equipped(char))
+        hi = self.holiday_item if S["holiday_enabled"] else None
+        if hi and self.acc_items[hi]["slot"] not in eq:             # 節日：那個位置空著就戴上聖誕帽／拿紅包
+            eq[self.acc_items[hi]["slot"]] = hi
         if self.weather_on():
             if self.sky in ("rain", "storm") and "taro_leaf" in self.acc_items and eq.get("hand") != "rain_torch":
                 eq["hand"] = "taro_leaf"
-            elif self.sky == "sun" and "explorer_hat" in self.acc_items and eq.get("head") != "sunflower_hat":
+            elif (self.sky == "sun" and "explorer_hat" in self.acc_items
+                  and eq.get("head") not in ("sunflower_hat", "santa_hat")):
                 eq["head"] = "explorer_hat"
         return eq
 
@@ -8133,8 +8467,17 @@ class Pet(QWidget):
         px, py = self.acc_items["taro_leaf"]["pivot"]
         if self.direction < 0:
             px = 36 - px                                # 圖片左右翻轉後，支點也跟著翻
-        left, top = (hx - px) * sc, (hy - py) * sc
+        left, top = self.clamp_hand_x("taro_leaf", (hx - px) * sc, self.direction < 0), (hy - py) * sc
         return QRectF(left, top, 36 * sc, 15 * sc)
+
+    def clamp_hand_x(self, aid, x, flipped=False):
+        """手上拿的東西不要超出視窗（齒的手在最邊邊，不然棒棒糖、紅包會被切掉一半）"""
+        it = self.acc_items[aid]
+        w = it["pm"].width()
+        lo, hi = it.get("cols", (0, w - 1))
+        if flipped:
+            lo, hi = w - 1 - hi, w - 1 - lo
+        return min(max(x, -lo), SIZE - 1 - hi)
 
     def paint_rain(self, p):
         if self.sky not in ("rain", "storm") or not self.weather_on():
@@ -8895,7 +9238,10 @@ class Pet(QWidget):
                     px_ = iw - px_
                 ox = (SIZE - pm.width()) / 2
                 oy = SIZE - pm.height()
-                p.drawPixmap(QPointF(ox + (ax - px_) * scale, oy + (ay - py_) * scale), ipm)
+                x = ox + (ax - px_) * scale
+                if slot == "hand":
+                    x = self.clamp_hand_x(aid, x, self.direction < 0)
+                p.drawPixmap(QPointF(x, oy + (ay - py_) * scale), ipm)
 
         if self.busy and self.state not in ("drag", "fall", "sleep") and anchors:   # 電腦很忙 → 冒汗
             hx, hy = anchors.get("head", [32, 9])
@@ -9376,7 +9722,9 @@ def build_menu(pet: Pet, updater=None, parent=None):
                        ("map_enabled", "桌面地圖（走過的地方揭開迷霧）"), ("fishing_enabled", "釣魚小水池"),
                        ("horn_tunes", "戴角笛時吹小曲"), ("weekly_chest", "小鑰匙與每週大寶箱"),
                        ("glider_steer", "滑翔時跟著滑鼠轉方向、落地翻滾"), ("fortune_enabled", "每天早上的算命石"),
-                       ("minigames_enabled", "小遊戲（打蛀牙蟲、抓蟋蟀、追紅點）"), ("achievements_enabled", "成就徽章")):
+                       ("minigames_enabled", "小遊戲（打蛀牙蟲、抓蟋蟀、追紅點）"), ("achievements_enabled", "成就徽章"),
+                       ("diary_enabled", "寵物日記（每天的次數、週日總結）"), ("notes_enabled", "便條（到時間拿給你）"),
+                       ("holiday_enabled", "節日（聖誕帽、跨年煙火、新年紅包）"), ("net_react", "網路斷線感應")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))

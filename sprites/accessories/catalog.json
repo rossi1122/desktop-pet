@@ -327,5 +327,27 @@
   ],
   "added": "2026-12-21",
   "shop": true
+ },
+ {
+  "id": "santa_hat",
+  "name": "聖誕帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21",
+  "event": true
+ },
+ {
+  "id": "red_envelope",
+  "name": "紅包",
+  "slot": "hand",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-21",
+  "event": true
  }
 ]

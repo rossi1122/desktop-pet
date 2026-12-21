@@ -1376,6 +1376,37 @@ def acc_map_scroll():
     return im, (16, 18), "hand", "地圖卷軸"
 
 
+def acc_santa_hat():
+    """聖誕帽：紅色軟帽尖往旁邊垂下來，白色毛邊和白毛球（聖誕週限定）"""
+    im, d = acc_img()
+    RED, REDD, WHITE, SHADE = (214, 52, 58, 255), (168, 34, 44, 255), (252, 250, 246, 255), (214, 220, 228, 255)
+    d.polygon([(6, 17), (9, 8), (15, 3), (22, 3), (27, 7), (29, 12), (26, 11), (24, 9), (25, 17)], fill=RED)
+    d.line([(10, 9), (15, 5)], fill=(236, 96, 96, 255))                # 亮面
+    d.line([(20, 7), (23, 16)], fill=REDD)                             # 皺褶
+    d.rounded_rectangle((4, 15, 27, 20), radius=2, fill=WHITE)         # 白色毛邊
+    for x in range(6, 26, 4):
+        d.point((x, 19), fill=SHADE)
+    d.ellipse((25, 10, 31, 16), fill=WHITE)                            # 白毛球
+    d.point((29, 14), fill=SHADE)
+    return im, (16, 19), "head", "聖誕帽"
+
+
+def acc_red_envelope():
+    """紅包：紅色信封、金色邊條和圓形金紋（農曆新年限定）"""
+    im, d = acc_img()
+    RED, REDD, GOLD, GOLDD = (210, 40, 46, 255), (160, 24, 34, 255), (250, 204, 80, 255), (206, 150, 40, 255)
+    d.rectangle((9, 8, 23, 29), fill=RED)
+    d.polygon([(9, 8), (23, 8), (16, 14)], fill=REDD)                  # 封口
+    d.line([(9, 8), (16, 14), (23, 8)], fill=GOLDD)
+    d.ellipse((12, 17, 20, 25), fill=GOLD)                             # 金色圓紋
+    d.ellipse((14, 19, 18, 23), fill=RED)
+    d.rectangle((15, 20, 17, 22), fill=GOLD)
+    d.line([(10, 27), (22, 27)], fill=GOLDD)
+    return im, (16, 22), "hand", "紅包"
+
+
+EVENT_ONLY = {"santa_hat", "red_envelope"}
+
 SHOP_ONLY = {"acorn_hat", "compass_necklace", "map_scroll"}
 
 CRAFTED = {"rain_torch", "lamp_goggles", "sunflower_hat", "bell_horn", "fish_balloon", "flower_straw_hat"}
@@ -1395,6 +1426,8 @@ ACCESSORIES = {
     "bell_horn": acc_bell_horn, "fish_balloon": acc_fish_balloon, "flower_straw_hat": acc_flower_straw_hat,
     # 晶石商店限定
     "acorn_hat": acc_acorn_hat, "compass_necklace": acc_compass_necklace, "map_scroll": acc_map_scroll,
+    # 節日限定
+    "santa_hat": acc_santa_hat, "red_envelope": acc_red_envelope,
 }
 
 
@@ -1415,6 +1448,8 @@ def make_accessories(folder):
             entry["craft"] = True                                      # 只能在合成台做出來（不會出現在禮物和商店）
         if aid in SHOP_ONLY:
             entry["shop"] = True                                       # 只能在晶石商店買（不會從禮物盒掉出來）
+        if aid in EVENT_ONLY:
+            entry["event"] = True                                      # 節日送的（不會從禮物盒掉出來、商店也不賣）
         catalog.append(entry)
     with open(cat_file, "w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, indent=1)
