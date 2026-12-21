@@ -144,6 +144,10 @@ DEFAULT_SETTINGS = {
     "fortune_enabled": True,
     "_fortune 說明": "算命石：每天早上桌面邊邊會出現一顆長青苔的圓石頭，點一下說今天的小提示、幸運色和幸運食材",
     "minigames_enabled": True,
+    "feed_enabled": True,
+    "_feed 說明": "餵點心：右鍵 → 餵點心，大蛇丸吃蟋蟀、小咪吃罐罐、齒喝牛奶，一天最多 3 次",
+    "mood_enabled": True,
+    "_mood 說明": "心情與飽足度：摸頭、餵點心、玩小遊戲會變開心；時間久了會慢慢變無聊、肚子餓，寵物偶爾說一聲（關機的時間最多只算 3 小時）",
     "_minigames 說明": "小遊戲：齒打蛀牙蟲、大蛇丸抓蟋蟀、小咪追紅點（右鍵 → 冒險 → 小遊戲），一天最多從小遊戲拿 10 晶石",
     "achievements_enabled": True,
     "_achievements 說明": "成就徽章：料理、釣魚、光芽、羈絆、小遊戲…達成目標就拿到銅、銀、金徽章和晶石",
@@ -3703,11 +3707,12 @@ QUESTS = {                        # id: (任務名稱, 說明, 目標)
     "game":  ("小遊戲時間", "玩 {n} 次小遊戲", 1),
     "eyes":  ("護眼時間", "看遠方讓眼睛休息 {n} 次", 2),
     "stand": ("起來走走", "坐一陣子後離開座位休息 {n} 次", 1),
+    "feed":  ("點心時間", "餵 {n} 次點心", 1),
 }
 QUEST_NEEDS = {"fish": "fishing_enabled", "cook": "forage_enabled", "map": "map_enabled", "seed": "seeds_enabled",
                "music": "spotify_enabled", "chest": "stock_chest", "gift": "gift_enabled", "words": "jlpt_enabled",
                "water": "water_enabled", "game": "minigames_enabled",
-               "eyes": "eye_minutes", "stand": "sit_minutes"}
+               "eyes": "eye_minutes", "stand": "sit_minutes", "feed": "feed_enabled"}
 QUEST_REWARD, QUEST_BONUS, SHOP_PRICE = 10, 10, 30
 SHOP_SPECIAL_PRICE, FRAME_PRICE = 50, 40
 
@@ -5298,7 +5303,7 @@ def add_life_menu(menu, pet):
 
 # ======================= 寵物日記（每天的數字＋每週長條圖）、便條、say.txt 進階 =======================
 # 日記只記「次數」（喝幾杯水、專注幾分鐘、摸幾次頭…），不記任何內容；只存在自己電腦的 local_state.json。
-DIARY_KEYS = [("focus", "專注", "分鐘"), ("water", "喝水", "杯"), ("pet", "摸頭", "次"), ("eyes", "護眼", "次"),
+DIARY_KEYS = [("focus", "專注", "分鐘"), ("water", "喝水", "杯"), ("pet", "摸頭", "次"), ("feed", "餵點心", "次"), ("eyes", "護眼", "次"),
               ("stand", "起來走走", "次"), ("game", "小遊戲", "次"), ("fish", "釣魚", "條"), ("cook", "料理", "道"),
               ("gift", "禮物", "個")]
 DIARY_UNITS = {k: (n, u) for k, n, u in DIARY_KEYS}
@@ -5653,6 +5658,33 @@ class NoteDialog(MovableCard):
         return True
 
 
+# ======================= 餵點心、心情與飽足度 =======================
+FEED_SNACKS = {"gecko": ("ing_cricket", "蟋蟀", False), "cat": ("snack_can", "罐罐", False),
+               "tooth": ("snack_milk", "牛奶", True)}           # (圖, 名字, 是不是用喝的)
+FEED_PER_DAY = 3
+FEED_LINES = {"gecko": "喀滋喀滋…蟋蟀最好吃了！", "cat": "呼嚕呼嚕…罐罐好香喵～", "tooth": "咕嚕咕嚕…喝牛奶，牙齒更堅固！"}
+MUNCH_FRAMES = int(2.2 * FPS)
+BITE_AT = (16, 32, 48)                      # 第幾格咬一口（咬三口吃完）
+MOOD_START, MOOD_DECAY, FULL_DECAY = 70.0, 4.0, 6.0    # 一開始 70；每小時心情 -4、飽足度 -6
+MOOD_GAP_HOURS = 3                          # 關機的時間最多只算 3 小時（不會一早起來就又餓又無聊）
+HUNGRY_AT, BORED_AT = 25, 35
+HUNGRY_AGAIN, BORED_AGAIN = 3 * 3600, 2 * 3600
+
+
+def mood_label(mood):
+    return "開心" if mood >= 70 else "普通" if mood >= 40 else "無聊"
+
+
+def mood_now(entry, now=None):
+    """心情、飽足度（0～100，隨時間慢慢下降；離上次紀錄最多只算 3 小時）"""
+    now = time.time() if now is None else now
+    entry = entry or {}
+    hours = min(MOOD_GAP_HOURS, max(0.0, now - float(entry.get("t", now))) / 3600)
+    clamp = lambda v: max(0.0, min(100.0, v))
+    return {"mood": clamp(float(entry.get("mood", MOOD_START)) - hours * MOOD_DECAY),
+            "full": clamp(float(entry.get("full", MOOD_START)) - hours * FULL_DECAY)}
+
+
 # ======================= 節日（聖誕週、跨年、農曆新年）、筆電電量、網路斷線 =======================
 # 農曆新年（初一）的國曆日期；表格用完之後就不會有農曆新年活動，記得往後補
 LUNAR_NEW_YEAR = {2027: (2, 6), 2028: (1, 26), 2029: (2, 13), 2030: (2, 3), 2031: (1, 23), 2032: (2, 11),
@@ -5866,6 +5898,7 @@ class Pet(QWidget):
         self.offline, self.net_bad = False, 0
         self.refresh_holiday()
         self.umbrella_until = 0.0
+        self.munch = None                                   # 正在吃點心或料理（吃東西動畫）
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -5985,6 +6018,8 @@ class Pet(QWidget):
                 + (f"\n愛心 {hearts_text(self.adv)}" if S["hearts_enabled"] and adventure() else "")
                 + (f"\n日出 {self.sun_times['rise']}・日落 {self.sun_times['set']}" if S["sun_react"] and self.sun_times else "")
                 + (f"\n今天降雨機率 {self.rain_chance()}%" if self.rain_chance() is not None else "")
+                + (f"\n心情 {mood_label(self.mood()['mood'])}（{int(self.mood()['mood'])}）・飽足度 {int(self.mood()['full'])}%"
+                   if S["mood_enabled"] else "")
                 + (f"\n筆電電量 {self.battery[0]}%{'（充電中）' if self.battery[1] else ''}" if self.battery else "")
                 + ("\n網路：斷線中" if self.offline else "")
                 + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
@@ -5995,6 +6030,7 @@ class Pet(QWidget):
             return
         if self.game is not None:                       # 正在玩小遊戲：先結算再換角色
             self.stop_game()
+        self.munch = None
         kind = self.pick_transition()
         self.last_transition = kind
         rnd = random.Random()
@@ -6203,6 +6239,7 @@ class Pet(QWidget):
         n = aff[self.character]
         save_json(STATE_FILE, st)
         bump_daily("pet")
+        self.change_mood(2)
         self.bond_t = int(2.5 * FPS)                          # 頭上出現一排羈絆愛心
         if n % (BOND_PER_HEART * BOND_HEARTS) == 0:
             lv = bond_info(n)[0]
@@ -6444,6 +6481,8 @@ class Pet(QWidget):
             return "sun"
         if self.check_umbrella():
             return "umbrella"
+        if self.check_mood(now):
+            return "mood"
         if self.check_diary_week():
             return "diary"
         if S["water_enabled"] and now >= self.next_water:
@@ -7084,6 +7123,9 @@ class Pet(QWidget):
         if acts and self.state not in [a["id"] for a in acts] and random.random() < 0.25:
             self.do_action(random.choice(acts)["id"])               # 做一個自己的招牌動作
             return
+        if S["mood_enabled"] and random.random() < 0.08 and self.mood()["mood"] >= 80:
+            self.set_state("happy", 1.0)                             # 心情很好：偶爾開心跳一下
+            return
         if self.music_playing() and S["music_dance"] and random.random() < 0.35:
             if random.random() < 0.6 and self.music_move():          # 專屬的聽歌動作
                 return
@@ -7122,6 +7164,8 @@ class Pet(QWidget):
                 self.fan = None
         if self.dust:
             self.dust -= 1
+        if self.munch:
+            self.tick_munch()
         if self.eye_rest:                               # 護眼倒數中
             self.tick_eye_rest()
         if self.frame % (FPS * 10) == 0:                # 每 10 秒：護眼、久坐、便條、網路
@@ -7304,7 +7348,9 @@ class Pet(QWidget):
                 self.paint_character(p)
                 p.restore()
             else:
-                self.paint_character(p)
+                self.paint_character(p, oy=self.chew_offset())
+            if self.munch:
+                self.paint_munch(p)
             if self.gliding:
                 self.paint_glider(p)
             if self.dust:
@@ -7931,6 +7977,163 @@ class Pet(QWidget):
             return ev
         return None
 
+    # ---------- 餵點心、吃東西動畫、心情與飽足度 ----------
+    def mood(self, char=None, now=None):
+        return mood_now(load_json(STATE_FILE, {}).get("mood", {}).get(char or self.character), now)
+
+    def change_mood(self, mood=0.0, full=0.0, now=None, char=None):
+        """心情、飽足度加減（同時把隨時間下降的部分存起來）"""
+        if not S["mood_enabled"]:
+            return None
+        now = time.time() if now is None else now
+        char = char or self.character
+        st = load_json(STATE_FILE, {})
+        cur = mood_now(st.get("mood", {}).get(char), now)
+        cur = {"mood": round(max(0.0, min(100.0, cur["mood"] + mood)), 2),
+               "full": round(max(0.0, min(100.0, cur["full"] + full)), 2), "t": now}
+        st.setdefault("mood", {})[char] = cur
+        save_json(STATE_FILE, st)
+        return cur
+
+    def feeds_left(self):
+        return max(0, FEED_PER_DAY - int(quest_progress("feed")))
+
+    def feed(self):
+        """右鍵 → 餵點心：大蛇丸吃蟋蟀、小咪吃罐罐、齒喝牛奶（一天 3 次）"""
+        if not S["feed_enabled"] or self.hatch or self.munch or self.game is not None or self.state in ("drag", "fall"):
+            return False
+        if self.feeds_left() <= 0:
+            self.speak("今天的點心吃完了，明天再給我吧～", 3)
+            return False
+        key, name, drink = FEED_SNACKS.get(self.character, FEED_SNACKS["gecko"])
+        if self.state == "faint":
+            self.revive()
+        self.bubble.hide()
+        self.start_munch(item_pm(key, 48), drink, FEED_LINES.get(self.character, f"{name}好好吃！"))
+        bump_daily("feed")
+        st = load_json(STATE_FILE, {})
+        aff = st.setdefault("affection", {})
+        aff[self.character] = aff.get(self.character, 0) + 1
+        save_json(STATE_FILE, st)
+        self.change_mood(12, 30)
+        self.check_quests()
+        if self.on_status_changed:
+            self.on_status_changed()
+        return True
+
+    def start_munch(self, pm, drink=False, line=""):
+        self.munch = {"t": 0, "pm": pm, "drink": bool(drink), "line": line, "crumbs": []}
+        if self.state not in ("drag", "fall"):
+            self.set_state("idle", MUNCH_FRAMES / FPS + 0.3)
+        self.idle_time = 0
+
+    def tick_munch(self):
+        m = self.munch
+        m["t"] += 1
+        if not m["drink"] and m["t"] in BITE_AT:                  # 咬一口：掉幾顆碎屑
+            for k in range(3):
+                m["crumbs"].append({"x": random.uniform(-0.06, 0.06), "y": 0.0, "vy": random.uniform(-0.6, 0.2), "age": 0})
+        for c in m["crumbs"]:
+            c["age"] += 1
+            c["vy"] += 0.25
+            c["y"] += c["vy"]
+        m["crumbs"] = [c for c in m["crumbs"] if c["age"] < 18]
+        if m["t"] < MUNCH_FRAMES:
+            return None
+        self.munch = None
+        for k in range(2):
+            side = -1 if k % 2 == 0 else 1
+            self.hearts.append({"x": side * random.uniform(0.18, 0.28), "y": 0.0, "age": -k * 6,
+                                "drift": side * random.uniform(0.0, 0.002)})
+        if self.state not in ("drag", "fall", "faint") and not self.hatch:
+            self.set_state("happy", 1.5)
+        if m["line"]:
+            self.speak(m["line"], 4)
+        return "done"
+
+    def chew_offset(self):
+        """吃東西時嘴巴一動一動（整隻上下 1 個像素）"""
+        if not self.munch or self.munch["drink"]:
+            return 0.0
+        return SIZE / 64 * ((self.frame // 4) % 2)
+
+    def mouth_point(self):
+        """嘴巴大概的位置（眼睛和脖子中間），用來放點心"""
+        frames, st = self.pick_frames()
+        anc = self.meta.get("anchors", {}).get(f"{st}_0", {}) if st else {}
+        ex, ey = anc.get("eyes", [32, 20])
+        nx, ny = anc.get("neck", [32, 34])
+        sc = SIZE / 64
+        drink = bool(self.munch and self.munch["drink"])           # 瓶子比較高：放旁邊一點、低一點，才不會擋到眼睛
+        mx, my = (ex + nx) / 2 + (15 if drink else 12), ey + (ny - ey) * 0.55 + (2 if drink else 0)
+        if self.direction < 0:
+            mx = 64 - mx
+        return QPointF(mx * sc, my * sc)
+
+    def paint_munch(self, p):
+        m = self.munch
+        pm = m["pm"]
+        if pm is None or pm.isNull():
+            return
+        mp = self.mouth_point()
+        s = SIZE * 0.26
+        rect = QRectF(mp.x() - s / 2, mp.y() - s / 2, s, s)
+        p.save()
+        if m["drink"]:                                            # 用喝的：瓶子慢慢往嘴巴傾斜
+            tilt = min(1.0, m["t"] / 15) * 40
+            p.translate(rect.center())
+            p.rotate(-self.direction * tilt)
+            p.translate(-rect.center())
+            if m["t"] > MUNCH_FRAMES - 10:
+                p.setOpacity(max(0.0, (MUNCH_FRAMES - m["t"]) / 10))
+            p.drawPixmap(rect, pm, QRectF(pm.rect()))
+        else:                                                     # 用咬的：靠嘴巴那一邊一口一口不見
+            bites = sum(1 for b in BITE_AT if m["t"] >= b)
+            if bites < len(BITE_AT):
+                eaten = bites / len(BITE_AT)
+                keep = QRectF(rect)
+                if self.direction > 0:
+                    keep.setLeft(rect.left() + rect.width() * eaten)
+                else:
+                    keep.setRight(rect.right() - rect.width() * eaten)
+                p.setClipRect(keep)
+                p.drawPixmap(rect, pm, QRectF(pm.rect()))
+                p.setClipping(False)
+            cs = max(1.5, SIZE / 48)
+            for c in m["crumbs"]:
+                p.fillRect(QRectF(mp.x() + c["x"] * SIZE - cs / 2, rect.bottom() - s * 0.2 + c["y"], cs, cs),
+                           QColor(170, 120, 70, 220))
+        p.restore()
+
+    def check_mood(self, now=None, idle=None):
+        """每分鐘：把心情存起來；肚子餓或很無聊時說一聲（餓了 3 小時、無聊 2 小時最多一次）"""
+        if not S["mood_enabled"]:
+            return None
+        now = time.time() if now is None else now
+        cur = self.change_mood(0, 0, now)
+        if self.hatch or self.fs_hidden or self.focusing() or self.game is not None or self.state in ("drag", "fall"):
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 300:
+            return None
+        st = load_json(STATE_FILE, {})
+        said = st.setdefault("mood_said", {}).setdefault(self.character, {})
+        if S["feed_enabled"] and cur["full"] < HUNGRY_AT and self.feeds_left() > 0 \
+                and now - said.get("hungry", 0) >= HUNGRY_AGAIN:
+            said["hungry"] = now
+            save_json(STATE_FILE, st)
+            snack = FEED_SNACKS.get(self.character, FEED_SNACKS["gecko"])[1]
+            self.speak(f"肚子有點餓了…想吃{snack}\n（點我餵點心）", 8, on_click=self.feed)
+            return "hungry"
+        if cur["mood"] < BORED_AT and now - said.get("bored", 0) >= BORED_AGAIN:
+            said["bored"] = now
+            save_json(STATE_FILE, st)
+            play = self.can_play()
+            self.speak("好無聊喔…摸摸我的頭，或陪我玩個小遊戲嘛" + ("\n（點我玩小遊戲）" if play else ""), 8,
+                       on_click=self.start_game if play else None)
+            return "bored"
+        return None
+
     # ---------- 帶傘提醒、點不到模式 ----------
     def rain_chance(self, day=None):
         """今天的降雨機率（跟日出日落一起從 Open-Meteo 讀；不是今天的資料就不算）"""
@@ -8071,6 +8274,7 @@ class Pet(QWidget):
             st["gems"] = int(st.get("gems", 0)) + give
             save_json(STATE_FILE, st)
         bump_daily("game")
+        self.change_mood(10)
         unit = next((v[3] for v in MINIGAMES.values() if v[0] == kind), "分")
         name = GAME_NAMES.get(kind, "小遊戲")
         if kind == "laser":
@@ -8360,6 +8564,9 @@ class Pet(QWidget):
         if not lst:
             a["dishes"].pop(dish, None)
         name, heal, eff, mins = DISHES[dish]
+        self.start_munch(item_pm(f"dish_{dish}", 48))           # 一口一口吃掉的動畫
+        fav_ = dish in FAVORITE_DISH.get(self.character, set())
+        self.change_mood(-3 if dish in FAILED_DISHES else 12 if fav_ else 6, 20)
         if self.state == "faint":
             a["hp"] = max(int(a["hp"]), 2)
         if dish in FAILED_DISHES:
@@ -9601,6 +9808,18 @@ def build_menu(pet: Pet, updater=None, parent=None):
         water = QAction(f"我喝了一杯水（今天 {pet.water_today()}/{int(S['water_goal'])} 杯）", menu)
         water.triggered.connect(pet.drink)
         menu.addAction(water)
+    if S["feed_enabled"]:
+        snack = FEED_SNACKS.get(pet.character, FEED_SNACKS["gecko"])[1]
+        left = pet.feeds_left()
+        fd = QAction(f"餵{snack}（今天還可以 {left} 次）" if left else f"餵{snack}（今天的點心吃完了）", menu)
+        fd.setEnabled(left > 0 and not pet.hatch)
+        fd.triggered.connect(pet.feed)
+        menu.addAction(fd)
+    if S["mood_enabled"]:
+        cur = pet.mood()
+        md = QAction(f"心情：{mood_label(cur['mood'])}（{int(cur['mood'])}）・飽足度 {int(cur['full'])}%", menu)
+        md.setEnabled(False)
+        menu.addAction(md)
     if S["spotify_enabled"]:
         mu = menu.addMenu("音樂（Spotify）")
         m = pet.music
@@ -9921,7 +10140,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
                        ("glider_steer", "滑翔時跟著滑鼠轉方向、落地翻滾"), ("fortune_enabled", "每天早上的算命石"),
                        ("minigames_enabled", "小遊戲（打蛀牙蟲、抓蟋蟀、追紅點）"), ("achievements_enabled", "成就徽章"),
                        ("diary_enabled", "寵物日記（每天的次數、週日總結）"), ("notes_enabled", "便條（到時間拿給你）"),
-                       ("holiday_enabled", "節日（聖誕帽、跨年煙火、新年紅包）"), ("net_react", "網路斷線感應")):
+                       ("holiday_enabled", "節日（聖誕帽、跨年煙火、新年紅包）"), ("net_react", "網路斷線感應"),
+                       ("feed_enabled", "餵點心（一天 3 次）"), ("mood_enabled", "心情與飽足度（餓了、無聊會說一聲）")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))

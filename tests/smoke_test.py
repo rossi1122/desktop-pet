@@ -2255,6 +2255,129 @@ else:
     st_file.write_text(st_rain, encoding="utf-8")
 pet.reload_adv()
 
+# v1.25.0 餵點心（一天 3 次、一口一口吃掉的動畫）、心情與飽足度（隨時間下降、關機最多算 3 小時、餓了／無聊會說）
+st_feed = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+ch25 = pet.character
+pet.bubble.hide(); pet.state = "idle"; pet.munch = None; pet.hatch = None
+st0 = json.loads(st_feed) if st_feed else {}
+for k_ in ("mood", "mood_said"):
+    st0.pop(k_, None)
+st0.setdefault("daily", {})["date"] = d.datetime.date.today().isoformat()
+st0["daily"].pop("feed", None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+for c25 in ("gecko", "cat", "tooth"):
+    snack25 = d.FEED_SNACKS[c25][0]
+    check(not d.item_pm(snack25, 48).isNull(), f"{c25} 的點心圖 {snack25} 讀不到")
+check(d.FEED_SNACKS["tooth"][2] and not d.FEED_SNACKS["gecko"][2] and not d.FEED_SNACKS["cat"][2], "只有齒的牛奶是用喝的")
+# 心情：一開始 70；每小時心情 -4、飽足度 -6；關機的時間最多只算 3 小時
+t25 = 1_800_000_000.0
+check(d.mood_now(None, t25) == {"mood": 70.0, "full": 70.0}, "心情一開始要是 70")
+m1 = d.mood_now({"mood": 80, "full": 90, "t": t25}, t25 + 3600)
+check(abs(m1["mood"] - 76) < 1e-6 and abs(m1["full"] - 84) < 1e-6, f"心情下降速度不對 {m1}")
+m10 = d.mood_now({"mood": 80, "full": 90, "t": t25}, t25 + 10 * 3600)
+check(abs(m10["mood"] - 68) < 1e-6 and abs(m10["full"] - 72) < 1e-6, f"關機的時間要最多只算 3 小時 {m10}")
+check(d.mood_now({"mood": 5, "full": 3, "t": t25}, t25 + 3 * 3600) == {"mood": 0.0, "full": 0.0}, "心情不能變成負的")
+check(d.mood_label(85) == "開心" and d.mood_label(50) == "普通" and d.mood_label(10) == "無聊", "心情文字不對")
+cm = pet.change_mood(50, 50, now=t25)
+check(cm["mood"] == 100 and cm["full"] == 100 and pet.mood(now=t25) == {"mood": 100.0, "full": 100.0}, f"心情最多 100 {cm}")
+pet.change_mood(-200, -200, now=t25)
+check(pet.mood(now=t25) == {"mood": 0.0, "full": 0.0}, "心情最少 0")
+check(pet.mood(char="cat" if ch25 != "cat" else "gecko", now=t25) == {"mood": 70.0, "full": 70.0}, "每個角色的心情要分開記")
+st0 = d.load_json(d.STATE_FILE, {}); st0.pop("mood", None); d.save_json(d.STATE_FILE, st0)
+# 摸頭、玩小遊戲會變開心
+before = pet.mood()["mood"]
+for k, x in enumerate([20, 60, 20, 60, 20, 60]):
+    pet.handle_rub(x * d.SIZE / 80, d.TOP + d.SIZE * 0.2, now=5000 + k * 0.1)
+check(pet.mood()["mood"] > before, "摸頭沒有讓心情變好")
+pet.bubble.hide(); pet.state = "idle"
+# 餵點心：一天 3 次、吃完會開心、說話、加好感度、任務和日記多一個「餵點心」
+pet.finish_switch("cat"); pet.munch = None; pet.state = "idle"
+st0 = d.load_json(d.STATE_FILE, {}); st0.pop("mood", None); d.save_json(d.STATE_FILE, st0)
+aff25 = pet.affection()
+check(pet.feeds_left() == 3, f"一天要可以餵 3 次 {pet.feeds_left()}")
+check(pet.feed() and pet.munch is not None and not pet.munch["drink"] and pet.feeds_left() == 2, "小咪吃不到罐罐")
+check(pet.affection() == aff25 + 1, "餵點心沒有加好感度")
+check(pet.mood()["full"] >= 99 and pet.mood()["mood"] >= 81, f"餵點心沒有變飽、變開心 {pet.mood()}")
+check(not pet.feed() and pet.feeds_left() == 2, "還在吃的時候不能再餵")
+img25 = pet.grab().toImage()
+check(not img25.isNull(), "吃東西的畫面畫不出來")
+bites25 = []
+for _ in range(d.MUNCH_FRAMES + 2):
+    pet.tick()
+    if pet.munch:
+        bites25.append(len(pet.munch["crumbs"]))
+    pet.repaint()
+check(pet.munch is None and pet.state == "happy" and "罐罐" in pet.bubble.text, f"吃完沒有開心說話 {pet.state} {pet.bubble.text}")
+check(max(bites25) > 0, "咬一口的時候沒有掉碎屑")
+pet.bubble.hide(); pet.state = "idle"
+check(d.quest_progress("feed") == 1, "今天的餵食次數沒有記下來")
+check(("feed", "餵點心", "次") in d.DIARY_KEYS
+      and d.diary_snapshot(d.load_json(d.STATE_FILE, {}), d.datetime.date.today()).get("feed") == 1, "寵物日記沒有記餵點心")
+check("feed" in d.QUESTS and d.QUEST_NEEDS.get("feed") == "feed_enabled", "任務池沒有「點心時間」")
+d.save_setting("feed_enabled", False)
+check(not d.quest_available("feed", d.datetime.date.today()), "關掉餵點心就不該出「點心時間」任務")
+check(not pet.feed() and pet.munch is None, "關掉餵點心還可以餵")
+d.save_setting("feed_enabled", True)
+# 齒用喝的：瓶子慢慢傾斜（不掉碎屑）
+pet.finish_switch("tooth"); pet.munch = None; pet.state = "idle"
+check(pet.feed() and pet.munch["drink"], "齒喝不到牛奶")
+for _ in range(d.MUNCH_FRAMES + 2):
+    pet.tick()
+    if pet.munch:
+        check(not pet.munch["crumbs"], "喝牛奶不該掉碎屑")
+    pet.repaint()
+check(pet.munch is None and "牛奶" in pet.bubble.text, "齒喝完牛奶沒有說話")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.feed() and pet.feeds_left() == 0, "第 3 次餵不到")
+pet.munch = None; pet.bubble.hide(); pet.state = "idle"
+check(not pet.feed() and "點心吃完了" in pet.bubble.text, "一天超過 3 次還可以餵")
+pet.bubble.hide()
+# 選單：餵點心（還剩幾次）、心情；設定有兩個開關
+m25 = d.build_menu(pet)
+t25s = [a.text() for a in m25.actions()]
+fd25 = next((a for a in m25.actions() if a.text().startswith("餵牛奶")), None)
+check(fd25 is not None and "吃完了" in fd25.text() and not fd25.isEnabled(), f"選單的餵點心不對 {t25s}")
+check(any(t.startswith("心情：") for t in t25s), "選單沒有心情")
+set25 = next(a.menu() for a in m25.actions() if a.text() == "設定")
+set25t = [a.text() for a in set25.actions()]
+check("餵點心（一天 3 次）" in set25t and "心情與飽足度（餓了、無聊會說一聲）" in set25t, "設定選單沒有餵點心、心情開關")
+check("心情" in pet.status_text() and "飽足度" in pet.status_text(), "狀態文字沒有心情")
+# 料理也用一口一口吃的動畫，喜歡的料理心情加比較多
+dish25 = next(iter(d.DISHES))
+pet.adv["dishes"] = {dish25: [1]}
+st0 = d.load_json(d.STATE_FILE, {}); st0.pop("mood", None); d.save_json(d.STATE_FILE, st0)
+check(pet.eat(dish25) and pet.munch is not None and not pet.munch["pm"].isNull(), "吃料理沒有吃東西動畫")
+check(pet.mood()["full"] >= 89, f"吃料理沒有變飽 {pet.mood()}")
+pet.munch = None; pet.bubble.hide(); pet.state = "idle"
+# 餓了、無聊：說一聲（點泡泡就餵／玩），3 小時、2 小時內不重複；專心、人不在都不說
+pet.finish_switch("gecko"); pet.munch = None; pet.state = "idle"
+st0 = d.load_json(d.STATE_FILE, {})
+st0["daily"]["feed"] = 0
+st0["mood"] = {"gecko": {"mood": 90, "full": 10, "t": t25}}
+st0.pop("mood_said", None)
+d.save_json(d.STATE_FILE, st0)
+check(pet.check_mood(t25, idle=999) is None, "人不在電腦前不該說肚子餓")
+check(pet.check_mood(t25, idle=0) == "hungry" and "蟋蟀" in pet.bubble.text and pet.bubble.on_click == pet.feed,
+      f"肚子餓沒有說，或點泡泡不能餵 {pet.bubble.text}")
+pet.bubble.hide()
+check(pet.check_mood(t25 + 600, idle=0) is None, "肚子餓 3 小時內不該再說")
+st0 = d.load_json(d.STATE_FILE, {})
+st0["mood"] = {"gecko": {"mood": 10, "full": 90, "t": t25}}
+d.save_json(d.STATE_FILE, st0)
+check(pet.check_mood(t25 + 700, idle=0) == "bored" and "無聊" in pet.bubble.text, f"無聊沒有說 {pet.bubble.text}")
+pet.bubble.hide()
+check(pet.check_mood(t25 + 800, idle=0) is None, "無聊 2 小時內不該再說")
+d.save_setting("mood_enabled", False)
+check(pet.check_mood(t25 + 9 * 3600, idle=0) is None and pet.change_mood(5) is None, "關掉心情還會說")
+d.save_setting("mood_enabled", True)
+pet.bubble.hide(); pet.state = "idle"; pet.munch = None
+pet.finish_switch(ch25)
+if st_feed is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_feed, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

@@ -1998,6 +1998,29 @@ def make_adventure5_items(folder):
     d.ellipse((10, 2, 14, 6), fill=(208, 60, 60, 255))
     d.point((11, 3), fill=(255, 190, 190, 255))
     add_outline(im, INK).save(f"{folder}/note.png")
+    # 小咪的罐罐：打開的小鐵罐，蓋子翻起來，標籤上一條小魚（原創）
+    im, d = _canvas()
+    d.rectangle((4, 11, 19, 20), fill=(186, 196, 206, 255))             # 罐身
+    d.rectangle((4, 13, 19, 18), fill=(84, 150, 196, 255))              # 藍色標籤
+    d.ellipse((7, 14, 13, 17), fill=(250, 244, 230, 255))               # 標籤上的小魚
+    d.polygon([(13, 15), (16, 13), (16, 18)], fill=(250, 244, 230, 255))
+    d.point((8, 15), fill=(60, 90, 120, 255))
+    d.ellipse((4, 8, 19, 13), fill=(150, 160, 172, 255))                # 罐口
+    d.ellipse((6, 9, 17, 12), fill=(232, 150, 130, 255))                # 裡面的肉泥
+    d.point([(9, 10), (13, 10)], fill=(246, 186, 168, 255))
+    d.polygon([(15, 9), (21, 2), (22, 5), (18, 10)], fill=(200, 208, 218, 255))   # 翻起來的蓋子
+    d.line([(4, 20), (19, 20)], fill=(150, 160, 172, 255))
+    add_outline(im, INK).save(f"{folder}/snack_can.png")
+    # 齒的牛奶：小玻璃瓶，藍色瓶蓋和標籤
+    im, d = _canvas()
+    d.rounded_rectangle((7, 8, 17, 22), radius=3, fill=(250, 250, 246, 255))   # 瓶身（牛奶）
+    d.rectangle((9, 3, 15, 8), fill=(244, 244, 240, 255))               # 瓶頸
+    d.rectangle((8, 1, 16, 3), fill=(70, 120, 200, 255))                # 瓶蓋
+    d.rectangle((7, 13, 17, 18), fill=(110, 160, 226, 255))             # 標籤
+    d.polygon([(12, 14), (14, 17), (10, 17)], fill=(250, 250, 246, 255))  # 標籤上的白色奶滴
+    d.line([(9, 9), (9, 12)], fill=(255, 255, 255, 255))                # 玻璃反光
+    d.line([(16, 19), (16, 21)], fill=(214, 218, 222, 255))
+    add_outline(im, INK).save(f"{folder}/snack_milk.png")
 
 
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}
