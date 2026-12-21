@@ -2,7 +2,7 @@
 Pixel-art desktop pets, front-facing, standing upright (64x64). Original designs based on the user's own pets:
   gecko  大蛇丸 — fat-tailed gecko (pink-lavender, brown bands, ringed fat tail)
   cat    小咪   — black-and-white tuxedo cat (yellow-green eyes, white muzzle/chest/paws)
-  tooth  齒     — original molar character (ivory crown with two cusps, root legs, sparkle, teal collar)
+  tooth  齒     — original one-piece molar character (two round cusps on top, root legs, sparkle, teal band)
 Tail sticks out to the left; the program mirrors the sprite when walking left.
 Output: sprites/<species>/<accessory>[_<outfit>]/*.png, sprites/<species>/meta.json, sprites/items/*
     python tools/make_sprites.py sprites
@@ -65,6 +65,7 @@ SPARK = (255, 236, 140, 255)
 
 GROUND = 62
 COLLAR_RECT = (21, 31, 23, 5)
+TOOTH_BAND = (12, 31, 41, 5)     # 齒 is one piece, so the name band wraps around the whole body
 ZZZ_PT = (46, 6)
 
 
@@ -192,13 +193,22 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     b = breathe
     body_box = (18 - b, Y(30), 46 + b, Y(57))
     bmask = Image.new("L", (N, N), 0)
-    ImageDraw.Draw(bmask).ellipse(body_box, fill=255)
+    if tooth:
+        # one piece from the cusps down to the roots
+        bm = ImageDraw.Draw(bmask)
+        bm.rounded_rectangle((12 - b, Y(9), 52 + b, Y(55)), radius=12, fill=255)
+        bm.ellipse((13 - b, Y(4), 33, Y(18)), fill=255)
+        bm.ellipse((31, Y(4), 51 + b, Y(18)), fill=255)
+    else:
+        ImageDraw.Draw(bmask).ellipse(body_box, fill=255)
     pat = Image.new("RGBA", (N, N), CB if cat else (TW if tooth else BASE))
     pd = ImageDraw.Draw(pat)
     if cat:
         pd.ellipse((21, Y(33), 29, Y(40)), fill=CBL)    # soft shine on black fur
     if tooth:
-        pd.ellipse((36, Y(30), 52, Y(60)), fill=TS)       # soft shade on the right
+        pd.ellipse((41, Y(2), 64, Y(64)), fill=TS)        # soft shade down the right side
+        pd.line([(32, Y(7)), (32, Y(11))], fill=TS)       # groove between the cusps
+        pd.ellipse((17, Y(7), 24, Y(11)), fill=TSH)       # shine on the left cusp
     # brown bands down both sides with white dotted patches (like the photos)
     if not cat and not tooth:
       pd.rectangle((0, 0, 23, N), fill=BAND)
@@ -211,7 +221,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     im.paste(pat, (0, 0), bmask)
     d = ImageDraw.Draw(im)
     if tooth:
-        d.ellipse((24, Y(36), 30, Y(44)), fill=TSH)          # shine
+        d.ellipse((16, Y(38), 20, Y(46)), fill=TSH)          # shine
     elif cat:
         d.ellipse((24, Y(33), 40, Y(56)), fill=CW)           # white chest & belly
         d.line([(27, Y(50)), (37, Y(50))], fill=CWS)
@@ -225,7 +235,11 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
         main, dark = (TEE, TEED) if outfit == "short" else (KNIT, KNITD)
         smask = Image.new("L", (N, N), 0)
         sm = ImageDraw.Draw(smask)
-        sm.ellipse(body_box, fill=255)
+        if tooth:
+            smask.paste(bmask, (0, 0))
+            sm.rectangle((0, 0, N, Y(34)), fill=0)
+        else:
+            sm.ellipse(body_box, fill=255)
         sm.rectangle((0, Y(51), N, N), fill=0)                 # shirt ends above the hips
         cloth = Image.new("RGBA", (N, N), main)
         cd = ImageDraw.Draw(cloth)
@@ -241,19 +255,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
         d = ImageDraw.Draw(im)
 
     if tooth:
-        # ---------- head (molar crown with two cusps) ----------
-        hm = Image.new("L", (N, N), 0)
-        hmd = ImageDraw.Draw(hm)
-        hmd.rounded_rectangle((12, Y(9), 52, Y(33)), radius=10, fill=255)
-        hmd.ellipse((13, Y(4), 33, Y(18)), fill=255)
-        hmd.ellipse((31, Y(4), 51, Y(18)), fill=255)
-        crown = Image.new("RGBA", (N, N), TW)
-        cd2 = ImageDraw.Draw(crown)
-        cd2.ellipse((40, Y(4), 60, Y(40)), fill=TS)            # shade on the right
-        cd2.line([(32, Y(8)), (32, Y(11))], fill=TS)           # groove between the cusps
-        cd2.ellipse((17, Y(7), 24, Y(11)), fill=TSH)           # shine
-        im.paste(crown, (0, 0), hm)
-        d = ImageDraw.Draw(im)
+        # ---------- face (the body is already drawn as one piece) ----------
         for ex in (24, 40):
             ey = Y(20)
             if eyes == "open":
@@ -378,7 +380,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             d.ellipse((30, my - 1, 34, my + 2), fill=OUT)
 
     # ---------- collar (name printed on it at runtime) ----------
-    cx, cy, cw, ch = COLLAR_RECT
+    cx, cy, cw, ch = TOOTH_BAND if tooth else COLLAR_RECT
     d.rounded_rectangle((cx, Y(cy), cx + cw - 1, Y(cy) + ch - 1), radius=2, fill=COLLAR_CAT if cat else (TCOL if tooth else COLLAR))
     d.line([(cx + 1, Y(cy) + ch - 1), (cx + cw - 2, Y(cy) + ch - 1)], fill=COLLARD_CAT if cat else (TCOLD if tooth else COLLARD))
 
@@ -411,8 +413,8 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             d.point(wrist, fill=KNITL)
         return h
 
-    arm(21, arms[0], -1)
-    anchors["hand"] = list(arm(43, arms[1], +1))
+    arm(13 if tooth else 21, arms[0], -1)
+    anchors["hand"] = list(arm(51 if tooth else 43, arms[1], +1))
     anchors["head"] = [32, Y(9)]
     anchors["eyes"] = [32, Y(20) if tooth else Y(19)]
     anchors["neck"] = [32, Y(35)]
@@ -831,7 +833,7 @@ FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4}
 if __name__ == "__main__":
     out = sys.argv[1]
     for species in ("gecko", "cat", "tooth"):
-        meta = {"size": [N, N], "tag": list(COLLAR_RECT), "tag_font": 0.85,
+        meta = {"size": [N, N], "tag": list(TOOTH_BAND if species == "tooth" else COLLAR_RECT), "tag_font": 0.85,
                 "tag_color": [255, 236, 205], "zzz": list(ZZZ_PT), "dy": {}, "anchors": {}}
         for acc in ("base", "overear", "wired"):
             for outfit in ("none", "short", "long"):
