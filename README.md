@@ -47,6 +47,9 @@
 | `fishing_enabled`、`fish_per_day` | 釣魚小水池、每天最多釣幾條（預設 10） |
 | `horn_tunes`、`horn_volume` | 戴角笛時吹原創小曲、音量 0～1（預設 0.4） |
 | `weekly_chest` | 小鑰匙與每週大寶箱（集滿 5 把在週日打開） |
+| `glider_steer` | 滑翔時跟著滑鼠方向飄、落地翻滾 |
+| `fortune_enabled` | 每天早上的算命石（今天的小提示、幸運色、幸運食材） |
+| `bubble_frame` | 冒險風對話框外框：`ink` 深色墨水（預設）/ `parchment` 羊皮紙 / `night` 星夜 / `leaf` 林間葉子 / `ember` 營火餘燼（後四種要在晶石商店買） |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |

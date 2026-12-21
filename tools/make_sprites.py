@@ -1334,6 +1334,50 @@ def acc_flower_straw_hat():
     return im, (16, 19), "head", "花朵草帽"
 
 
+# ---------- 晶石商店限定配件（不會從禮物盒掉出來）----------
+def acc_acorn_hat():
+    """橡實帽：圓圓的橡實殼帽，頂端一根小梗"""
+    im, d = acc_img()
+    d.chord((5, 6, 27, 30), 180, 360, fill=(150, 98, 52, 255))
+    for x in range(7, 26, 3):                                          # 殼上的格紋
+        d.line([(x, 9 if 9 < x < 23 else 13), (x + 2, 18)], fill=(118, 74, 38, 255))
+    d.line([(6, 14), (26, 14)], fill=(118, 74, 38, 255))
+    d.rectangle((5, 17, 27, 19), fill=(186, 132, 76, 255))             # 帽緣
+    d.rectangle((15, 2, 17, 6), fill=(96, 64, 36, 255))                # 小梗
+    d.point([(11, 9), (12, 8)], fill=(204, 154, 98, 255))
+    return im, (16, 19), "head", "橡實帽"
+
+
+def acc_compass_necklace():
+    """指南針項鍊：黃銅圓殼、紅白指針（不是眼睛）"""
+    im, d = acc_img()
+    d.line([(9, 0), (14, 9)], fill=(120, 84, 50, 255))
+    d.line([(23, 0), (18, 9)], fill=(120, 84, 50, 255))
+    d.ellipse((10, 8, 22, 20), fill=(214, 172, 80, 255))
+    d.ellipse((12, 10, 20, 18), fill=(246, 238, 214, 255))
+    d.polygon([(16, 11), (17, 14), (15, 14)], fill=(214, 64, 56, 255))   # 指北（紅）
+    d.polygon([(16, 17), (17, 14), (15, 14)], fill=(110, 116, 126, 255))
+    d.rectangle((15, 6, 17, 8), fill=(170, 130, 60, 255))
+    d.point((12, 11), fill=(255, 240, 200, 255))
+    return im, (16, 0), "neck", "指南針項鍊"
+
+
+def acc_map_scroll():
+    """地圖卷軸：捲起來的羊皮紙，用紅繩綁著"""
+    im, d = acc_img()
+    d.rectangle((6, 14, 26, 21), fill=(236, 220, 176, 255))
+    d.ellipse((3, 13, 9, 22), fill=(214, 196, 150, 255))
+    d.ellipse((23, 13, 29, 22), fill=(214, 196, 150, 255))
+    d.ellipse((25, 15, 27, 20), fill=(186, 164, 120, 255))
+    d.line([(10, 16), (20, 16)], fill=(206, 186, 140, 255))
+    d.rectangle((15, 13, 17, 22), fill=(196, 64, 56, 255))             # 紅繩
+    d.line([(16, 22), (14, 26)], fill=(196, 64, 56, 255))
+    d.line([(16, 22), (19, 25)], fill=(196, 64, 56, 255))
+    return im, (16, 18), "hand", "地圖卷軸"
+
+
+SHOP_ONLY = {"acorn_hat", "compass_necklace", "map_scroll"}
+
 CRAFTED = {"rain_torch", "lamp_goggles", "sunflower_hat", "bell_horn", "fish_balloon", "flower_straw_hat"}
 
 ACCESSORIES = {
@@ -1349,6 +1393,8 @@ ACCESSORIES = {
     # 合成台
     "rain_torch": acc_rain_torch, "lamp_goggles": acc_lamp_goggles, "sunflower_hat": acc_sunflower_hat,
     "bell_horn": acc_bell_horn, "fish_balloon": acc_fish_balloon, "flower_straw_hat": acc_flower_straw_hat,
+    # 晶石商店限定
+    "acorn_hat": acc_acorn_hat, "compass_necklace": acc_compass_necklace, "map_scroll": acc_map_scroll,
 }
 
 
@@ -1367,6 +1413,8 @@ def make_accessories(folder):
         entry = {"id": aid, "name": name, "slot": slot, "pivot": list(pivot), "added": added}
         if aid in CRAFTED:
             entry["craft"] = True                                      # 只能在合成台做出來（不會出現在禮物和商店）
+        if aid in SHOP_ONLY:
+            entry["shop"] = True                                       # 只能在晶石商店買（不會從禮物盒掉出來）
         catalog.append(entry)
     with open(cat_file, "w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, indent=1)
@@ -1760,6 +1808,25 @@ def make_adventure3_items(folder):
     d.line([(13, 11), (18, 4)], fill=(140, 96, 56, 255), width=2)       # 小槌子
     d.rectangle((15, 2, 21, 5), fill=(120, 124, 134, 255))
     add_outline(im, INK).save(f"{folder}/craft.png")
+    # 算命石：長了青苔的圓石頭，上面刻三顆小點連成的星座（不是眼睛），2 格（第 2 格微微發光）
+    for f in range(2):
+        im, d = _canvas()
+        d.ellipse((3, 5, 20, 21), fill=(128, 138, 150, 255))
+        d.ellipse((5, 7, 18, 18), fill=(150, 160, 172, 255))
+        d.chord((3, 14, 20, 23), 0, 180, fill=(112, 124, 136, 255))
+        d.ellipse((4, 4, 11, 9), fill=(118, 170, 96, 255))              # 青苔
+        d.point([(12, 5), (13, 5)], fill=(118, 170, 96, 255))
+        glow = (190, 240, 255, 255) if f else (96, 180, 200, 255)
+        for x, y in ((8, 12), (12, 10), (15, 14)):
+            d.point((x, y), fill=glow)
+        d.line([(8, 12), (12, 10)], fill=(110, 150, 170, 255))
+        d.line([(12, 10), (15, 14)], fill=(110, 150, 170, 255))
+        im = add_outline(im, INK)
+        if f:                                                          # 發光的光暈放在外框後面
+            halo, hd = _canvas()
+            hd.ellipse((0, 2, 23, 23), fill=(200, 236, 255, 80))
+            im = Image.alpha_composite(halo, im)
+        im.save(f"{folder}/fortune_{f}.png")
 
 
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}

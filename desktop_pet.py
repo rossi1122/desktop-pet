@@ -136,6 +136,12 @@ DEFAULT_SETTINGS = {
     "horn_volume": 0.4,
     "_horn_tunes 說明": "戴著旅人角笛（或鈴鐺角笛）時，早上第一次見面、開始專注、休息時會吹一段原創小曲（3～5 個音）；horn_volume 是音量 0～1",
     "weekly_chest": True,
+    "glider_steer": True,
+    "_glider_steer 說明": "滑翔時滑鼠在寵物左邊就往左飄、右邊就往右飄；落地時會翻一個滾",
+    "fortune_enabled": True,
+    "_fortune 說明": "算命石：每天早上桌面邊邊會出現一顆長青苔的圓石頭，點一下說今天的小提示、幸運色和幸運食材",
+    "bubble_frame": "ink",
+    "_bubble_frame 可用值": "冒險風對話框外框：ink(深色墨水) / parchment(羊皮紙) / night(星夜) / leaf(林間葉子) / ember(營火餘燼)，後面四種要在晶石商店買",
     "_weekly_chest 說明": "鑰匙與每週大寶箱：每天任務全部完成拿 1 把小鑰匙、桌面地圖全部點亮再拿 1 把，集滿 5 把在週日掉下大寶箱",
     "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送)，也可以從右鍵 → 切換角色 → 換場動畫 選",
     "size": 192,
@@ -1070,6 +1076,8 @@ class Chest(DropBox):
         st = load_json(STATE_FILE, {})
         st["us_chest_opened_date" if self.us else "chest_opened_date"] = self.data["date"]
         save_json(STATE_FILE, st)
+        bump_daily("chest")
+        self.pet.check_quests()
         self.remove()
         if self.us:
             self.pet.us_chest = None
@@ -1604,7 +1612,7 @@ class SpeechBubble(QWidget):
         r = fm.boundingRect(0, 0, self.MAX_W, 2000, Qt.TextWordWrap, text)
         self.setFixedSize(r.width() + 26, r.height() + 18 + 8)          # +8 是下面的小尾巴
         self.setCursor(Qt.PointingHandCursor if on_click else Qt.ArrowCursor)
-        self.hat = bool(self.pet.equipped().get("head"))
+        self.hat = bool(self.pet.worn().get("head"))
         self.follow()
         self.show()
         self.raise_()
@@ -1635,11 +1643,13 @@ class SpeechBubble(QWidget):
         tail.lineTo(tail_x + 6, h - 2)
         tail.closeSubpath()
         path = path.united(tail)
-        if adventure():                                     # 冒險風：半透明深色對話框＋溫暖白字
-            p.setPen(QPen(QColor(232, 223, 195, 170), 1.5))
-            p.setBrush(QColor(21, 24, 26, 232))
+        if adventure():                                     # 冒險風：對話框外框（預設是半透明深色＋溫暖白字）
+            fr = BUBBLE_FRAMES.get(S.get("bubble_frame", "ink"), BUBBLE_FRAMES["ink"])
+            p.setPen(QPen(QColor(*fr[3]), 1.5 if fr[5] is None else 2.0))
+            p.setBrush(QColor(*fr[2]))
             p.drawPath(path)
-            p.setPen(QColor("#F3EED9"))
+            self.paint_decor(p, fr[5], QColor(*fr[3]), w, h)
+            p.setPen(QColor(fr[4]))
         else:
             p.setPen(QPen(color, 2))
             p.setBrush(QColor(255, 255, 255, 245))
@@ -1657,6 +1667,38 @@ class SpeechBubble(QWidget):
             tri.closeSubpath()
             p.drawPath(tri)
         p.end()
+
+    @staticmethod
+    def paint_decor(p, kind, col, w, h):
+        """外框的小裝飾：古銅菱形、星星、葉子、火星（全部原創的小圖形）"""
+        if not kind:
+            return
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        if kind == "diamond":
+            for x, y in ((6, 6), (w - 6, 6), (6, h - 6), (w - 6, h - 6)):
+                d_ = QPainterPath()
+                d_.moveTo(x, y - 3)
+                d_.lineTo(x + 3, y)
+                d_.lineTo(x, y + 3)
+                d_.lineTo(x - 3, y)
+                d_.closeSubpath()
+                p.drawPath(d_)
+        elif kind == "stars":
+            for x, y, r in ((8, 7, 1.6), (w - 10, 9, 1.2), (w * 0.35, 5, 1.0), (w - 7, h - 8, 1.5), (11, h - 7, 1.0)):
+                p.drawEllipse(QPointF(x, y), r, r)
+        elif kind == "leaf":
+            for x, y, ang in ((9, 8, -35), (w - 9, h - 8, 145)):
+                p.save()
+                p.translate(x, y)
+                p.rotate(ang)
+                p.drawEllipse(QPointF(0, 0), 5, 2.2)
+                p.restore()
+        elif kind == "sparks":
+            for x, y in ((7, h - 7), (12, h - 11), (w - 8, 7), (w - 13, 10)):
+                p.drawRect(QRectF(x - 1, y - 1, 2, 2))
+        p.restore()
 
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton:
@@ -2556,7 +2598,7 @@ def load_accessories():
             continue
         pm = pm.scaled(round(pm.width() * scale), round(pm.height() * scale), Qt.KeepAspectRatio, mode)
         items[it["id"]] = {"name": it["name"], "slot": it["slot"], "pivot": it.get("pivot", [16, 16]), "pm": pm,
-                           "craft": bool(it.get("craft"))}
+                           "craft": bool(it.get("craft")), "shop": bool(it.get("shop"))}
     return items
 
 
@@ -3189,6 +3231,20 @@ class QuestDialog(MovableCard):
         row.addStretch()
         lay.addLayout(row)
         a = pet.adv
+        lv, full, _ = bond_info(pet.affection())
+        pics = QGridLayout()                             # 愛心和羈絆畫成像素愛心
+        pics.setHorizontalSpacing(8)
+        if S["hearts_enabled"]:
+            pics.addWidget(QLabel("愛心"), 0, 0)
+            self.life_pic = QLabel()
+            self.life_pic.setPixmap(life_pixmap(a, 3))
+            pics.addWidget(self.life_pic, 0, 1, Qt.AlignLeft)
+        pics.addWidget(QLabel(f"羈絆 Lv.{lv}"), 1, 0)
+        self.bond_pic = QLabel()
+        self.bond_pic.setPixmap(bond_pixmap(pet.affection(), 2))
+        self.bond_pic.setToolTip(f"親密度 {pet.affection()}：摸 {BOND_PER_HEART} 次一顆心，一排滿了升一級")
+        pics.addWidget(self.bond_pic, 1, 1, Qt.AlignLeft)
+        lay.addLayout(pics)
         title = seed_title(int(a["seeds"]))
         self.adv_label = QLabel(
             (f"愛心 <span style='color:#C8414B;'>{hearts_text(a)}</span>　體力 {a['stamina']} 段<br>" if S["hearts_enabled"] else "")
@@ -3216,12 +3272,13 @@ class QuestDialog(MovableCard):
 
 
 class ShopDialog(MovableCard):
-    """晶石商店：用晶石換還沒拿到的配件"""
+    """晶石商店：用晶石換還沒拿到的配件、商店限定配件、對話框外框"""
     def __init__(self, pet):
         super().__init__(None)
         self.pet = pet
         lay = dialog_frame(self, f"晶石商店<br><span style='font-size:13px; font-weight:normal;'>"
-                                 f"每個配件 {SHOP_PRICE} 晶石</span>", gem_pixmap(64), 420)
+                                 f"配件 {SHOP_PRICE} 晶石・★ 商店限定 {SHOP_SPECIAL_PRICE} 晶石・對話框外框 {FRAME_PRICE} 晶石</span>",
+                           gem_pixmap(64), 440)
         self.gem_label = QLabel()
         self.gem_label.setStyleSheet("font-size: 15px; font-weight: bold;")
         lay.addWidget(self.gem_label)
@@ -3244,28 +3301,63 @@ class ShopDialog(MovableCard):
         have = gems()
         self.gem_label.setText(f"你有 {have} 晶石")
         self.buttons = {}
-        locked = self.pet.locked_items()
-        if not locked:
+        items = self.pet.shop_items()
+        if not items:
             self.grid.addWidget(QLabel("全部的配件都收集到了，好厲害！"))
-        for aid in locked:
+        for aid in items:
             it = self.pet.acc_items[aid]
+            price = self.pet.item_price(aid)
             row = QWidget()
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
             ic = QLabel()
             ic.setPixmap(it["pm"].scaled(36, 36, Qt.KeepAspectRatio, Qt.FastTransformation))
             h.addWidget(ic)
-            h.addWidget(QLabel(f"{it['name']}（{SLOT_NAMES.get(it['slot'], '')}）"), 1)
-            b = QPushButton(f"{SHOP_PRICE} 晶石")
-            b.setEnabled(have >= SHOP_PRICE)
+            h.addWidget(QLabel(("★ " if it.get("shop") else "") + f"{it['name']}（{SLOT_NAMES.get(it['slot'], '')}）"), 1)
+            b = QPushButton(f"{price} 晶石")
+            b.setEnabled(have >= price)
             b.setStyleSheet("QPushButton { padding: 4px 12px; font-size: 13px; }")
             b.clicked.connect(lambda _=False, a=aid: self.buy(a))
             h.addWidget(b)
             self.grid.addWidget(row)
             self.buttons[aid] = b
+        if adventure():
+            head = QLabel("<b>對話框外框</b>（買了就換上，右鍵 → 設定 → 對話框外框 可以換回來）")
+            head.setTextFormat(Qt.RichText)
+            head.setWordWrap(True)
+            self.grid.addWidget(head)
+            owned = self.pet.frames()
+            for fid, (name, price, bg, border, fg, _deco) in BUBBLE_FRAMES.items():
+                if not price:
+                    continue
+                row = QWidget()
+                h = QHBoxLayout(row)
+                h.setContentsMargins(0, 0, 0, 0)
+                sw = QLabel(" 你好！ ")
+                sw.setStyleSheet(f"background: rgba{bg}; color: {fg}; border: 2px solid rgba{border};"
+                                 " border-radius: 8px; padding: 3px 8px; font-size: 13px;")
+                h.addWidget(sw)
+                h.addWidget(QLabel(name), 1)
+                if fid in owned:
+                    b = QPushButton("使用中" if S.get("bubble_frame") == fid else "換上")
+                    b.setEnabled(S.get("bubble_frame") != fid)
+                    b.clicked.connect(lambda _=False, f=fid: (self.pet.set_frame(f), self.refresh()))
+                else:
+                    b = QPushButton(f"{price} 晶石")
+                    b.setEnabled(have >= price)
+                    b.clicked.connect(lambda _=False, f=fid: self.buy_frame(f))
+                b.setStyleSheet("QPushButton { padding: 4px 12px; font-size: 13px; }")
+                h.addWidget(b)
+                self.grid.addWidget(row)
+                self.buttons[f"frame:{fid}"] = b
 
     def buy(self, aid):
         ok = self.pet.buy_item(aid)
+        self.refresh()
+        return ok
+
+    def buy_frame(self, fid):
+        ok = self.pet.buy_frame(fid)
         self.refresh()
         return ok
 
@@ -3456,16 +3548,38 @@ QUESTS = {                        # id: (任務名稱, 說明, 目標)
     "water": ("補充水分", "喝 {n} 杯水", 4),
     "focus": ("專注修行", "完成 {n} 輪番茄鐘", 2),
     "pet":   ("夥伴的羈絆", "在頭上摸摸 {n} 次", 5),
-    "words": ("解讀古代文字", "打開今天的單字扭蛋", 1),
+    "words": ("學習旅人的語言", "打開今天的單字扭蛋", 1),
     "gift":  ("寶物獵人", "打開 {n} 個禮物盒", 1),
+    "fish":  ("釣魚高手", "釣到 {n} 條河魚", 2),
+    "cook":  ("營火廚師", "煮 {n} 道料理", 1),
+    "map":   ("地圖繪製師", "在桌面地圖點亮 {n} 個地點", 6),
+    "seed":  ("光芽搜索隊", "找到 {n} 顆迷路的光芽", 1),
+    "music": ("旅途的歌", "聽 {n} 首歌（Spotify 換歌就算）", 3),
+    "dress": ("換裝時間", "換 {n} 次衣服或配件", 1),
+    "chest": ("開箱日", "打開 {n} 個收盤寶箱", 1),
 }
+QUEST_NEEDS = {"fish": "fishing_enabled", "cook": "forage_enabled", "map": "map_enabled", "seed": "seeds_enabled",
+               "music": "spotify_enabled", "chest": "stock_chest", "gift": "gift_enabled", "words": "jlpt_enabled",
+               "water": "water_enabled"}
 QUEST_REWARD, QUEST_BONUS, SHOP_PRICE = 10, 10, 30
+SHOP_SPECIAL_PRICE, FRAME_PRICE = 50, 40
+
+
+def quest_available(qid, day):
+    """關掉的功能不出那個任務；台股寶箱只有平日才有"""
+    need = QUEST_NEEDS.get(qid)
+    if need and not S.get(need, True):
+        return False
+    if qid == "chest" and day.weekday() >= 5:
+        return False
+    return qid in QUESTS
 
 
 def daily_quest_ids(day=None):
     """每天固定抽 3 個任務（同一天不管重開幾次都一樣）"""
     day = day or datetime.date.today()
-    return random.Random(day.toordinal()).sample(sorted(QUESTS), 3)
+    pool = [q for q in sorted(QUESTS) if quest_available(q, day)]
+    return random.Random(day.toordinal()).sample(pool, min(3, len(pool)))
 
 
 def bump_daily(key, n=1):
@@ -3505,7 +3619,7 @@ ADV_DEFAULT = {"hp": 6, "hearts": 3, "stamina": 0, "extra": 0, "badges": 0, "tri
                "seeds": 0, "bag": {}, "dishes": {}, "recipes": [], "buffs": {},
                # 冒險第三彈：圖鑑（第一次拿到的日期）、鑰匙與大寶箱、釣魚、地圖、角笛
                "codex": {}, "keys": 0, "keys_total": 0, "key_days": {}, "chest_week": "", "chests": 0,
-               "fish": 0, "badges_total": 0, "map": {}, "tune_day": ""}
+               "fish": 0, "badges_total": 0, "map": {}, "tune_day": "", "fortune_day": ""}
 MAX_HEARTS, MAX_STAMINA, BADGES_PER_UPGRADE = 10, 5, 4
 GLIDE_SECONDS = 7.0                       # 體力 0 段時可以滑翔幾秒，每升一段 +30%
 POT_MAX = 5                               # 一次最多放 5 個食材
@@ -4413,6 +4527,149 @@ class BigChest(DropBox):
             self.pet.big_chest = None
 
 
+# ======================= 冒險第四彈：遊戲手感（滑翔方向、翻滾、對話框外框、算命石、羈絆愛心）=======================
+# 對話框外框：(名稱, 價錢, 底色, 邊框, 文字, 裝飾)；ink 是原本的深色對話框，不用買
+BUBBLE_FRAMES = {
+    "ink":       ("深色墨水", 0, (21, 24, 26, 232), (232, 223, 195, 170), "#F3EED9", None),
+    "parchment": ("羊皮紙", FRAME_PRICE, (243, 233, 206, 246), (150, 110, 60, 255), "#3C2C1E", "diamond"),
+    "night":     ("星夜", FRAME_PRICE, (26, 34, 70, 238), (176, 196, 244, 210), "#EEF2FF", "stars"),
+    "leaf":      ("林間葉子", FRAME_PRICE, (34, 58, 44, 238), (150, 200, 120, 220), "#ECF6E2", "leaf"),
+    "ember":     ("營火餘燼", FRAME_PRICE, (50, 28, 22, 238), (240, 150, 80, 220), "#FFEEDB", "sparks"),
+}
+FORTUNE_TIPS = [
+    "今天適合把一件拖了很久的小事做完，做完就去喝杯水。", "讀書讀累了，起來伸個懶腰，像小咪那樣。",
+    "先做最難的那件事，剩下的都會變簡單。", "記得吃早餐，冒險家要有體力。",
+    "今天適合整理桌面，說不定會找到光芽。", "傳個訊息給好久沒聯絡的朋友吧。",
+    "專注 25 分鐘、休息 5 分鐘，節奏比衝刺重要。", "今天的你比昨天多會一點點，這樣就很棒。",
+    "出門看看天空，雲的形狀會給你靈感。", "遇到卡住的地方先寫下來，明天再看會清楚很多。",
+    "今天適合聽一首沒聽過的歌。", "喝水、站起來、看遠方，三件事做一做。",
+    "把明天要做的事寫成三行清單，睡前就安心了。", "今天有小小的好運藏在角落，留意桌面邊邊。",
+    "慢慢來也沒關係，守宮也是慢慢走的。", "笑一下！大蛇丸天生就是笑臉。",
+    "把電腦的通知關掉一小時試試看。", "做完一件事就給自己一個小獎勵。",
+    "今天適合早點睡，明天的冒險更有精神。", "把手機放遠一點，專注力會回來。",
+    "學一個新單字，再用它造一個句子。", "記得刷牙，齒在看著你。",
+    "覺得累了就休息，休息也是冒險的一部分。", "打開窗戶讓房間透透氣吧。",
+    "寫紀錄的時候，多寫一行「為什麼」。", "程式先用小資料跑一次，再跑大的。",
+    "遇到難題就換個角度，像滑翔翼一樣乘著風。", "今天適合把一個想法畫成圖。",
+    "跟自己說一句「辛苦了」。", "今天走路的時候抬頭看看樹。",
+]
+LUCKY_COLORS = ["紅色", "橘色", "黃色", "青綠色", "藍色", "紫色", "米白色", "粉紅色", "深綠色", "古銅色"]
+BOND_PER_HEART, BOND_HEARTS = 10, 10                # 摸 10 次一顆心，一排 10 顆心＝一級
+BOND_COLORS = [(222, 58, 70), (240, 110, 150), (240, 150, 60), (236, 196, 64), (70, 180, 170), (150, 110, 220), (90, 150, 230)]
+ROLL_FRAMES = 14
+_HEART_ROWS = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
+
+
+def today_fortune(day=None):
+    day = day or datetime.date.today()
+    rnd = random.Random(day.toordinal() * 7 + 3)
+    return rnd.choice(FORTUNE_TIPS), rnd.choice(LUCKY_COLORS), rnd.choice(list(INGREDIENTS))
+
+
+def fortune_text(day=None):
+    tip, color, ing = today_fortune(day)
+    return f"算命石說：\n{tip}\n幸運色：{color}　幸運食材：{INGREDIENTS[ing]}"
+
+
+def bond_info(n):
+    """親密度 → (羈絆等級, 這一排滿了幾顆心, 下一顆心的進度 0～1)"""
+    n = max(0, int(n))
+    within = n % (BOND_PER_HEART * BOND_HEARTS)
+    return n // (BOND_PER_HEART * BOND_HEARTS) + 1, within // BOND_PER_HEART, (within % BOND_PER_HEART) / BOND_PER_HEART
+
+
+def bond_color(lv):
+    return QColor(*BOND_COLORS[(lv - 1) % len(BOND_COLORS)])
+
+
+def heart_row_pixmap(cells, px=3):
+    """一排像素愛心；cells 是 [(滿幾半 0/1/2, 顏色), ...]"""
+    w = max(1, len(cells)) * 8 * px
+    pm = QPixmap(w, 6 * px)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    for i, (fill, col) in enumerate(cells):
+        for r, row in enumerate(_HEART_ROWS):
+            for c, ch in enumerate(row):
+                if ch == "1":
+                    on = fill == 2 or (fill == 1 and c < 4)
+                    p.fillRect(QRectF(i * 8 * px + c * px, r * px, px, px), col if on else QColor(70, 58, 50, 120))
+        if fill:
+            p.fillRect(QRectF(i * 8 * px + px, px, px, px), QColor(255, 236, 236))
+    p.end()
+    return pm
+
+
+def bond_pixmap(n, px=3):
+    lv, full, _ = bond_info(n)
+    col = bond_color(lv)
+    return heart_row_pixmap([(2 if i < full else 0, col) for i in range(BOND_HEARTS)], px)
+
+
+def life_pixmap(a, px=3):
+    """冒險日誌裡的愛心（照真正的血量畫）＋金色愛心"""
+    hearts, extra, hp = int(a["hearts"]), int(a["extra"]), int(a["hp"])
+    cells = [(max(0, min(2, hp - 2 * i)), QColor(222, 58, 70)) for i in range(hearts)]
+    cells += [(min(2, extra - 2 * k), QColor(244, 196, 64)) for k in range((extra + 1) // 2)]
+    return heart_row_pixmap(cells, px)
+
+
+class FortuneStone(QWidget):
+    """算命石：每天早上出現在桌面邊邊，點一下說今天的小提示；10 分鐘沒點就沉回地底"""
+    LIFE = 10 * 60 * FPS
+
+    def __init__(self, pet):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.pet = pet
+        self.sz = 24 * max(2, min(3, round(SIZE / 64) + 1))
+        self.setFixedSize(self.sz, self.sz)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("算命石（點一下聽今天的小提示）")
+        self.t, self.gone = 0, 0
+        geo = pet.screen_geo()
+        left = pet.x() + SIZE / 2 > geo.center().x()            # 放在離寵物比較遠的那一邊
+        x = geo.left() + 12 if left else geo.right() - self.sz - 12
+        self.move(int(x), geo.bottom() - self.sz + 1)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+
+    def tick(self):
+        self.t += 1
+        if self.gone:
+            self.gone += 1
+            if self.gone > 20:
+                self.remove()
+                return
+        elif self.t > self.LIFE:
+            self.remove()
+            return
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        k = 1 - self.gone / 20 if self.gone else min(1.0, self.t / 15)
+        p.setOpacity(max(0.0, k))
+        pm = item_pm(f"fortune_{(self.t // 20) % 2}", self.sz)
+        if not pm.isNull():
+            p.drawPixmap(0, int(self.sz * 0.1 * (1 - k)), pm)
+        p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and not self.gone:
+            self.gone = 1
+            self.pet.read_fortune()
+
+    def remove(self):
+        self.timer.stop()
+        if self.pet.fortune is self:
+            self.pet.fortune = None
+        self.close()
+        self.deleteLater()
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -4535,6 +4792,8 @@ class Pet(QWidget):
         self.sky = load_json(STATE_FILE, {}).get("last_sky", "")
         self.cower, self.flash, self.thunder_said, self.next_thunder = 0, 0, 0.0, 0.0
         self.pond, self.big_chest = None, None
+        # 冒險第四彈：算命石、羈絆愛心、落地翻滾
+        self.fortune, self.bond_t, self.roll = None, 0, 0
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -4644,7 +4903,7 @@ class Pet(QWidget):
         return (f"{char_name(self.character)}（桌面寵物 v{VERSION}）\n音訊裝置：{self.device_name or '(偵測不到)'}\n"
                 f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）\n"
                 f"{S['weather_city']}氣溫：{temp}{'（' + SKY_NAMES[self.sky] + '）' if self.sky in SKY_NAMES else ''} → {OUTFIT_NAMES[self.outfit]}\n"
-                f"親密度 ♥ {self.affection()}"
+                f"羈絆 Lv.{bond_info(self.affection())[0]}（親密度 ♥ {self.affection()}）"
                 + (f"\n愛心 {hearts_text(self.adv)}" if S["hearts_enabled"] and adventure() else "")
                 + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
 
@@ -4854,6 +5113,10 @@ class Pet(QWidget):
         n = aff[self.character]
         save_json(STATE_FILE, st)
         bump_daily("pet")
+        self.bond_t = int(2.5 * FPS)                          # 頭上出現一排羈絆愛心
+        if n % (BOND_PER_HEART * BOND_HEARTS) == 0:
+            lv = bond_info(n)[0]
+            self.fanfare(heart_row_pixmap([(2, bond_color(lv))], 8), f"羈絆升到 Lv.{lv}！\n愛心換成新的顏色了")
         self.check_quests()
         if n in self.AFFECTION_MILESTONES:
             self.say(f"{char_name(self.character)}更喜歡你了！", f"親密度達到 {n}，送你一個禮物～")
@@ -4918,6 +5181,8 @@ class Pet(QWidget):
         save_json(STATE_FILE, st)
         self.set_state("happy", 1.2)
         self.update()
+        bump_daily("dress")
+        self.check_quests()
 
     def unequip(self, slot):
         st = load_json(STATE_FILE, {})
@@ -4928,7 +5193,8 @@ class Pet(QWidget):
     def locked_items(self):
         """還沒拿到、可以從禮物盒或商店拿到的配件（合成台做的配件不算）"""
         inv = set(self.inventory())
-        return [a for a in self.acc_items if a not in inv and not self.acc_items[a].get("craft")]
+        return [a for a in self.acc_items if a not in inv and not self.acc_items[a].get("craft")
+                and not self.acc_items[a].get("shop")]
 
     def next_gift_text(self):
         if not S["gift_enabled"] or not self.locked_items():
@@ -5031,6 +5297,8 @@ class Pet(QWidget):
         self.outfit_mode = mode
         save_setting("outfit_mode", mode)
         self.refresh_outfit()
+        bump_daily("dress")
+        self.check_quests()
 
     # ---------- 寶箱 ----------
     def on_stocks(self, data, force=False):
@@ -5196,6 +5464,8 @@ class Pet(QWidget):
         if song == self.last_song:                                  # 同一首（包含暫停後繼續播）不重複說
             return None
         self.last_song = song
+        bump_daily("music")
+        self.check_quests()
         if S["spotify_announce"] and not self.focusing() and not self.hatch \
                 and not (self.bubble.isVisible() and self.bubble.on_click):
             line = f"♪ {info['title']}" + (f" — {info['artist']}" if info["artist"] else "")
@@ -5649,7 +5919,7 @@ class Pet(QWidget):
             self.check_thunder()
         if self.frame % 8 == 0:                         # 桌面地圖（拖著走、掉下來的途中也算）
             self.check_map()
-        for k in ("dizzy", "hud_t", "shiver", "cower", "flash"):
+        for k in ("dizzy", "hud_t", "shiver", "cower", "flash", "bond_t"):
             if getattr(self, k):
                 setattr(self, k, getattr(self, k) - 1)
         if not self.gliding and self.state != "fall":
@@ -5692,7 +5962,12 @@ class Pet(QWidget):
                         self.speak("沒力氣了～！", 2)
             if self.gliding:
                 self.vy = min(self.vy + GRAVITY * 0.2, SIZE / 64 * (0.9 if self.outfit == "cloak" else 1.3))
-                x = max(geo.left(), min(x + self.direction * SIZE / 64 * 0.6, geo.right() - SIZE))
+                drift = 0.6
+                if S["glider_steer"]:                    # 滑鼠在左邊就往左飄、右邊就往右飄
+                    cx = QCursor.pos().x() - (x + SIZE / 2)
+                    if abs(cx) > SIZE * 0.5:
+                        self.direction, drift = (1 if cx > 0 else -1), 1.1
+                x = max(geo.left(), min(x + self.direction * SIZE / 64 * drift, geo.right() - SIZE))
             else:
                 self.vy += GRAVITY
             y += self.vy
@@ -5702,6 +5977,8 @@ class Pet(QWidget):
                 hard = not self.gliding and S["hearts_enabled"] and drop >= 0.55 * geo.height()
                 if self.gliding or hard:
                     self.dust = 16
+                if self.gliding and S["glider_steer"]:
+                    self.roll = ROLL_FRAMES              # 滑翔落地：往前翻一個滾
                 self.gliding = self.glide_ok = False
                 self.set_state("idle", 1)
                 if hard:
@@ -5714,6 +5991,9 @@ class Pet(QWidget):
                 self.set_state("fall")
             else:
                 y = ground
+                if self.roll:                            # 落地翻滾：往前滾一小段
+                    self.roll -= 1
+                    x = max(geo.left(), min(x + self.direction * SIZE / 64 * 2.2, geo.right() - SIZE))
                 if self.state == "walk":
                     x += self.direction * WALK_SPEED * (1.6 if self.busy else 1) * (1.7 if self.buff_on("speed") else 1)
                     if x <= geo.left():
@@ -5782,6 +6062,13 @@ class Pet(QWidget):
                 self.paint_glow(p, back=True)
             if self.rewind is not None:                    # 時光倒流：整隻染成金色
                 p.drawImage(QPointF(0, -TOP), self.tint(self.char_image(), QColor(255, 206, 110), 120))
+            elif self.roll:                                # 落地翻滾：整隻轉一圈
+                p.save()
+                p.translate(SIZE / 2, SIZE * 0.62)
+                p.rotate(self.direction * 360 * (1 - self.roll / ROLL_FRAMES))
+                p.translate(-SIZE / 2, -SIZE * 0.62)
+                self.paint_character(p)
+                p.restore()
             elif self.cower:                               # 打雷：縮成一團
                 p.save()
                 p.translate(SIZE / 2, SIZE)
@@ -5807,6 +6094,8 @@ class Pet(QWidget):
             self.paint_hearts(p)
             self.paint_notes(p)
             self.paint_hud(p)
+            if self.bond_t:
+                self.paint_bond(p)
             self.paint_stamina(p)
             if self.flash:
                 self.paint_flash(p)
@@ -5926,7 +6215,11 @@ class Pet(QWidget):
         if newly and announce:
             names = [QUESTS[x][0] for x in newly if x in QUESTS]
             extra = "　今天的任務全部完成！" if "bonus" in newly else ""
-            self.fanfare(gem_pixmap(64), f"任務完成：{'、'.join(names) or '全部任務'}\n晶石 +{gained}{extra}")
+            text = f"任務完成：{'、'.join(names) or '全部任務'}\n晶石 +{gained}{extra}"
+            if self.fan:                                # 正在舉別的寶物 → 舉完再宣布
+                QTimer.singleShot(2600, lambda: self.fanfare(gem_pixmap(64), text))
+            else:
+                self.fanfare(gem_pixmap(64), text)
         if "bonus" in newly:
             self.give_key("quests")                     # 今天的任務全部完成 → 一把小鑰匙
         if newly and self.on_status_changed:
@@ -5937,14 +6230,98 @@ class Pet(QWidget):
         """晶石商店：用晶石換一個還沒拿到的配件"""
         st = load_json(STATE_FILE, {})
         have = int(st.get("gems", 0))
-        if aid not in self.acc_items or aid in self.inventory() or have < SHOP_PRICE:
+        price = self.item_price(aid)
+        if aid not in self.shop_items() or have < price:
             return False
-        st["gems"] = have - SHOP_PRICE
+        st["gems"] = have - price
         save_json(STATE_FILE, st)
         self.collect_gift(aid)
         it = self.acc_items[aid]
         self.fanfare(it["pm"], f"獲得了「{it['name']}」！")
         return True
+
+    # ---------- 冒險第四彈：商店限定、對話框外框 ----------
+    def shop_items(self):
+        """晶石商店賣的：還沒拿到的一般配件＋商店限定配件（合成的不賣）"""
+        inv = set(self.inventory())
+        return [a for a, it in self.acc_items.items() if a not in inv and not it.get("craft")]
+
+    def item_price(self, aid):
+        return SHOP_SPECIAL_PRICE if self.acc_items.get(aid, {}).get("shop") else SHOP_PRICE
+
+    def frames(self):
+        return ["ink"] + [f for f in load_json(STATE_FILE, {}).get("frames", []) if f in BUBBLE_FRAMES and f != "ink"]
+
+    def set_frame(self, fid):
+        if fid not in self.frames():
+            return False
+        save_setting("bubble_frame", fid)
+        self.bubble.update()
+        return True
+
+    def buy_frame(self, fid):
+        if fid not in BUBBLE_FRAMES or fid in self.frames():
+            return False
+        price = BUBBLE_FRAMES[fid][1]
+        st = load_json(STATE_FILE, {})
+        have = int(st.get("gems", 0))
+        if have < price:
+            return False
+        st["gems"] = have - price
+        st.setdefault("frames", []).append(fid)
+        save_json(STATE_FILE, st)
+        self.codex_add(f"frame:{fid}")
+        save_setting("bubble_frame", fid)
+        self.speak(f"換上新的對話框外框「{BUBBLE_FRAMES[fid][0]}」！好看嗎？", 4)
+        return True
+
+    # ---------- 算命石 ----------
+    def check_fortune(self, now=None, idle=None):
+        """每天早上 6 點後第一次在電腦前：桌面邊邊冒出算命石"""
+        if not S["fortune_enabled"] or not adventure() or self.fortune is not None:
+            return None
+        now = now or datetime.datetime.now()
+        if now.hour < 6 or self.adv.get("fortune_day") == now.date().isoformat():
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 300 or self.hatch or self.fs_hidden or self.focusing():
+            return None
+        self.fortune = FortuneStone(self)
+        self.fortune.show()
+        return self.fortune
+
+    def read_fortune(self):
+        today = datetime.date.today().isoformat()
+        first = self.adv.get("fortune_day") != today
+        self.adv["fortune_day"] = today
+        self.save_adv()
+        if first:
+            st = load_json(STATE_FILE, {})
+            st["gems"] = int(st.get("gems", 0)) + 2
+            save_json(STATE_FILE, st)
+            self.codex_add("fortune")
+        self.speak(fortune_text() + ("\n（晶石 +2）" if first else ""), 12)
+        return first
+
+    # ---------- 羈絆愛心（親密度用一排小愛心顯示）----------
+    def paint_bond(self, p):
+        """摸頭後頭上出現一排羈絆愛心，新的那顆會閃一下"""
+        lv, full, part = bond_info(self.affection())
+        px = max(1.0, min(SIZE * 0.9 / (BOND_HEARTS * 8), SIZE / 64 * 1.2))
+        below = len(self.HEART) * self.hud_size()[1] + 2 if self.hud_t and S["hearts_enabled"] else 0
+        x0, y0 = (SIZE - BOND_HEARTS * 8 * px) / 2, -TOP + 2 + below
+        col = bond_color(lv)
+        p.save()
+        p.setOpacity(min(1.0, self.bond_t / 12))
+        for i in range(BOND_HEARTS):
+            on = i < full
+            blink = i == full and (self.frame // 4) % 2 and part > 0
+            for r, row in enumerate(_HEART_ROWS):
+                for c, ch in enumerate(row):
+                    if ch == "1":
+                        cc = col if on else (QColor(col.red(), col.green(), col.blue(), 140) if blink else QColor(52, 40, 36, 150))
+                        p.fillRect(QRectF(x0 + i * 8 * px + c * px, y0 + r * px, px, px), cc)
+        p.restore()
 
     # ---------- 冒險第二彈：愛心與體力 ----------
     def save_adv(self):
@@ -6065,6 +6442,7 @@ class Pet(QWidget):
         self.check_seeds()
         self.check_morning_tune()
         self.check_big_chest()
+        self.check_fortune()
 
     # ---------- 食材與料理 ----------
     def random_ingredient(self):
@@ -6089,8 +6467,10 @@ class Pet(QWidget):
         mult = 0.7 if self.outfit == "ranger" else 1.0
         self.next_forage = now + float(S["forage_minutes"]) * 60 * mult * random.uniform(0.7, 1.3)
         ing = self.random_ingredient()
-        self.add_ingredient(ing)
-        self.fanfare(item_pm(f"ing_{ing}", 64), f"撿到了「{INGREDIENTS[ing]}」！\n（右鍵 → 冒險 → 料理鍋）")
+        lucky = S["fortune_enabled"] and ing == today_fortune()[2]       # 撿到算命石說的幸運食材 → 兩個
+        self.add_ingredient(ing, 2 if lucky else 1)
+        self.fanfare(item_pm(f"ing_{ing}", 64), f"撿到了「{INGREDIENTS[ing]}」！" + ("今天的幸運食材，多拿一個！" if lucky else "")
+                     + "\n（右鍵 → 冒險 → 料理鍋）")
         return ing
 
     def cook_now(self, pot):
@@ -6111,6 +6491,8 @@ class Pet(QWidget):
             a["recipes"].append(dish)
         self.save_adv()
         self.codex_add(f"dish:{dish}")
+        bump_daily("cook")
+        self.check_quests()
         return dish
 
     def dish_effect_text(self, dish, n=None):
@@ -6261,6 +6643,7 @@ class Pet(QWidget):
             a["bag"][ing] = a["bag"].get(ing, 0) + 1
         self.save_adv()
         self.codex_add("seed")
+        bump_daily("seed")
         if ing:
             self.codex_add(f"ing:{ing}")
         for k, t in SEED_TITLES:
@@ -6273,6 +6656,7 @@ class Pet(QWidget):
         text = (f"找到迷路的光芽！（第 {n} 顆）晶石 +3" + (f"\n還撿到「{INGREDIENTS[ing]}」" if ing else "")
                 + (f"\n獲得稱號「{title}」！" if title else ""))
         self.fanfare(item_pm("sprout_1", 64), text)
+        self.check_quests()
         return n
 
     # ---------- 營火 ----------
@@ -6504,6 +6888,8 @@ class Pet(QWidget):
         m["zones"].append(z)
         new_place = self.codex_add(f"zone:{z}")
         self.save_adv()
+        bump_daily("map")
+        self.check_quests()
         if len(m["zones"]) >= MAP_COLS * MAP_ROWS:
             st = load_json(STATE_FILE, {})
             st["gems"] = int(st.get("gems", 0)) + MAP_REWARD
@@ -6532,6 +6918,7 @@ class Pet(QWidget):
         self.save_adv()
         self.codex_add("fishing")
         self.fanfare(item_pm("ing_fish", 64), "大豐收！一次釣到 2 條河魚！" if n == 2 else "釣到了「河魚」！")
+        self.check_quests()
         return n
 
     def toggle_pond(self):
@@ -6653,14 +7040,18 @@ class Pet(QWidget):
     # ---------- 冒險第二彈的畫面 ----------
     HEART = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
 
+    def hud_size(self):
+        """愛心列有幾顆、一格像素多大（羈絆愛心要排在它下面）"""
+        n = int(self.adv["hearts"]) + (int(self.adv["extra"]) + 1) // 2
+        return n, max(1.0, min(SIZE * 0.92 / (max(1, n) * 8), SIZE / 64 * 1.6))
+
     def paint_hud(self, p):
         """愛心列：受傷、補血、升級時在頭上出現幾秒"""
         if not self.hud_t or not S["hearts_enabled"]:
             return
         a = self.adv
         hearts, extra, hp = int(a["hearts"]), int(a["extra"]), int(a["hp"])
-        n = hearts + (extra + 1) // 2
-        px = max(1.0, min(SIZE * 0.92 / (n * 8), SIZE / 64 * 1.6))
+        n, px = self.hud_size()
         x0, y0 = (SIZE - n * 8 * px) / 2, -TOP + 2
         p.save()
         p.setOpacity(min(1.0, self.hud_t / 15))
@@ -7219,6 +7610,12 @@ def add_adventure_menu(menu, pet):
         ky = QAction(f"小鑰匙 {a.get('keys', 0)} / {KEYS_FOR_CHEST}（集滿在週日打開大寶箱）", am)
         ky.setEnabled(False)
         am.addAction(ky)
+    if S["fortune_enabled"]:
+        read = a.get("fortune_day") == datetime.date.today().isoformat()
+        ft = QAction("算命石（再聽一次今天的提示）" if read else "算命石（早上會出現在桌面邊邊）", am)
+        ft.setEnabled(read)
+        ft.triggered.connect(pet.read_fortune)
+        am.addAction(ft)
     if pet.weather_on() and pet.sky in SKY_NAMES:
         wx = QAction(f"天氣：{SKY_NAMES[pet.sky]}", am)
         wx.setEnabled(False)
@@ -7402,7 +7799,9 @@ def build_menu(pet: Pet, updater=None, parent=None):
         menu.addAction(ql)
     if adventure():
         add_adventure_menu(menu, pet)
-    aff = QAction(f"親密度 ♥ {pet.affection()}（在頭上來回摸摸可以增加）", menu)
+    lv_, full_, _ = bond_info(pet.affection())
+    aff = QAction(f"羈絆 Lv.{lv_} " + "♥" * full_ + "♡" * (BOND_HEARTS - full_)
+                  + f"（親密度 {pet.affection()}，在頭上來回摸摸可以增加）", menu)
     aff.setEnabled(False)
     menu.addAction(aff)
     ch_menu = menu.addMenu("切換角色")
@@ -7512,6 +7911,18 @@ def build_menu(pet: Pet, updater=None, parent=None):
         a.triggered.connect(lambda _=False, k=key: (save_setting("ui_theme", k), pet.bubble.update(), pet.badge.update()))
         thg.addAction(a)
         th_menu.addAction(a)
+    fr_menu = set_menu.addMenu("對話框外框（冒險風）")
+    frg = QActionGroup(fr_menu)
+    for fid in pet.frames():
+        a = QAction(BUBBLE_FRAMES[fid][0], fr_menu, checkable=True)
+        a.setChecked(S.get("bubble_frame", "ink") == fid)
+        a.triggered.connect(lambda _=False, f=fid: pet.set_frame(f))
+        frg.addAction(a)
+        fr_menu.addAction(a)
+    if len(pet.frames()) == 1:
+        more = QAction(f"晶石商店可以買更多外框（{FRAME_PRICE} 晶石）", fr_menu)
+        more.setEnabled(False)
+        fr_menu.addAction(more)
     auto = QAction("開機自動啟動", set_menu, checkable=True)
     auto.setChecked(autostart_enabled())
     auto.triggered.connect(lambda on: set_autostart(on))
@@ -7525,7 +7936,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
                        ("seeds_enabled", "桌面上的發光小芽"), ("campfire_enabled", "晚上睡覺時升營火"),
                        ("weather_react", "天氣反應（下雨撐葉子、打雷發抖、大太陽戴帽）"),
                        ("map_enabled", "桌面地圖（走過的地方揭開迷霧）"), ("fishing_enabled", "釣魚小水池"),
-                       ("horn_tunes", "戴角笛時吹小曲"), ("weekly_chest", "小鑰匙與每週大寶箱")):
+                       ("horn_tunes", "戴角笛時吹小曲"), ("weekly_chest", "小鑰匙與每週大寶箱"),
+                       ("glider_steer", "滑翔時跟著滑鼠轉方向、落地翻滾"), ("fortune_enabled", "每天早上的算命石")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))

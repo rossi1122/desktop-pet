@@ -779,7 +779,7 @@ st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
 check(pet.check_quests(announce=False) == [] and d.gems() == 0, "還沒做任何事就完成任務了")
 st0 = json.loads(st_file.read_text(encoding="utf-8"))
 st0["water"] = {"date": today_.isoformat(), "cups": 4}
-st0["daily"] = {"date": today_.isoformat(), "pet": 5, "gift": 1}
+st0["daily"] = dict({k_: v_[2] for k_, v_ in d.QUESTS.items()}, date=today_.isoformat())   # 每種任務都做完
 st0["jlpt_shown"] = today_.isoformat()
 st0.setdefault("focus_stats", {})[today_.isoformat()] = {"rounds": 2, "minutes": 50}
 st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
@@ -857,7 +857,8 @@ check(all(not d.item_pm(n).isNull() for n in ("campfire_3", "cookpot_1", "sprout
 # 撿食材（離開電腦、專注時不撿）
 pet.next_forage, pet.focus, pet.state = 0, None, "idle"
 ing_ = pet.check_forage(now=time.time(), idle=0)
-check(ing_ in d.INGREDIENTS and pet.adv["bag"].get(ing_) == 1 and pet.fan is not None, "撿食材失敗")
+check(ing_ in d.INGREDIENTS and pet.adv["bag"].get(ing_) == (2 if ing_ == d.today_fortune()[2] else 1)
+      and pet.fan is not None, "撿食材失敗")
 check(pet.check_forage(now=time.time(), idle=0) is None, "撿完要等一段時間才能再撿")
 pet.fan = None; pet.bubble.hide()
 pet.next_forage = 0
@@ -1036,7 +1037,7 @@ st0 = json.loads(st_file.read_text(encoding="utf-8"))
 st0.pop("quests", None)
 st0["gems"] = 0
 st0["water"] = {"date": today_.isoformat(), "cups": 4}
-st0["daily"] = {"date": today_.isoformat(), "pet": 5, "gift": 1}
+st0["daily"] = dict({k_: v_[2] for k_, v_ in d.QUESTS.items()}, date=today_.isoformat())   # 每種任務都做完
 st0["jlpt_shown"] = today_.isoformat()
 st0.setdefault("focus_stats", {})[today_.isoformat()] = {"rounds": 2, "minutes": 50}
 st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
@@ -1077,6 +1078,7 @@ pet.reload_adv()
 pet.fan = None; pet.bubble.hide(); pet.state = "idle"
 _sounds = []
 d.PLAY_SOUND = lambda path, vol: _sounds.append((str(path), vol))      # 測試不要真的發出聲音
+d.save_setting("quests_enabled", False)          # 這段只測冒險第三彈，不要讓每日任務的晶石混進來
 for n_ in ("key", "bigchest_closed", "bigchest_open", "pond_0", "pond_1", "codex", "map", "craft"):
     check(not d.item_pm(n_).isNull(), f"缺少圖片 {n_}")
 # 天氣代碼 → 下雨／打雷／大太陽
@@ -1268,10 +1270,145 @@ for _ in range(d.FPS * 2):                       # 每秒的地圖、打雷檢�
     pet.tick()
 d.PLAY_SOUND = d.play_wav
 pet.sky = ""; pet.fan = None; pet.bubble.hide(); pet.notes = []
+d.save_setting("quests_enabled", True)
 if st_adv3 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_adv3, encoding="utf-8")
+pet.reload_adv()
+
+# v1.18.0 冒險第四彈：任務池、商店限定配件、對話框外框、算命石、羈絆愛心、滑翔方向、落地翻滾
+st_adv4 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_adv4) if st_adv4 else {}
+for k_ in ("adv", "gems", "quests", "daily", "inventory", "equipped", "frames", "affection", "pending_gift"):
+    st0.pop(k_, None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.reload_adv(); pet.fan = None; pet.bubble.hide(); pet.state = "idle"
+d.save_setting("bubble_frame", "ink")
+for n_ in ("fortune_0", "fortune_1"):
+    check(not d.item_pm(n_).isNull(), f"缺少圖片 {n_}")
+# 任務池：12 種，關掉的功能不出、週末沒有台股寶箱任務
+check(len(d.QUESTS) >= 12 and all(len(v_) == 3 for v_ in d.QUESTS.values()), "任務池太小")
+check(not any("古代" in v_[0] or "古代" in v_[1] for v_ in d.QUESTS.values()), "任務名稱不要用「古代文字」")
+days_ = [d.datetime.date(2026, 12, 1) + d.datetime.timedelta(days=k) for k in range(60)]
+check(len({q for dd_ in days_ for q in d.daily_quest_ids(dd_)}) >= 10, "新的任務幾乎都沒被抽到")
+check(not any("chest" in d.daily_quest_ids(dd_) for dd_ in days_ if dd_.weekday() >= 5), "週末不該有台股寶箱任務")
+d.save_setting("fishing_enabled", False)
+check(not any("fish" in d.daily_quest_ids(dd_) for dd_ in days_), "關掉釣魚就不該有釣魚任務")
+d.save_setting("fishing_enabled", True)
+d.save_setting("quests_enabled", False)          # 下面只看計數，不要給晶石
+pet.adv["bag"] = {"herb": 1}
+pet.cook_now(["herb"])
+pet.adv["map"] = {}
+geo_ = pet.screen_geo()
+pet.check_map((geo_.left() + 5, geo_.top() + 5)); pet.check_map((geo_.right() - 5, geo_.top() + 5))
+pet.last_song = None
+pet.on_music({"playing": True, "artist": "a", "title": "t1"}); pet.on_music({"playing": True, "artist": "a", "title": "t2"})
+pet.on_music({"playing": True, "artist": "a", "title": "t2"})
+pet.collect_gift("bell"); pet.equip("bell")
+check(d.quest_progress("cook") == 1 and d.quest_progress("map") == 2 and d.quest_progress("music") == 2
+      and d.quest_progress("dress") == 1, f"新任務的進度沒有記錄 {d.load_json(st_file, {}).get('daily')}")
+pet.unequip("neck"); pet.music = None; pet.bubble.hide(); pet.fan = None
+d.save_setting("quests_enabled", True)
+# 晶石商店：商店限定配件（★）不會從禮物盒掉，價錢比較貴；對話框外框
+shop_only_ = [a for a, it in pet.acc_items.items() if it.get("shop")]
+check(len(shop_only_) >= 3 and not any(a in pet.locked_items() for a in shop_only_)
+      and all(a in pet.shop_items() for a in shop_only_), "商店限定配件不對")
+check(all(pet.item_price(a) == d.SHOP_SPECIAL_PRICE for a in shop_only_) and pet.item_price("bell") == d.SHOP_PRICE, "價錢不對")
+st0 = json.loads(st_file.read_text(encoding="utf-8")); st0["gems"] = 100
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+sd_ = d.ShopDialog(pet); sd_.show(); app.processEvents()
+check(shop_only_[0] in sd_.buttons and "frame:night" in sd_.buttons and sd_.buttons["frame:night"].isEnabled(), "商店沒有限定配件或外框")
+check(sd_.buy(shop_only_[0]) and shop_only_[0] in pet.inventory() and d.gems() == 50, "買不到商店限定配件")
+check(sd_.buy_frame("night") and "night" in pet.frames() and d.S["bubble_frame"] == "night" and d.gems() == 10, "買不到對話框外框")
+check(not pet.buy_frame("leaf") and not pet.buy_frame("night"), "晶石不夠或已經有了還能買外框")
+sd_.close()
+for fid_ in d.BUBBLE_FRAMES:
+    d.save_setting("bubble_frame", fid_)
+    pet.speak("外框測試"); pet.bubble.repaint()
+check(not pet.set_frame("ember") and pet.set_frame("ink") and d.S["bubble_frame"] == "ink", "沒買的外框不能換上")
+pet.bubble.hide(); pet.fan = None
+# 算命石：每天早上一次，點了說提示、第一次給 2 晶石；幸運食材撿到會多一個
+check(d.today_fortune(d.datetime.date(2026, 12, 21)) == d.today_fortune(d.datetime.date(2026, 12, 21))
+      and len({d.today_fortune(d.datetime.date(2026, 12, k))[0] for k in range(1, 29)}) > 5, "算命石每天的提示不對")
+check(pet.check_fortune(d.datetime.datetime(2026, 12, 21, 5, 0), idle=0) is None, "天亮前不出現算命石")
+fs_ = pet.check_fortune(d.datetime.datetime(2026, 12, 21, 8, 0), idle=0)
+check(fs_ is not None and fs_.isVisible(), "早上沒有出現算命石")
+if fs_ is not None:
+    fs_.tick(); fs_.repaint()
+    g0 = d.gems()
+    fs_.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+    check(d.gems() == g0 + 2 and "算命石說" in pet.bubble.text and "幸運食材" in pet.bubble.text, "點算命石沒有說提示")
+    for _ in range(25):
+        fs_.tick()
+    check(pet.fortune is None, "點完算命石要消失")
+    check(not pet.read_fortune() and d.gems() == g0 + 2, "同一天再聽一次不該再給晶石")
+check(pet.check_fortune(d.datetime.datetime(2026, 12, 21, 9, 0), idle=0) is None or d.datetime.date.today() != d.datetime.date(2026, 12, 21),
+      "同一天不該再出現算命石")
+lucky_ = d.today_fortune()[2]
+_ri = pet.random_ingredient
+pet.random_ingredient = lambda: lucky_
+pet.next_forage, pet.state = 0, "idle"
+b0 = pet.adv["bag"].get(lucky_, 0)
+pet.check_forage(now=time.time(), idle=0)
+check(pet.adv["bag"].get(lucky_, 0) == b0 + 2, "撿到幸運食材應該多一個")
+pet.random_ingredient = _ri
+pet.fan = None; pet.bubble.hide()
+# 羈絆愛心：摸 10 次一顆心，一排 10 顆升一級
+check(d.bond_info(0) == (1, 0, 0) and d.bond_info(99) == (1, 9, 0.9) and d.bond_info(105) == (2, 0, 0.5), "羈絆等級算錯")
+check(d.bond_pixmap(35).width() == d.BOND_HEARTS * 8 * 3 and not d.life_pixmap(pet.adv).isNull(), "愛心圖畫不出來")
+st0 = json.loads(st_file.read_text(encoding="utf-8")); st0["affection"] = {pet.character: 99}
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.petted()
+check(pet.affection() == 100 and pet.bond_t > 0 and pet.fan is not None and "Lv.2" in pet.fan["text"], "羈絆升級沒有演出")
+for _ in range(5):
+    pet.tick(); pet.repaint()
+n_, px_ = pet.hud_size()
+check(n_ == int(pet.adv["hearts"]) + (int(pet.adv["extra"]) + 1) // 2 and px_ >= 1
+      and 2 + len(pet.HEART) * px_ + 2 + 6 * px_ <= d.TOP + 6, "愛心列和羈絆愛心疊在一起，或超出頭頂空間")
+pet.hud_t = 30; pet.repaint(); pet.hud_t = 0
+pet.fan = None; pet.bubble.hide(); pet.hearts = []; pet.bond_t = 0
+# 滑翔方向：滑鼠在左邊就往左飄；落地往前翻滾
+_qc = d.QCursor
+class _FakeCursor:
+    @staticmethod
+    def pos():
+        return d.QPointF(geo_.left() + 1, geo_.top() + 1).toPoint()
+d.QCursor = _FakeCursor
+pet.move(geo_.center().x(), geo_.top() + 10)
+pet.direction, pet.stamina, pet.vy = 1, 1.0, 4
+pet.state, pet.gliding, pet.glide_ok, pet.fall_from = "fall", True, True, pet.y()
+x0 = pet.x()
+for _ in range(20):
+    pet.tick()
+check(pet.direction == -1 and pet.x() < x0, "滑鼠在左邊時應該往左飄")
+seen_roll, n_ = False, 0
+while (pet.state == "fall" or pet.roll) and n_ < 3000:
+    pet.tick(); n_ += 1
+    if pet.roll and not seen_roll:
+        seen_roll = True
+        pet.repaint()
+check(seen_roll and pet.roll == 0, "滑翔落地沒有翻滾")
+d.QCursor = _qc
+# 冒險日誌、選單
+qd_ = d.QuestDialog(pet); qd_.show(); app.processEvents()
+check(not qd_.bond_pic.pixmap().isNull() and not qd_.life_pic.pixmap().isNull(), "冒險日誌沒有畫愛心")
+qd_.close()
+menu_ = d.build_menu(pet)
+mt_ = [a.text() for a in menu_.actions()]
+check(any(t.startswith("羈絆 Lv.2") for t in mt_), f"選單沒有羈絆愛心 {mt_}")
+am_ = next((a.menu() for a in menu_.actions() if a.text().startswith("冒險（")), None)
+check(am_ is not None and any(t.text().startswith("算命石（再聽") and t.isEnabled() for t in am_.actions()), "冒險選單沒有算命石")
+setm_ = next(a.menu() for a in menu_.actions() if a.text() == "設定")
+frm_ = next((a.menu() for a in setm_.actions() if a.text().startswith("對話框外框")), None)
+check(frm_ is not None and {"深色墨水", "星夜"} <= {a.text() for a in frm_.actions()}, "設定裡沒有對話框外框")
+check("羈絆 Lv." in pet.status_text(), "狀態列沒有羈絆等級")
+d.save_setting("bubble_frame", "ink")
+pet.fan = None; pet.bubble.hide(); pet.state = "idle"
+if st_adv4 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_adv4, encoding="utf-8")
 pet.reload_adv()
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊

@@ -294,5 +294,38 @@
   ],
   "added": "2026-12-21",
   "craft": true
+ },
+ {
+  "id": "acorn_hat",
+  "name": "橡實帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21",
+  "shop": true
+ },
+ {
+  "id": "compass_necklace",
+  "name": "指南針項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-21",
+  "shop": true
+ },
+ {
+  "id": "map_scroll",
+  "name": "地圖卷軸",
+  "slot": "hand",
+  "pivot": [
+   16,
+   18
+  ],
+  "added": "2026-12-21",
+  "shop": true
  }
 ]
