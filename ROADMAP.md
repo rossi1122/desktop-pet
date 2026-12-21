@@ -9,7 +9,7 @@
 
 標記說明：⭐ 優先做　🔒 需要連到新的網站，要先問過你同意才會做　📦 需要額外安裝套件
 
-目前同意連線的網站：GitHub、Open-Meteo、臺灣證券交易所、Spotify（accounts.spotify.com、api.spotify.com）、YouTube（www.youtube.com 的公開頻道 RSS 和頻道頁；連結帳號後的 accounts.google.com、oauth2.googleapis.com、www.googleapis.com）
+目前同意連線的網站：GitHub、Open-Meteo、臺灣證券交易所、Spotify（accounts.spotify.com、api.spotify.com）、YouTube（www.youtube.com 的公開頻道 RSS 和頻道頁；連結帳號後的 accounts.google.com、oauth2.googleapis.com、www.googleapis.com）、美股（query1／query2.finance.yahoo.com、fred.stlouisfed.org）
 
 ## 待做：功能
 
