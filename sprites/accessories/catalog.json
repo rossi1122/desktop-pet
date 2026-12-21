@@ -1,0 +1,172 @@
+[
+ {
+  "id": "knit_beanie",
+  "name": "毛線帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "straw_hat",
+  "name": "草帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "party_hat",
+  "name": "派對帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   20
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "flower_crown",
+  "name": "花圈",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "little_crown",
+  "name": "小皇冠",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "round_glasses",
+  "name": "圓框眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "sunglasses",
+  "name": "墨鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "star_necklace",
+  "name": "星星項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "bow_tie",
+  "name": "領結",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "bell",
+  "name": "小鈴鐺",
+  "slot": "neck",
+  "pivot": [
+   16,
+   1
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "balloon",
+  "name": "氣球",
+  "slot": "hand",
+  "pivot": [
+   16,
+   31
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "bubble_tea",
+  "name": "珍珠奶茶",
+  "slot": "hand",
+  "pivot": [
+   12,
+   20
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "ice_cream",
+  "name": "冰淇淋",
+  "slot": "hand",
+  "pivot": [
+   16,
+   26
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "fish_plush",
+  "name": "小魚玩偶",
+  "slot": "hand",
+  "pivot": [
+   10,
+   18
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "toothbrush",
+  "name": "牙刷",
+  "slot": "hand",
+  "pivot": [
+   13,
+   22
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "lollipop",
+  "name": "棒棒糖",
+  "slot": "hand",
+  "pivot": [
+   16,
+   27
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "sunflower",
+  "name": "向日葵",
+  "slot": "hand",
+  "pivot": [
+   16,
+   27
+  ],
+  "added": "2026-12-21"
+ }
+]

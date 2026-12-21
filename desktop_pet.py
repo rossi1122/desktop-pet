@@ -62,9 +62,17 @@ PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "_
 DEFAULT_SETTINGS = {
     "_說明": "這個檔案是你的個人設定，自動更新不會覆蓋它。改完存檔後，對寵物按右鍵 → 重新啟動。",
     "character": "gecko",
-    "_character 可用值": "gecko(大蛇丸) / cat(小咪)，也可以從右鍵 → 切換角色",
+    "_character 可用值": "gecko(大蛇丸) / cat(小咪) / tooth(齒)，也可以從右鍵 → 切換角色",
     "collar_text": "大蛇丸",
     "cat_name": "小咪",
+    "tooth_name": "齒",
+    "gift_enabled": True,
+    "gift_interval_minutes": 30,
+    "jlpt_enabled": True,
+    "jlpt_daily_popup": True,
+    "jlpt_quiz_weekday": 6,
+    "_jlpt_quiz_weekday 說明": "每週哪一天出複習和考卷：0=週一 … 6=週日",
+    "jlpt_quiz_questions": 10,
     "size": 192,
     "pixel_art": True,
     "walk_speed": 2,
@@ -118,11 +126,11 @@ PIXEL_ART = bool(S["pixel_art"])
 WALK_SPEED = S["walk_speed"]
 SLEEP_AFTER = S["sleep_after_sec"]
 COLLAR_TEXT = S["collar_text"]
-CHARACTERS = ["gecko", "cat"]
+CHARACTERS = ["gecko", "cat", "tooth"]
 
 
 def char_name(char):
-    return S["cat_name"] if char == "cat" else S["collar_text"]
+    return {"cat": S["cat_name"], "tooth": S["tooth_name"]}.get(char, S["collar_text"])
 
 
 def save_setting(key, value):
@@ -569,30 +577,33 @@ class InfoFetcher(QObject):
 CHEST_DIR = SPRITE_DIR / "items"
 
 
-class Chest(QWidget):
-    """從天上掉下來的寶箱，點一下打開顯示收盤價"""
-    def __init__(self, pet, data):
+class DropBox(QWidget):
+    """從天上掉下來的盒子（寶箱、禮物）：落地 → 偶爾抖一下 → 點一下打開"""
+    def __init__(self, pet, kind, tooltip, side=1):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.pet, self.data = pet, data
+        self.pet = pet
         scale = max(2, min(3, round(SIZE / 64) + 1))
         self.cs = 32 * scale
         self.setFixedSize(self.cs, self.cs)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("台股收盤寶箱，點我打開！")
+        self.setToolTip(tooltip)
         self.pm = {}
-        for kind in ("closed", "open"):
-            pm = QPixmap(str(CHEST_DIR / f"chest_{kind}.png"))
+        for k in ("closed", "open"):
+            pm = QPixmap(str(CHEST_DIR / f"{kind}_{k}.png"))
             if not pm.isNull():
-                self.pm[kind] = pm.scaled(self.cs, self.cs, Qt.KeepAspectRatio, Qt.FastTransformation)
+                self.pm[k] = pm.scaled(self.cs, self.cs, Qt.KeepAspectRatio, Qt.FastTransformation)
         self.opened = False
         self.vy = 0.0
         self.bounced = False
         self.landed = False
         self.frame = 0
         geo = pet.screen_geo()
-        side = 1 if pet.x() + SIZE + self.cs + 20 < geo.right() else -1
+        if side > 0 and pet.x() + SIZE + self.cs + 20 >= geo.right():
+            side = -1
+        if side < 0 and pet.x() - self.cs - 20 <= geo.left():
+            side = 1
         x = pet.x() + SIZE + 10 if side > 0 else pet.x() - self.cs - 10
         self.move(int(x), geo.top() - self.cs)
         self.timer = QTimer(self)
@@ -627,22 +638,37 @@ class Chest(QWidget):
             p.drawRect(4, self.cs // 3, self.cs - 8, self.cs * 2 // 3 - 4)
         else:
             dx = 0
-            if self.landed and not self.opened and (self.frame // 3) % 30 in (0, 2):
-                dx = 2                                    # 沒打開時偶爾抖一下
-            elif self.landed and not self.opened and (self.frame // 3) % 30 == 1:
+            phase = (self.frame // 3) % 30
+            if self.landed and not self.opened and phase in (0, 2):
+                dx = 2
+            elif self.landed and not self.opened and phase == 1:
                 dx = -2
             p.drawPixmap(dx, 0, pm)
         p.end()
 
     def mouseReleaseEvent(self, e):
-        if e.button() != Qt.LeftButton or not self.landed:
+        if e.button() != Qt.LeftButton or not self.landed or self.opened:
             return
         self.opened = True
         self.update()
         self.pet.set_state("happy", 2)
-        QTimer.singleShot(350, self.show_card)
+        QTimer.singleShot(350, self.on_open)
 
-    def show_card(self):
+    def on_open(self):
+        pass
+
+    def remove(self):
+        self.close()
+        self.deleteLater()
+
+
+class Chest(DropBox):
+    """台股收盤寶箱"""
+    def __init__(self, pet, data):
+        super().__init__(pet, "chest", "台股收盤寶箱，點我打開！", side=1)
+        self.data = data
+
+    def on_open(self):
         dlg = StockDialog(self.data, pet_icon_pixmap(self.pet))
         dlg.finished.connect(lambda _: self.finish())
         dlg.show()
@@ -652,9 +678,26 @@ class Chest(QWidget):
         st = load_json(STATE_FILE, {})
         st["chest_opened_date"] = self.data["date"]
         save_json(STATE_FILE, st)
-        self.close()
-        self.deleteLater()
+        self.remove()
         self.pet.chest = None
+
+
+class GiftBox(DropBox):
+    """每 30 分鐘掉下來的禮物盒，裡面是一個新配件"""
+    def __init__(self, pet, item_id):
+        super().__init__(pet, "gift", "有禮物！點我打開", side=-1)
+        self.item_id = item_id
+
+    def on_open(self):
+        dlg = GiftDialog(self.pet, self.item_id)
+        dlg.finished.connect(lambda _: self.finish())
+        dlg.show()
+        self._dlg = dlg
+
+    def finish(self):
+        self.pet.collect_gift(self.item_id)
+        self.remove()
+        self.pet.gift = None
 
 
 def card_widget(dialog, min_width=380):
@@ -738,6 +781,417 @@ class StockDialog(QDialog):
     def mouseMoveEvent(self, e):
         if getattr(self, "_drag", None) is not None and e.buttons() & Qt.LeftButton:
             self.move(e.globalPosition().toPoint() - self._drag)
+
+
+# ======================= 配件與背包 =======================
+ACC_DIR = SPRITE_DIR / "accessories"
+SLOT_NAMES = {"head": "頭上", "face": "臉上", "neck": "脖子", "hand": "手上"}
+SLOT_ANCHOR = {"head": "head", "face": "eyes", "neck": "neck", "hand": "hand"}
+SLOT_ORDER = ["neck", "face", "head", "hand"]           # 畫的順序：手上的東西最後畫
+
+
+def load_accessories():
+    """回傳 {id: {"name", "slot", "pivot", "pm"}}，依照 catalog.json 的順序"""
+    items = {}
+    catalog = load_json(ACC_DIR / "catalog.json", [])
+    mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
+    scale = SIZE / 64
+    for it in catalog:
+        pm = QPixmap(str(ACC_DIR / f"{it['id']}.png"))
+        if pm.isNull() or it.get("slot") not in SLOT_NAMES:
+            continue
+        pm = pm.scaled(round(pm.width() * scale), round(pm.height() * scale), Qt.KeepAspectRatio, mode)
+        items[it["id"]] = {"name": it["name"], "slot": it["slot"], "pivot": it.get("pivot", [16, 16]), "pm": pm}
+    return items
+
+
+def dialog_frame(dialog, title, icon_pm=None, min_width=380):
+    lay = card_widget(dialog, min_width)
+    head = QHBoxLayout()
+    if icon_pm is not None:
+        ic = QLabel()
+        ic.setPixmap(icon_pm.scaled(64, 64, Qt.KeepAspectRatio, Qt.FastTransformation))
+        head.addWidget(ic)
+    t = QLabel(title)
+    t.setTextFormat(Qt.RichText)
+    t.setWordWrap(True)
+    t.setStyleSheet("font-size: 19px; font-weight: bold;")
+    head.addWidget(t, 1)
+    lay.addLayout(head)
+    return lay
+
+
+class MovableCard(QDialog):
+    """置中、可以拖曳的卡片視窗"""
+    def showEvent(self, e):
+        super().showEvent(e)
+        scr = QApplication.primaryScreen().availableGeometry()
+        self.adjustSize()
+        self.move(scr.center().x() - self.width() // 2, scr.center().y() - self.height() // 2)
+
+    def mousePressEvent(self, e):
+        self._drag = e.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, e):
+        if getattr(self, "_drag", None) is not None and e.buttons() & Qt.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+
+def button_row(lay, *buttons):
+    row = QHBoxLayout()
+    row.addStretch()
+    for b in buttons:
+        row.addWidget(b)
+    row.addStretch()
+    lay.addLayout(row)
+
+
+def secondary(btn):
+    btn.setStyleSheet("QPushButton { background: #EADFD6; color: #5A3A2E; } QPushButton:hover { background: #F3E9E1; }")
+    return btn
+
+
+class GiftDialog(MovableCard):
+    def __init__(self, pet, item_id):
+        super().__init__(None)
+        self.pet, self.item_id = pet, item_id
+        it = pet.acc_items.get(item_id)
+        name = it["name"] if it else item_id
+        lay = dialog_frame(self, f"{char_name(pet.character)}撿到禮物了！", QPixmap(str(CHEST_DIR / "gift_open.png")))
+        if it:
+            pic = QLabel()
+            pic.setPixmap(it["pm"].scaled(96, 96, Qt.KeepAspectRatio, Qt.FastTransformation))
+            pic.setAlignment(Qt.AlignCenter)
+            lay.addWidget(pic)
+        msg = QLabel(f"新配件：<b>{name}</b>（{SLOT_NAMES.get(it['slot'], '') if it else ''}）<br>"
+                     f"<span style='color:#8A6A5E;'>已經放進背包，隨時可以從右鍵 → 背包 換上</span>")
+        msg.setTextFormat(Qt.RichText)
+        msg.setAlignment(Qt.AlignCenter)
+        msg.setStyleSheet("font-size: 14px;")
+        lay.addWidget(msg)
+        wear = QPushButton("馬上戴上")
+        wear.clicked.connect(self.wear)
+        keep = secondary(QPushButton("收進背包"))
+        keep.clicked.connect(self.accept)
+        button_row(lay, wear, keep)
+
+    def wear(self):
+        self.pet.collect_gift(self.item_id)
+        self.pet.equip(self.item_id)
+        self.accept()
+
+
+class BackpackDialog(MovableCard):
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        inv = pet.inventory()
+        total = len(pet.acc_items)
+        lay = dialog_frame(self, f"{char_name(pet.character)}的背包"
+                           f"<br><span style='font-size:13px; font-weight:normal;'>已收集 {len(inv)} / {total} 個配件"
+                           f"{'，' + pet.next_gift_text() if pet.next_gift_text() else ''}</span>",
+                           pet_icon_pixmap(pet), 420)
+        self.buttons = {}
+        if not inv:
+            empty = QLabel("背包還是空的～每 30 分鐘會掉下一個禮物盒，點開就能拿到新配件！")
+            empty.setWordWrap(True)
+            lay.addWidget(empty)
+        for slot in ("head", "face", "neck", "hand"):
+            ids = [i for i in inv if pet.acc_items[i]["slot"] == slot]
+            if not ids:
+                continue
+            lab = QLabel(f"<b>{SLOT_NAMES[slot]}</b>")
+            lab.setTextFormat(Qt.RichText)
+            lay.addWidget(lab)
+            grid = QHBoxLayout()
+            grid.setSpacing(6)
+            for k, aid in enumerate(ids):
+                it = pet.acc_items[aid]
+                b = QPushButton(it["name"])
+                b.setCheckable(True)
+                b.setIcon(QIcon(it["pm"]))
+                b.setIconSize(it["pm"].size().scaled(40, 40, Qt.KeepAspectRatio))
+                b.setStyleSheet("QPushButton { background: #F6EDE6; color: #4A2E26; border: 2px solid #E2D2C6;"
+                                " border-radius: 10px; padding: 4px 8px; font-size: 12px; font-weight: normal; }"
+                                "QPushButton:checked { background: #FFE2C6; border: 2px solid #F08024; }")
+                b.clicked.connect(lambda _=False, a=aid: self.toggle(a))
+                self.buttons[aid] = b
+                grid.addWidget(b)
+                if k % 4 == 3 and k + 1 < len(ids):
+                    grid.addStretch()
+                    lay.addLayout(grid)
+                    grid = QHBoxLayout()
+                    grid.setSpacing(6)
+            grid.addStretch()
+            lay.addLayout(grid)
+        self.refresh()
+        off = secondary(QPushButton("全部卸下"))
+        off.clicked.connect(self.clear)
+        close = QPushButton("關閉")
+        close.clicked.connect(self.accept)
+        button_row(lay, off, close)
+
+    def refresh(self):
+        worn = set(self.pet.equipped().values())
+        for aid, b in self.buttons.items():
+            b.setChecked(aid in worn)
+
+    def toggle(self, aid):
+        if aid in self.pet.equipped().values():
+            self.pet.unequip(self.pet.acc_items[aid]["slot"])
+        else:
+            self.pet.equip(aid)
+        self.refresh()
+
+    def clear(self):
+        for slot in list(self.pet.equipped()):
+            self.pet.unequip(slot)
+        self.refresh()
+
+
+# ======================= JLPT 日語單字 =======================
+JLPT_FILE = APP_DIR / "jlpt" / "words.json"
+JP_FONTS = ["Yu Gothic UI", "Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP", "Noto Sans CJK TC"]
+
+
+def jlpt_words():
+    return load_json(JLPT_FILE, {}).get("words", [])
+
+
+def jlpt_start_date():
+    st = load_json(STATE_FILE, {})
+    if "jlpt_start" not in st:
+        st["jlpt_start"] = datetime.date.today().isoformat()
+        save_json(STATE_FILE, st)
+    return datetime.date.fromisoformat(st["jlpt_start"])
+
+
+def jlpt_day_index(day=None):
+    day = day or datetime.date.today()
+    return (day - jlpt_start_date()).days
+
+
+def words_for_day(day=None, bank=None):
+    bank = jlpt_words() if bank is None else bank
+    i = jlpt_day_index(day)
+    if i < 0:
+        return []
+    return bank[i * 3: i * 3 + 3]
+
+
+def week_range(day=None):
+    """回傳這一週（週一～週日）中，從開始學習那天起、到 day 為止的日期"""
+    day = day or datetime.date.today()
+    monday = day - datetime.timedelta(days=day.weekday())
+    start = max(monday, jlpt_start_date())
+    return [start + datetime.timedelta(days=k) for k in range((day - start).days + 1)]
+
+
+def words_for_week(day=None):
+    bank = jlpt_words()
+    out = []
+    for d in week_range(day):
+        out += words_for_day(d, bank)
+    return out
+
+
+def jp_html(text, size):
+    fam = ", ".join(f"'{f}'" for f in JP_FONTS)
+    return f"<span style=\"font-family:{fam}; font-size:{size}px;\">{text}</span>"
+
+
+def word_block(w, big=26):
+    ruby = "" if w["reading"] == w["word"] else f"<span style='color:#8A6A5E;'>{jp_html(w['reading'], 15)}</span><br>"
+    return (f"<div style='margin:6px 0;'>{ruby}<b>{jp_html(w['word'], big)}</b>"
+            f"　<span style='font-size:15px;'><b>{w['meaning']}</b></span>"
+            f"　<span style='color:#A08878; font-size:12px;'>{w.get('level', '')} {w.get('pos', '')}</span><br>"
+            f"<span style='color:#6A4E44;'>{jp_html(w.get('example', ''), 14)}</span><br>"
+            f"<span style='color:#A08878; font-size:12px;'>{w.get('example_zh', '')}</span></div>")
+
+
+class DailyWordsDialog(MovableCard):
+    def __init__(self, pet, words, day=None):
+        super().__init__(None)
+        day = day or datetime.date.today()
+        n = jlpt_day_index(day) + 1
+        lay = dialog_frame(self, f"今天的日語單字<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"{day.month}/{day.day}　第 {n} 天</span>", pet_icon_pixmap(pet), 420)
+        if words:
+            body = QLabel("<hr style='border:0;'>".join(word_block(w) for w in words))
+        else:
+            body = QLabel("新的單字還在準備中，明天再來看看吧！")
+        body.setTextFormat(Qt.RichText)
+        body.setWordWrap(True)
+        lay.addWidget(body)
+        ok = QPushButton("記住了！")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
+
+
+class WeeklyReviewDialog(MovableCard):
+    def __init__(self, pet, words, title="本週單字複習"):
+        super().__init__(None)
+        self.pet, self.words = pet, words
+        lay = dialog_frame(self, f"{title}<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"這週學了 {len(words)} 個單字，複習完來做考卷吧！</span>", pet_icon_pixmap(pet), 460)
+        rows = "".join(f"<tr><td style='padding:3px 12px 3px 0;'><b>{jp_html(w['word'], 17)}</b></td>"
+                       f"<td style='padding:3px 12px 3px 0; color:#8A6A5E;'>{jp_html(w['reading'], 14)}</td>"
+                       f"<td style='padding:3px 0;'>{w['meaning']}</td></tr>" for w in words)
+        body = QLabel(f"<table>{rows}</table>" if words else "這週還沒有學到單字喔！")
+        body.setTextFormat(Qt.RichText)
+        lay.addWidget(body)
+        later = secondary(QPushButton("晚點再考"))
+        later.clicked.connect(self.reject)
+        go = QPushButton("開始考試")
+        go.setEnabled(len(words) > 0)
+        go.clicked.connect(self.start_quiz)
+        button_row(lay, later, go)
+
+    def start_quiz(self):
+        self.accept()
+        dlg = QuizDialog(self.pet, self.words)
+        dlg.show()
+        QApplication.instance().setProperty("quiz_dialog", dlg)
+
+
+def make_quiz(words, bank, n):
+    """從這週的單字出 n 題四選一：看單字選意思、看意思選單字、看單字選讀音"""
+    qs = []
+    pool = list(words)
+    random.shuffle(pool)
+    while len(qs) < n and pool:
+        w = pool[len(qs) % len(pool)]
+        kinds = ["meaning", "word"] + (["reading"] if w["reading"] != w["word"] else [])
+        kind = kinds[len(qs) % len(kinds)] if len(qs) >= len(pool) else random.choice(kinds)
+        field = {"meaning": "meaning", "word": "word", "reading": "reading"}[kind]
+        others = [x[field] for x in bank if x[field] != w[field]]
+        random.shuffle(others)
+        opts = list(dict.fromkeys(others))[:3] + [w[field]]
+        random.shuffle(opts)
+        if kind == "meaning":
+            q = f"「{jp_html(w['word'], 22)}」是什麼意思？"
+        elif kind == "word":
+            q = f"「{w['meaning']}」的日文是？"
+        else:
+            q = f"「{jp_html(w['word'], 22)}」怎麼念？"
+        qs.append({"q": q, "opts": opts, "answer": w[field], "word": w, "jp": kind != "meaning"})
+        if len(qs) >= len(pool) * len(kinds):
+            break
+    return qs[:n]
+
+
+class QuizDialog(MovableCard):
+    def __init__(self, pet, words):
+        super().__init__(None)
+        self.pet = pet
+        bank = jlpt_words() or words
+        self.qs = make_quiz(words, bank, int(S["jlpt_quiz_questions"]))
+        self.i, self.score, self.wrong = 0, 0, []
+        self.lay = dialog_frame(self, "本週日語考卷", pet_icon_pixmap(pet), 440)
+        self.progress = QLabel()
+        self.progress.setStyleSheet("color:#8A6A5E;")
+        self.lay.addWidget(self.progress)
+        self.question = QLabel()
+        self.question.setTextFormat(Qt.RichText)
+        self.question.setWordWrap(True)
+        self.question.setStyleSheet("font-size: 17px;")
+        self.lay.addWidget(self.question)
+        self.opt_btns = []
+        for k in range(4):
+            b = QPushButton()
+            b.clicked.connect(lambda _=False, kk=k: self.choose(kk))
+            self.opt_btns.append(b)
+            self.lay.addWidget(b)
+        self.feedback = QLabel()
+        self.feedback.setTextFormat(Qt.RichText)
+        self.feedback.setWordWrap(True)
+        self.lay.addWidget(self.feedback)
+        self.next_btn = QPushButton("下一題")
+        self.next_btn.clicked.connect(self.next_q)
+        button_row(self.lay, self.next_btn)
+        self.show_q()
+
+    def style_opt(self, b, state):
+        base = "border-radius: 10px; padding: 8px 14px; font-size: 16px; font-weight: normal; text-align: left;"
+        color = {"normal": "background:#F6EDE6; color:#4A2E26; border:2px solid #E2D2C6;",
+                 "right": "background:#D9F2DF; color:#1E6A34; border:2px solid #3BAA5C;",
+                 "wrong": "background:#FADADD; color:#9A2530; border:2px solid #D6303A;"}[state]
+        fam = ",".join(f"'{f}'" for f in JP_FONTS)
+        b.setStyleSheet(f"QPushButton {{ {base} {color} font-family: {fam}; }}")
+
+    def show_q(self):
+        q = self.qs[self.i]
+        self.progress.setText(f"第 {self.i + 1} / {len(self.qs)} 題")
+        self.question.setText(q["q"])
+        for b, o in zip(self.opt_btns, q["opts"]):
+            b.setText(o)
+            b.setEnabled(True)
+            b.setVisible(True)
+            self.style_opt(b, "normal")
+        for b in self.opt_btns[len(q["opts"]):]:
+            b.setVisible(False)
+        self.feedback.setText("")
+        self.next_btn.setEnabled(False)
+        self.next_btn.setText("下一題" if self.i + 1 < len(self.qs) else "看成績")
+
+    def choose(self, k):
+        q = self.qs[self.i]
+        picked = q["opts"][k]
+        for b, o in zip(self.opt_btns, q["opts"]):
+            b.setEnabled(False)
+            if o == q["answer"]:
+                self.style_opt(b, "right")
+        w = q["word"]
+        if picked == q["answer"]:
+            self.score += 1
+            self.feedback.setText("<span style='color:#1E9A4A;'><b>答對了！</b></span>")
+        else:
+            self.style_opt(self.opt_btns[k], "wrong")
+            self.wrong.append(w)
+            self.feedback.setText(f"<span style='color:#D6303A;'><b>差一點！</b></span>　"
+                                  f"{jp_html(w['word'], 15)}（{jp_html(w['reading'], 14)}）＝ {w['meaning']}")
+        self.next_btn.setEnabled(True)
+
+    def next_q(self):
+        if self.i + 1 < len(self.qs):
+            self.i += 1
+            self.show_q()
+        else:
+            self.finish()
+
+    def finish(self):
+        st = load_json(STATE_FILE, {})
+        hist = st.get("quiz_history", [])
+        hist.append({"date": datetime.date.today().isoformat(), "score": self.score, "total": len(self.qs)})
+        st["quiz_history"] = hist[-52:]
+        save_json(STATE_FILE, st)
+        dlg = QuizResultDialog(self.pet, self.score, len(self.qs), self.wrong)
+        dlg.show()
+        QApplication.instance().setProperty("quiz_result", dlg)
+        self.pet.set_state("happy", 2)
+        self.accept()
+
+
+class QuizResultDialog(MovableCard):
+    def __init__(self, pet, score, total, wrong):
+        super().__init__(None)
+        pct = score / total if total else 0
+        msg = "太厲害了，全部答對！" if score == total else ("很棒！再複習一下錯的就完美了" if pct >= 0.7 else "沒關係，多複習幾次一定記得住！")
+        lay = dialog_frame(self, f"考卷成績：{score} / {total}<br><span style='font-size:14px; font-weight:normal;'>{msg}</span>",
+                           pet_icon_pixmap(pet), 400)
+        if wrong:
+            seen, uniq = set(), []
+            for w in wrong:
+                if w["word"] not in seen:
+                    seen.add(w["word"])
+                    uniq.append(w)
+            body = QLabel("<b>要再複習的單字：</b>" + "".join(word_block(w, 20) for w in uniq))
+            body.setTextFormat(Qt.RichText)
+            body.setWordWrap(True)
+            lay.addWidget(body)
+        ok = QPushButton("完成")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
 
 
 # ======================= 圖片載入 =======================
@@ -826,6 +1280,8 @@ class Pet(QWidget):
         self.character = want if want in self.chars else next(iter(self.chars))
         self.variants, self.meta = self.chars[self.character]
         self.eggs = load_egg()
+        self.acc_items = load_accessories()
+        self.gift = None
         self.hatch = None                                  # 孵蛋換場動畫進行中時是 dict
         self.state = "idle"
         self.state_left = FPS * 2
@@ -910,6 +1366,113 @@ class Pet(QWidget):
         save_setting("character", char)
         if self.on_status_changed:
             self.on_status_changed()
+
+    # ---------- 背包與配件 ----------
+    def inventory(self):
+        inv = load_json(STATE_FILE, {}).get("inventory", [])
+        return [i for i in inv if i in self.acc_items]
+
+    def equipped(self, char=None):
+        eq = load_json(STATE_FILE, {}).get("equipped", {}).get(char or self.character, {})
+        return {slot: aid for slot, aid in eq.items() if aid in self.acc_items}
+
+    def equip(self, aid):
+        if aid not in self.acc_items:
+            return
+        st = load_json(STATE_FILE, {})
+        eq = st.setdefault("equipped", {}).setdefault(self.character, {})
+        eq[self.acc_items[aid]["slot"]] = aid
+        save_json(STATE_FILE, st)
+        self.set_state("happy", 1.2)
+        self.update()
+
+    def unequip(self, slot):
+        st = load_json(STATE_FILE, {})
+        st.setdefault("equipped", {}).setdefault(self.character, {}).pop(slot, None)
+        save_json(STATE_FILE, st)
+        self.update()
+
+    def locked_items(self):
+        inv = set(self.inventory())
+        return [a for a in self.acc_items if a not in inv]
+
+    def next_gift_text(self):
+        if not S["gift_enabled"] or not self.locked_items():
+            return ""
+        if self.gift is not None:
+            return "有一個禮物還沒打開喔！"
+        left = load_json(STATE_FILE, {}).get("next_gift_at", 0) - time.time()
+        return f"下一個禮物大約 {max(1, int(left // 60) + 1)} 分鐘後掉下來"
+
+    def check_gift(self, force=False):
+        if not S["gift_enabled"] or self.gift is not None or self.hatch:
+            return
+        st = load_json(STATE_FILE, {})
+        now = time.time()
+        pending = st.get("pending_gift")
+        if pending in self.acc_items and pending not in self.inventory():
+            item = pending
+        else:
+            locked = self.locked_items()
+            if not locked:
+                return
+            if "next_gift_at" not in st:
+                st["next_gift_at"] = now + float(S["gift_interval_minutes"]) * 60
+                save_json(STATE_FILE, st)
+            if now < st["next_gift_at"] and not force:
+                return
+            item = locked[0] if not st.get("inventory") else random.choice(locked)
+            st["pending_gift"] = item
+            save_json(STATE_FILE, st)
+        self.gift = GiftBox(self, item)
+        self.gift.show()
+
+    def collect_gift(self, aid):
+        st = load_json(STATE_FILE, {})
+        inv = st.setdefault("inventory", [])
+        if aid not in inv:
+            inv.append(aid)
+        if st.get("pending_gift") == aid:
+            st.pop("pending_gift", None)
+            st["next_gift_at"] = time.time() + float(S["gift_interval_minutes"]) * 60
+        save_json(STATE_FILE, st)
+
+    # ---------- 日語單字 ----------
+    def check_jlpt(self, force=False):
+        if not S["jlpt_enabled"]:
+            return
+        today = datetime.date.today()
+        st = load_json(STATE_FILE, {})
+        app = QApplication.instance()
+        # 上週的考卷還沒出過（例如週日沒開電腦）→ 先補上週的
+        last_week_day = today - datetime.timedelta(days=today.weekday() + 7 - int(S["jlpt_quiz_weekday"]))
+        lw_id = last_week_day.strftime("%G-W%V")
+        if (last_week_day >= jlpt_start_date() and st.get("jlpt_quiz_week") != lw_id
+                and today.weekday() != int(S["jlpt_quiz_weekday"]) and words_for_week(last_week_day)):
+            st["jlpt_quiz_week"] = lw_id
+            save_json(STATE_FILE, st)
+            dlg = WeeklyReviewDialog(self, words_for_week(last_week_day), "上週單字複習（補考）")
+            dlg.show()
+            app.setProperty("jlpt_week_dialog", dlg)
+            return
+        if (force or (S["jlpt_daily_popup"] and datetime.datetime.now().hour >= 6)) and st.get("jlpt_shown") != today.isoformat():
+            st["jlpt_shown"] = today.isoformat()
+            save_json(STATE_FILE, st)
+            dlg = DailyWordsDialog(self, words_for_day(today))
+            if today.weekday() == int(S["jlpt_quiz_weekday"]):
+                dlg.finished.connect(lambda _: self.show_week_review(mark=True))
+            dlg.show()
+            app.setProperty("jlpt_daily_dialog", dlg)
+
+    def show_week_review(self, mark=False):
+        today = datetime.date.today()
+        if mark:
+            st = load_json(STATE_FILE, {})
+            st["jlpt_quiz_week"] = today.strftime("%G-W%V")
+            save_json(STATE_FILE, st)
+        dlg = WeeklyReviewDialog(self, words_for_week(today))
+        dlg.show()
+        QApplication.instance().setProperty("jlpt_week_dialog", dlg)
 
     # ---------- 衣服 ----------
     def refresh_outfit(self, react=True):
@@ -1144,6 +1707,28 @@ class Pet(QWidget):
             p.setPen(QColor(*self.meta["tag_color"]) if "tag_color" in self.meta else COLLAR_TEXT_COLOR)
             p.drawText(rect, Qt.AlignCenter, collar)
 
+        # 背包裡戴上的配件（跟著每一格動畫的頭、臉、脖子、手的位置）
+        anchors = self.meta.get("anchors", {}).get(f"{st}_{idx}")
+        if anchors:
+            eq = self.equipped()
+            scale = pm.width() / self.meta.get("size", [64, 64])[0]
+            for slot in SLOT_ORDER:
+                aid = eq.get(slot)
+                if not aid or SLOT_ANCHOR[slot] not in anchors:
+                    continue
+                it = self.acc_items[aid]
+                ipm = it["pm"]
+                ax, ay = anchors[SLOT_ANCHOR[slot]]
+                px_, py_ = it["pivot"]
+                iw = ipm.width() / scale                    # 配件原始寬度（像素圖座標）
+                if self.direction < 0:
+                    ipm = ipm.transformed(QTransform().scale(-1, 1))
+                    ax = self.meta.get("size", [64, 64])[0] - ax
+                    px_ = iw - px_
+                ox = (SIZE - pm.width()) / 2
+                oy = SIZE - pm.height()
+                p.drawPixmap(QPointF(ox + (ax - px_) * scale, oy + (ay - py_) * scale), ipm)
+
         zzz = self.meta.get("zzz")
         if self.state == "sleep" and zzz:
             pt = self.sprite_to_screen(pm, zzz[0], zzz[1] + dy)
@@ -1231,6 +1816,25 @@ def build_menu(pet: Pet, updater=None, parent=None):
         cg.addAction(act)
         ch_menu.addAction(act)
 
+    bag = QAction("背包（換配件）", menu)
+    bag.triggered.connect(lambda: open_backpack(pet))
+    menu.addAction(bag)
+
+    jp_menu = menu.addMenu("日語單字")
+    a1 = QAction("今天的單字", jp_menu)
+    a1.triggered.connect(lambda: show_dialog(DailyWordsDialog(pet, words_for_day())))
+    a2 = QAction("本週複習＋考卷", jp_menu)
+    a2.triggered.connect(lambda: pet.show_week_review())
+    jp_menu.addAction(a1)
+    jp_menu.addAction(a2)
+    bank = jlpt_words()
+    k = max(0, jlpt_day_index()) * 3
+    if bank:
+        lvl = bank[min(k, len(bank) - 1)].get("level", "")
+        info = QAction(f"目前進度：{lvl}，第 {min(k + 3, len(bank))} 個單字", jp_menu)
+        info.setEnabled(False)
+        jp_menu.addAction(info)
+
     out_menu = menu.addMenu("衣服")
     og = QActionGroup(out_menu)
     for mode in ("auto", "short", "long", "none"):
@@ -1278,6 +1882,15 @@ def build_menu(pet: Pet, updater=None, parent=None):
     quit_act.triggered.connect(QApplication.quit)
     menu.addAction(quit_act)
     return menu
+
+
+def show_dialog(dlg):
+    dlg.show()
+    QApplication.instance().setProperty("last_dialog", dlg)
+
+
+def open_backpack(pet):
+    show_dialog(BackpackDialog(pet))
 
 
 def pet_icon_pixmap(pet: Pet):
@@ -1367,6 +1980,17 @@ def main():
             s_timer = QTimer(app)
             s_timer.timeout.connect(fetcher.check_stocks)
             s_timer.start(20 * 60 * 1000)
+
+    # 每 30 分鐘的禮物、每天的日語單字
+    if os.environ.get("DESKTOPPET_NO_TIMERS") != "1":
+        QTimer.singleShot(12000, pet.check_gift)
+        g_timer = QTimer(app)
+        g_timer.timeout.connect(pet.check_gift)
+        g_timer.start(60 * 1000)
+        QTimer.singleShot(6000, pet.check_jlpt)
+        j_timer = QTimer(app)
+        j_timer.timeout.connect(pet.check_jlpt)
+        j_timer.start(10 * 60 * 1000)
 
     # 更新完第一次啟動 → 跳出更新內容
     pend = pending_changes()

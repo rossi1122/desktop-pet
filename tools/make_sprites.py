@@ -2,6 +2,7 @@
 Pixel-art desktop pets, front-facing, standing upright (64x64). Original designs based on the user's own pets:
   gecko  大蛇丸 — fat-tailed gecko (pink-lavender, brown bands, ringed fat tail)
   cat    小咪   — black-and-white tuxedo cat (yellow-green eyes, white muzzle/chest/paws)
+  tooth  齒     — original molar character (ivory crown with two cusps, root legs, sparkle, teal collar)
 Tail sticks out to the left; the program mirrors the sprite when walking left.
 Output: sprites/<species>/<accessory>[_<outfit>]/*.png, sprites/<species>/meta.json, sprites/items/*
     python tools/make_sprites.py sprites
@@ -52,6 +53,16 @@ COLLARD_CAT = (168, 40, 66, 255)
 OUT_CAT = (18, 16, 22, 255)
 WHISK = (214, 214, 222, 255)
 
+# tooth (齒)
+TW    = (252, 251, 246, 255)     # ivory
+TS    = (212, 224, 238, 255)     # cool shade
+TSH   = (255, 255, 255, 255)
+TOUT  = (84, 104, 128, 255)
+TCOL  = (64, 190, 176, 255)      # teal collar
+TCOLD = (40, 148, 138, 255)
+TEYE  = (44, 52, 70, 255)
+SPARK = (255, 236, 140, 255)
+
 GROUND = 62
 COLLAR_RECT = (21, 31, 23, 5)
 ZZZ_PT = (46, 6)
@@ -64,6 +75,8 @@ def outlined_line(d, pts, color, width):
 
 def gecko(state, i, acc, outfit="none", species="gecko"):
     cat = species == "cat"
+    tooth = species == "tooth"
+    anchors = {}
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
 
@@ -112,7 +125,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
         d.line(pts, fill=CB, width=5, joint="curve")
         d.ellipse((8, Y(27) + ty, 14, Y(32) + ty), fill=CB)
         d.line([(9, Y(41) + ty), (9, Y(35) + ty)], fill=CBL)
-    if not cat:
+    if not cat and not tooth:
       tail = [(24, Y(46)), (17, Y(47)), (11, Y(50) + ty), (6, T(54) + ty), (2, T(58) + ty), (1, T(61)),
             (6, T(62)), (13, T(61)), (19, Y(59)), (26, Y(57))]
       d.polygon(tail, fill=TBLUE)
@@ -128,11 +141,21 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
           d.point((x, T(yy) + ty), fill=WHITE)
 
     # ---------- legs ----------
-    LEG = CB if cat else FOOT
-    PAW = CW if cat else FOOT
+    LEG = CB if cat else (TW if tooth else FOOT)
+    PAW = CW if cat else (TW if tooth else FOOT)
 
     def leg(x, kind, side):
         top = Y(52)
+        if tooth:                                   # roots as little legs
+            if kind == "sit":
+                d.ellipse((x - 3 + side * 2, Y(52), x + 3 + side * 2, Y(58)), fill=TW)
+                return
+            foot_y = {"stand": F(61), "lift": F(59), "tuck": Y(58), "dangle": Y(61),
+                      "spread": Y(59)}.get(kind, F(61))
+            xx = x + (3 * side if kind == "spread" else 0) + (sway * side if kind == "dangle" else 0)
+            d.polygon([(x - 4, top), (x + 4, top), (xx + 2, foot_y - 2), (xx, foot_y), (xx - 2, foot_y - 2)], fill=TW)
+            d.line([(x + 3, top + 1), (xx + 1, foot_y - 2)], fill=TS)
+            return
         if kind == "stand":
             foot_y = F(60)
         elif kind == "lift":
@@ -170,14 +193,14 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     body_box = (18 - b, Y(30), 46 + b, Y(57))
     bmask = Image.new("L", (N, N), 0)
     ImageDraw.Draw(bmask).ellipse(body_box, fill=255)
-    pat = Image.new("RGBA", (N, N), CB if cat else BASE)
+    pat = Image.new("RGBA", (N, N), CB if cat else (TW if tooth else BASE))
     pd = ImageDraw.Draw(pat)
     if cat:
         pd.ellipse((21, Y(33), 29, Y(40)), fill=CBL)    # soft shine on black fur
-    if not cat:
-      pass
+    if tooth:
+        pd.ellipse((36, Y(30), 52, Y(60)), fill=TS)       # soft shade on the right
     # brown bands down both sides with white dotted patches (like the photos)
-    if not cat:
+    if not cat and not tooth:
       pd.rectangle((0, 0, 23, N), fill=BAND)
       pd.rectangle((41, 0, N, N), fill=BAND)
       pd.ellipse((16, Y(38), 24, Y(46)), fill=LIGHT)
@@ -187,7 +210,9 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
           pd.point((x, Y(yy)), fill=DOT)
     im.paste(pat, (0, 0), bmask)
     d = ImageDraw.Draw(im)
-    if cat:
+    if tooth:
+        d.ellipse((24, Y(36), 30, Y(44)), fill=TSH)          # shine
+    elif cat:
         d.ellipse((24, Y(33), 40, Y(56)), fill=CW)           # white chest & belly
         d.line([(27, Y(50)), (37, Y(50))], fill=CWS)
     else:
@@ -215,7 +240,46 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
         im.paste(cloth, (0, 0), smask)
         d = ImageDraw.Draw(im)
 
-    if cat:
+    if tooth:
+        # ---------- head (molar crown with two cusps) ----------
+        hm = Image.new("L", (N, N), 0)
+        hmd = ImageDraw.Draw(hm)
+        hmd.rounded_rectangle((12, Y(9), 52, Y(33)), radius=10, fill=255)
+        hmd.ellipse((13, Y(4), 33, Y(18)), fill=255)
+        hmd.ellipse((31, Y(4), 51, Y(18)), fill=255)
+        crown = Image.new("RGBA", (N, N), TW)
+        cd2 = ImageDraw.Draw(crown)
+        cd2.ellipse((40, Y(4), 60, Y(40)), fill=TS)            # shade on the right
+        cd2.line([(32, Y(8)), (32, Y(11))], fill=TS)           # groove between the cusps
+        cd2.ellipse((17, Y(7), 24, Y(11)), fill=TSH)           # shine
+        im.paste(crown, (0, 0), hm)
+        d = ImageDraw.Draw(im)
+        for ex in (24, 40):
+            ey = Y(20)
+            if eyes == "open":
+                d.ellipse((ex - 2, ey - 3, ex + 2, ey + 3), fill=TEYE)
+                d.point([(ex - 1, ey - 2), (ex - 1, ey - 1)], fill=WHITE)
+            elif eyes == "blink":
+                d.line([(ex - 2, ey), (ex + 2, ey)], fill=TEYE)
+            elif eyes == "closed":
+                d.line([(ex - 3, ey + 1), (ex + 3, ey + 1)], fill=TEYE)
+                d.point([(ex - 3, ey), (ex + 3, ey)], fill=TEYE)
+            elif eyes == "wide":
+                d.ellipse((ex - 3, ey - 4, ex + 3, ey + 4), fill=TEYE)
+                d.rectangle((ex - 2, ey - 3, ex - 1, ey - 2), fill=WHITE)
+            elif eyes == "happy":
+                d.point([(ex - 3, ey + 1), (ex - 2, ey), (ex - 1, ey - 1), (ex, ey - 1),
+                         (ex + 1, ey - 1), (ex + 2, ey), (ex + 3, ey + 1)], fill=TEYE)
+        d.rectangle((18, Y(24), 21, Y(25)), fill=BLUSH)
+        d.rectangle((43, Y(24), 46, Y(25)), fill=BLUSH)
+        my = Y(26)
+        if mouth in ("smile", "tongue"):
+            d.line([(29, my), (30, my + 1), (34, my + 1), (35, my)], fill=TEYE)
+            if mouth == "tongue":
+                d.rectangle((31, my + 2, 33, my + 2), fill=PINKM)
+        else:
+            d.ellipse((31, my - 1, 33, my + 2), fill=TEYE)
+    elif cat:
         # ---------- head (tuxedo cat) ----------
         for ear, inner in (([(14, Y(16)), (17, Y(3)), (28, Y(9))], [(17, Y(13)), (18, Y(6)), (24, Y(10))]),
                            ([(50, Y(16)), (47, Y(3)), (36, Y(9))], [(47, Y(13)), (46, Y(6)), (40, Y(10))])):
@@ -315,8 +379,8 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
 
     # ---------- collar (name printed on it at runtime) ----------
     cx, cy, cw, ch = COLLAR_RECT
-    d.rounded_rectangle((cx, Y(cy), cx + cw - 1, Y(cy) + ch - 1), radius=2, fill=COLLAR_CAT if cat else COLLAR)
-    d.line([(cx + 1, Y(cy) + ch - 1), (cx + cw - 2, Y(cy) + ch - 1)], fill=COLLARD_CAT if cat else COLLARD)
+    d.rounded_rectangle((cx, Y(cy), cx + cw - 1, Y(cy) + ch - 1), radius=2, fill=COLLAR_CAT if cat else (TCOL if tooth else COLLAR))
+    d.line([(cx + 1, Y(cy) + ch - 1), (cx + cw - 2, Y(cy) + ch - 1)], fill=COLLARD_CAT if cat else (TCOLD if tooth else COLLARD))
 
     # ---------- arms ----------
     def arm(sx, kind, side):
@@ -333,7 +397,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             e, h = (sx + 4 * side, Y(35)), (sx + 6 * side + sway * side, Y(30))
         elif kind == "wave":
             e, h = (sx + 4 * side, Y(35)), (sx + (6 + i % 2) * side, Y(29))
-        outlined_line(d, [s, e, h], CB if cat else FOOT, 3)
+        outlined_line(d, [s, e, h], CB if cat else (TW if tooth else FOOT), 3)
         hx, hy = h
         if cat:
             d.ellipse((hx - 1, hy - 1, hx + 1, hy + 1), fill=CW)            # white paw
@@ -345,9 +409,13 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             wrist = (e[0] + (h[0] - e[0]) * 2 // 3, e[1] + (h[1] - e[1]) * 2 // 3)
             outlined_line(d, [s, e, wrist], KNIT, 3)
             d.point(wrist, fill=KNITL)
+        return h
 
     arm(21, arms[0], -1)
-    arm(43, arms[1], +1)
+    anchors["hand"] = list(arm(43, arms[1], +1))
+    anchors["head"] = [32, Y(9)]
+    anchors["eyes"] = [32, Y(20) if tooth else Y(19)]
+    anchors["neck"] = [32, Y(35)]
 
     # ---------- accessories ----------
     if acc == "overear":
@@ -388,14 +456,264 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
                 for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     xx, yy = x + ddx, y + ddy
                     if 0 <= xx < N and 0 <= yy < N and src[xx, yy][3] > 0:
-                        rp[x, y] = OUT_CAT if cat else OUT
+                        rp[x, y] = OUT_CAT if cat else (TOUT if tooth else OUT)
                         break
+    if tooth:                                       # little sparkle: a clean, shiny tooth
+        sd = ImageDraw.Draw(res)
+        sx, sy = 53, Y(7)
+        tw_ = 1 if (state == "idle" and i % 2) else 0
+        sd.line([(sx - 2 - tw_, sy), (sx + 2 + tw_, sy)], fill=SPARK)
+        sd.line([(sx, sy - 2 - tw_), (sx, sy + 2 + tw_)], fill=SPARK)
     if cat:
         wd = ImageDraw.Draw(res)
         for y0, y1 in ((Y(26), Y(25)), (Y(28), Y(29))):
             wd.line([(20, y0), (11, y1)], fill=WHISK)
             wd.line([(44, y0), (53, y1)], fill=WHISK)
-    return res, dy
+    return res, dy, anchors
+
+
+def add_outline(img, color, size=None):
+    n = img.size[0]
+    src = img.load(); res = img.copy(); rp = res.load()
+    for y in range(n):
+        for x in range(n):
+            if src[x, y][3] == 0:
+                for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    xx, yy = x + ddx, y + ddy
+                    if 0 <= xx < n and 0 <= yy < n and src[xx, yy][3] > 0:
+                        rp[x, y] = color
+                        break
+    return res
+
+
+def make_gift(folder):
+    """Original wrapped present (32x32) that drops every 30 minutes."""
+    os.makedirs(folder, exist_ok=True)
+    BOX, BOXD, RIB, RIBD = (124, 214, 190, 255), (84, 176, 154, 255), (244, 110, 150, 255), (200, 70, 110, 255)
+    for kind in ("closed", "open"):
+        g = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        d = ImageDraw.Draw(g)
+        d.rectangle((6, 16, 25, 29), fill=BOX)
+        d.rectangle((6, 26, 25, 29), fill=BOXD)
+        d.rectangle((14, 16, 17, 29), fill=RIB)
+        if kind == "closed":
+            d.rectangle((4, 11, 27, 16), fill=BOX)
+            d.line([(4, 16), (27, 16)], fill=BOXD)
+            d.rectangle((14, 11, 17, 16), fill=RIB)
+            d.ellipse((8, 5, 16, 12), fill=RIB); d.ellipse((15, 5, 23, 12), fill=RIB)   # bow
+            d.ellipse((10, 7, 14, 10), fill=RIBD); d.ellipse((17, 7, 21, 10), fill=RIBD)
+            d.rectangle((14, 8, 17, 12), fill=RIB)
+        else:
+            d.polygon([(2, 6), (22, 2), (24, 7), (4, 11)], fill=BOX)                    # lid flying off
+            d.polygon([(11, 4), (14, 4), (16, 9), (13, 9)], fill=RIB)
+            d.rectangle((8, 13, 23, 16), fill=(255, 248, 210, 255))
+            for x, y in ((10, 9), (20, 8), (26, 12), (6, 13)):
+                d.point((x, y), fill=SPARK)
+        add_outline(g, (70, 60, 70, 255)).save(f"{folder}/gift_{kind}.png")
+
+
+# ---------- accessories (32x32 each; pivot = pixel that lands on the character's anchor) ----------
+ACC_OUT = (60, 48, 52, 255)
+
+
+def acc_img():
+    im = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    return im, ImageDraw.Draw(im)
+
+
+def acc_knit_beanie():
+    im, d = acc_img()
+    d.chord((5, 6, 27, 30), 180, 360, fill=(236, 104, 70, 255))
+    for x in range(8, 26, 3):
+        d.line([(x, 10), (x, 17)], fill=(210, 80, 56, 255))
+    d.rectangle((5, 16, 26, 20), fill=(250, 236, 214, 255))
+    d.ellipse((13, 1, 19, 7), fill=(250, 236, 214, 255))
+    return im, (16, 19), "head", "毛線帽"
+
+
+def acc_straw_hat():
+    im, d = acc_img()
+    d.ellipse((1, 15, 30, 21), fill=(236, 204, 120, 255))
+    d.chord((8, 5, 24, 26), 180, 360, fill=(240, 212, 132, 255))
+    d.rectangle((8, 13, 23, 15), fill=(214, 70, 70, 255))
+    for x in range(4, 29, 4):
+        d.point((x, 18), fill=(206, 170, 90, 255))
+    return im, (16, 19), "head", "草帽"
+
+
+def acc_party_hat():
+    im, d = acc_img()
+    d.polygon([(16, 2), (24, 20), (8, 20)], fill=(130, 170, 240, 255))
+    d.line([(12, 13), (20, 9)], fill=(255, 220, 90, 255), width=2)
+    d.line([(10, 18), (23, 13)], fill=(255, 130, 170, 255), width=2)
+    d.ellipse((13, 0, 19, 5), fill=(255, 220, 90, 255))
+    return im, (16, 20), "head", "派對帽"
+
+
+def acc_flower_crown():
+    im, d = acc_img()
+    d.arc((3, 12, 29, 24), 180, 360, fill=(90, 160, 80, 255), width=2)
+    for x, c in ((5, (255, 160, 190, 255)), (11, (255, 230, 120, 255)), (16, (255, 255, 255, 255)),
+                 (21, (255, 160, 190, 255)), (27, (255, 230, 120, 255))):
+        y = 17 - (3 if 9 < x < 24 else 0)
+        d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=c)
+        d.point((x, y), fill=(240, 150, 60, 255))
+    return im, (16, 19), "head", "花圈"
+
+
+def acc_little_crown():
+    im, d = acc_img()
+    d.polygon([(7, 19), (7, 9), (11, 14), (16, 6), (21, 14), (25, 9), (25, 19)], fill=(250, 204, 70, 255))
+    d.rectangle((7, 16, 25, 19), fill=(226, 170, 40, 255))
+    for x, c in ((11, (230, 70, 90, 255)), (16, (80, 160, 240, 255)), (21, (230, 70, 90, 255))):
+        d.rectangle((x - 1, 17, x, 18), fill=c)
+    d.point([(16, 7), (7, 10), (25, 10)], fill=(255, 245, 180, 255))
+    return im, (16, 19), "head", "小皇冠"
+
+
+def acc_round_glasses():
+    im, d = acc_img()
+    for cx in (7, 25):
+        d.ellipse((cx - 6, 10, cx + 6, 22), outline=(110, 70, 50, 255), width=2)
+        d.point((cx - 3, 13), fill=(255, 255, 255, 255))
+    d.line([(13, 15), (19, 15)], fill=(110, 70, 50, 255), width=1)
+    return im, (16, 16), "face", "圓框眼鏡"
+
+
+def acc_sunglasses():
+    im, d = acc_img()
+    for cx in (7, 25):
+        d.rounded_rectangle((cx - 6, 11, cx + 6, 20), radius=3, fill=(40, 40, 52, 255))
+        d.line([(cx - 4, 13), (cx - 1, 13)], fill=(150, 160, 200, 255))
+    d.line([(13, 13), (19, 13)], fill=(40, 40, 52, 255), width=2)
+    return im, (16, 16), "face", "墨鏡"
+
+
+def acc_star_necklace():
+    im, d = acc_img()
+    d.line([(8, 0), (16, 8)], fill=(240, 200, 80, 255))
+    d.line([(24, 0), (16, 8)], fill=(240, 200, 80, 255))
+    pts = []
+    import math as _m
+    for k in range(10):
+        r = 5 if k % 2 == 0 else 2
+        a = -_m.pi / 2 + k * _m.pi / 5
+        pts.append((16 + r * _m.cos(a), 13 + r * _m.sin(a)))
+    d.polygon(pts, fill=(255, 220, 80, 255))
+    return im, (16, 0), "neck", "星星項鍊"
+
+
+def acc_bow_tie():
+    im, d = acc_img()
+    d.polygon([(16, 4), (8, 0), (8, 9)], fill=(214, 60, 80, 255))
+    d.polygon([(16, 4), (24, 0), (24, 9)], fill=(214, 60, 80, 255))
+    d.rectangle((14, 2, 18, 6), fill=(170, 40, 60, 255))
+    return im, (16, 0), "neck", "領結"
+
+
+def acc_bell():
+    im, d = acc_img()
+    d.ellipse((11, 2, 21, 12), fill=(250, 204, 70, 255))
+    d.line([(12, 8), (20, 8)], fill=(200, 150, 40, 255))
+    d.rectangle((15, 9, 17, 11), fill=(120, 80, 30, 255))
+    d.point((13, 4), fill=(255, 245, 190, 255))
+    return im, (16, 1), "neck", "小鈴鐺"
+
+
+def acc_balloon():
+    im, d = acc_img()
+    d.ellipse((14, 0, 27, 14), fill=(240, 80, 90, 255))
+    d.point([(17, 3), (17, 4), (18, 3)], fill=(255, 200, 200, 255))
+    d.polygon([(19, 14), (22, 14), (20, 16)], fill=(200, 60, 70, 255))
+    d.line([(20, 16), (17, 22), (19, 27), (16, 31)], fill=(120, 120, 130, 255))
+    return im, (16, 31), "hand", "氣球"
+
+
+def acc_bubble_tea():
+    im, d = acc_img()
+    d.polygon([(10, 12), (22, 12), (20, 28), (12, 28)], fill=(226, 196, 160, 255))
+    d.rectangle((10, 10, 22, 12), fill=(250, 250, 250, 255))
+    for x, y in ((13, 25), (16, 26), (19, 25), (14, 22), (18, 23)):
+        d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(60, 40, 40, 255))
+    d.line([(17, 10), (20, 2)], fill=(240, 110, 140, 255), width=2)
+    return im, (12, 20), "hand", "珍珠奶茶"
+
+
+def acc_ice_cream():
+    im, d = acc_img()
+    d.polygon([(11, 14), (21, 14), (16, 30)], fill=(222, 170, 100, 255))
+    d.line([(13, 17), (19, 23)], fill=(190, 140, 80, 255))
+    d.line([(19, 17), (14, 24)], fill=(190, 140, 80, 255))
+    d.ellipse((9, 4, 23, 16), fill=(255, 170, 200, 255))
+    d.point([(13, 7), (18, 9), (15, 12)], fill=(255, 255, 255, 255))
+    return im, (16, 26), "hand", "冰淇淋"
+
+
+def acc_fish_plush():
+    im, d = acc_img()
+    d.ellipse((8, 10, 24, 22), fill=(110, 180, 240, 255))
+    d.polygon([(23, 16), (30, 10), (30, 22)], fill=(90, 160, 220, 255))
+    d.point((12, 14), fill=(40, 40, 60, 255))
+    d.line([(15, 12), (15, 20)], fill=(150, 205, 250, 255))
+    return im, (10, 18), "hand", "小魚玩偶"
+
+
+def acc_toothbrush():
+    im, d = acc_img()
+    d.line([(10, 28), (22, 6)], fill=(120, 200, 230, 255), width=3)
+    d.rectangle((19, 2, 26, 6), fill=(250, 250, 250, 255))
+    for x in range(20, 26, 2):
+        d.line([(x, 0), (x, 2)], fill=(150, 220, 200, 255))
+    return im, (13, 22), "hand", "牙刷"
+
+
+def acc_lollipop():
+    im, d = acc_img()
+    d.line([(16, 14), (16, 30)], fill=(250, 250, 250, 255), width=2)
+    d.ellipse((8, 0, 24, 16), fill=(255, 140, 180, 255))
+    d.arc((11, 3, 21, 13), 0, 300, fill=(255, 255, 255, 255), width=2)
+    return im, (16, 27), "hand", "棒棒糖"
+
+
+def acc_sunflower():
+    im, d = acc_img()
+    d.line([(16, 12), (16, 30)], fill=(90, 160, 80, 255), width=2)
+    d.ellipse((17, 20, 23, 24), fill=(90, 160, 80, 255))
+    for k in range(8):
+        import math as _m
+        a = k * _m.pi / 4
+        x, y = 16 + 6 * _m.cos(a), 8 + 6 * _m.sin(a)
+        d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(255, 210, 60, 255))
+    d.ellipse((12, 4, 20, 12), fill=(150, 90, 50, 255))
+    return im, (16, 27), "hand", "向日葵"
+
+
+ACCESSORIES = {
+    "knit_beanie": acc_knit_beanie, "straw_hat": acc_straw_hat, "party_hat": acc_party_hat,
+    "flower_crown": acc_flower_crown, "little_crown": acc_little_crown,
+    "round_glasses": acc_round_glasses, "sunglasses": acc_sunglasses,
+    "star_necklace": acc_star_necklace, "bow_tie": acc_bow_tie, "bell": acc_bell,
+    "balloon": acc_balloon, "bubble_tea": acc_bubble_tea, "ice_cream": acc_ice_cream,
+    "fish_plush": acc_fish_plush, "toothbrush": acc_toothbrush, "lollipop": acc_lollipop,
+    "sunflower": acc_sunflower,
+}
+
+
+def make_accessories(folder):
+    """Draw every accessory and write catalog.json (the backpack reads this)."""
+    os.makedirs(folder, exist_ok=True)
+    old = {}
+    cat_file = f"{folder}/catalog.json"
+    if os.path.exists(cat_file):
+        old = {x["id"]: x for x in json.load(open(cat_file, encoding="utf-8"))}
+    catalog = []
+    for aid, fn in ACCESSORIES.items():
+        img, pivot, slot, name = fn()
+        add_outline(img, ACC_OUT).save(f"{folder}/{aid}.png")
+        added = old.get(aid, {}).get("added", "2026-12-21")
+        catalog.append({"id": aid, "name": name, "slot": slot, "pivot": list(pivot), "added": added})
+    with open(cat_file, "w", encoding="utf-8") as f:
+        json.dump(catalog, f, ensure_ascii=False, indent=1)
 
 
 def make_chest(folder):
@@ -512,19 +830,22 @@ FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4}
 
 if __name__ == "__main__":
     out = sys.argv[1]
-    for species in ("gecko", "cat"):
+    for species in ("gecko", "cat", "tooth"):
         meta = {"size": [N, N], "tag": list(COLLAR_RECT), "tag_font": 0.85,
-                "tag_color": [255, 236, 205], "zzz": list(ZZZ_PT), "dy": {}}
+                "tag_color": [255, 236, 205], "zzz": list(ZZZ_PT), "dy": {}, "anchors": {}}
         for acc in ("base", "overear", "wired"):
             for outfit in ("none", "short", "long"):
                 folder = f"{out}/{species}/" + (acc if outfit == "none" else f"{acc}_{outfit}")
                 os.makedirs(folder, exist_ok=True)
                 for st, n in FRAMES.items():
                     for k in range(n):
-                        img, dy = gecko(st, k, acc, outfit, species)
+                        img, dy, anchors = gecko(st, k, acc, outfit, species)
                         img.save(f"{folder}/{st}_{k}.png")
                         meta["dy"][f"{st}_{k}"] = dy
+                        meta["anchors"][f"{st}_{k}"] = anchors
         with open(f"{out}/{species}/meta.json", "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=1)
     make_chest(f"{out}/items")
     make_egg(f"{out}/items")
+    make_gift(f"{out}/items")
+    make_accessories(f"{out}/accessories")

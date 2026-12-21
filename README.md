@@ -1,6 +1,6 @@
-# 大蛇丸 & 小咪 桌面寵物 🦎🐱
+# 大蛇丸 & 小咪 & 齒 桌面寵物 🦎🐱🦷
 
-以使用者養的肥尾守宮「大蛇丸」和賓士貓「小咪」為原型的原創像素風桌面寵物（右鍵可切換，會播放孵蛋換場動畫），會在工作列上走來走去、睡覺、被拖曳、跳跳，
+以使用者養的肥尾守宮「大蛇丸」和賓士貓「小咪」為原型的原創像素風桌面寵物，加上原創牙齒角色「齒」（右鍵可切換，會播放孵蛋換場動畫），會在工作列上走來走去、睡覺、被拖曳、跳跳，
 還會依照你戴的耳機（耳罩式 / 有線）自動換上橘色耳機。
 
 ## 安裝（只需要做一次）
@@ -22,6 +22,11 @@
 | `character` | 目前的角色：`gecko`（大蛇丸）/ `cat`（小咪） |
 | `collar_text` | 大蛇丸項圈上的名字 |
 | `cat_name` | 小咪項圈上的名字 |
+| `tooth_name` | 齒項圈上的名字 |
+| `gift_enabled`、`gift_interval_minutes` | 是否掉禮物、幾分鐘掉一個（預設 30） |
+| `jlpt_enabled`、`jlpt_daily_popup` | 日語單字功能、每天是否自動跳出 |
+| `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
+| `jlpt_quiz_questions` | 考卷題數（預設 10） |
 | `size` | 大小（像素），建議 128 / 192 / 256 |
 | `accessory_mode` | `auto` 自動偵測 / `overear` / `wired` / `base` |
 | `device_rules` | 自訂耳機判斷，例如 `[["WH-1000XM5", "overear"], ["Realtek", "wired"]]` |
@@ -46,6 +51,8 @@ version.json        版本號與更新內容（更新視窗顯示的就是這裡
 sprites/            角色圖片：gecko/、cat/（配件 base/overear/wired × 衣服 無/_short/_long + meta.json）、items/（寶箱、蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tests/smoke_test.py    推送前必須通過的自動測試
+jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）
+sprites/accessories/  背包配件圖片與 catalog.json
 ROADMAP.md          功能清單（每日更新從這裡挑功能）
 CHANGELOG.md        更新紀錄
 install.bat         Windows 一鍵安裝

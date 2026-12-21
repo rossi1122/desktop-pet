@@ -8,6 +8,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["DESKTOPPET_NO_UPDATE"] = "1"
 os.environ["DESKTOPPET_NO_NETWORK"] = "1"
+os.environ["DESKTOPPET_NO_TIMERS"] = "1"
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -36,11 +37,13 @@ app = QApplication.instance() or QApplication(sys.argv)
 pet = d.Pet()
 pet.show()
 need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
-for c in ("gecko", "cat"):
+for c in ("gecko", "cat", "tooth"):
     check(c in pet.chars, f"缺少角色 {c}")
     variants, meta = pet.chars.get(c, ({}, {}))
     check(need <= set(variants), f"{c} 缺少造型資料夾：{need - set(variants)}")
     check("tag" in meta, f"{c} 的 meta.json 缺少項圈位置")
+    check(all(k in a for a in meta.get("anchors", {}).values() for k in ("head", "eyes", "neck", "hand"))
+          and meta.get("anchors"), f"{c} 的 meta.json 缺少配件位置 anchors")
     for var, sprites in variants.items():
         for st in ("idle", "walk", "sleep", "drag", "fall", "happy"):
             check(st in sprites, f"{c}/{var} 缺少 {st} 動作圖片")
@@ -61,7 +64,7 @@ for acc in ("base", "overear", "wired"):
 check(d.classify_device("喇叭 (Realtek(R) Audio)") == "base", "喇叭判斷錯誤")
 
 # 切換角色（孵蛋動畫）
-for target in ("cat", "gecko"):
+for target in ("cat", "tooth", "gecko"):
     pet.switch_character(target)
     check(pet.hatch is not None, f"切換到 {target} 時沒有開始孵蛋")
     for _ in range(d.HATCH_END + 5):
@@ -69,6 +72,59 @@ for target in ("cat", "gecko"):
         pet.repaint()
     check(pet.character == target and pet.hatch is None, f"切換到 {target} 失敗")
     check(d.char_name(target) in pet.status_text(), "狀態文字沒有顯示角色名字")
+
+# 背包與禮物
+st_file = d.STATE_FILE
+st_backup = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+check(len(pet.acc_items) >= 10, f"配件太少：{len(pet.acc_items)}")
+slots = {it["slot"] for it in pet.acc_items.values()}
+check(slots == {"head", "face", "neck", "hand"}, f"配件種類不齊：{slots}")
+pet.check_gift(force=True)
+check(pet.gift is not None, "禮物盒沒有出現")
+for _ in range(200):
+    pet.gift.tick()
+check(pet.gift.landed, "禮物盒沒有落地")
+gid = pet.gift.item_id
+gd = d.GiftDialog(pet, gid); gd.show(); gd.wear(); gd.close()
+pet.gift.finish()
+check(gid in pet.inventory() and pet.gift is None, "收禮物失敗")
+check(gid in pet.equipped().values(), "馬上戴上失敗")
+for aid in list(pet.acc_items):                      # 每個配件都戴戴看、每個角色每個動作都畫畫看
+    pet.collect_gift(aid)
+for c in ("gecko", "cat", "tooth"):
+    pet.finish_switch(c)
+    for slot in ("head", "face", "neck", "hand"):
+        ids = [a for a, it in pet.acc_items.items() if it["slot"] == slot]
+        pet.equip(ids[0])
+    for st in d.STATES:
+        pet.set_state(st, 1)
+        for direction in (1, -1):
+            pet.direction = direction
+            pet.repaint()
+bp = d.BackpackDialog(pet); bp.show(); bp.toggle(ids[0]); bp.clear(); bp.close()
+check(not pet.equipped(), "全部卸下失敗")
+pet.finish_switch("gecko")
+
+# 日語單字
+bank = d.jlpt_words()
+check(len(bank) >= 30, "單字庫太少")
+for w in bank:
+    check(all(w.get(k) for k in ("level", "word", "reading", "meaning", "example", "example_zh")), f"單字資料不完整 {w}")
+check(len({w["word"] for w in bank}) == len(bank), "單字重複")
+today_words = d.words_for_day()
+check(len(today_words) == 3, "今天應該有 3 個單字")
+quiz = d.make_quiz(bank[:21], bank, 10)
+check(len(quiz) == 10 and all(q["answer"] in q["opts"] and len(set(q["opts"])) == len(q["opts"]) for q in quiz), "考卷題目錯誤")
+dd = d.DailyWordsDialog(pet, today_words); dd.show(); dd.close()
+wr = d.WeeklyReviewDialog(pet, bank[:21]); wr.show(); wr.close()
+qd = d.QuizDialog(pet, bank[:21]); qd.show()
+for _ in range(len(qd.qs)):
+    qd.choose(0); qd.next_q()
+qd.close()
+if st_backup is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup, encoding="utf-8")
 
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")

@@ -1,0 +1,957 @@
+{
+ "_說明": "每天依序取 3 個單字。順序：N5 全部學完才進入 N4，以此類推。每日自動更新會在後面補新單字，請保持至少 30 天的存量。",
+ "levels_order": [
+  "N5",
+  "N4",
+  "N3",
+  "N2",
+  "N1"
+ ],
+ "words": [
+  {
+   "level": "N5",
+   "word": "私",
+   "reading": "わたし",
+   "meaning": "我",
+   "pos": "代名詞",
+   "example": "私は学生です。",
+   "example_zh": "我是學生。"
+  },
+  {
+   "level": "N5",
+   "word": "あなた",
+   "reading": "あなた",
+   "meaning": "你",
+   "pos": "代名詞",
+   "example": "あなたの名前は何ですか。",
+   "example_zh": "你叫什麼名字？"
+  },
+  {
+   "level": "N5",
+   "word": "人",
+   "reading": "ひと",
+   "meaning": "人",
+   "pos": "名詞",
+   "example": "あの人は先生です。",
+   "example_zh": "那個人是老師。"
+  },
+  {
+   "level": "N5",
+   "word": "友達",
+   "reading": "ともだち",
+   "meaning": "朋友",
+   "pos": "名詞",
+   "example": "友達と映画を見ます。",
+   "example_zh": "和朋友看電影。"
+  },
+  {
+   "level": "N5",
+   "word": "先生",
+   "reading": "せんせい",
+   "meaning": "老師",
+   "pos": "名詞",
+   "example": "先生に質問します。",
+   "example_zh": "向老師提問。"
+  },
+  {
+   "level": "N5",
+   "word": "学生",
+   "reading": "がくせい",
+   "meaning": "學生",
+   "pos": "名詞",
+   "example": "弟は大学生です。",
+   "example_zh": "弟弟是大學生。"
+  },
+  {
+   "level": "N5",
+   "word": "学校",
+   "reading": "がっこう",
+   "meaning": "學校",
+   "pos": "名詞",
+   "example": "毎日学校へ行きます。",
+   "example_zh": "每天去學校。"
+  },
+  {
+   "level": "N5",
+   "word": "本",
+   "reading": "ほん",
+   "meaning": "書",
+   "pos": "名詞",
+   "example": "この本はおもしろいです。",
+   "example_zh": "這本書很有趣。"
+  },
+  {
+   "level": "N5",
+   "word": "水",
+   "reading": "みず",
+   "meaning": "水",
+   "pos": "名詞",
+   "example": "水を一杯ください。",
+   "example_zh": "請給我一杯水。"
+  },
+  {
+   "level": "N5",
+   "word": "食べる",
+   "reading": "たべる",
+   "meaning": "吃",
+   "pos": "動詞",
+   "example": "朝ご飯を食べます。",
+   "example_zh": "吃早餐。"
+  },
+  {
+   "level": "N5",
+   "word": "飲む",
+   "reading": "のむ",
+   "meaning": "喝",
+   "pos": "動詞",
+   "example": "コーヒーを飲みます。",
+   "example_zh": "喝咖啡。"
+  },
+  {
+   "level": "N5",
+   "word": "行く",
+   "reading": "いく",
+   "meaning": "去",
+   "pos": "動詞",
+   "example": "明日、東京へ行きます。",
+   "example_zh": "明天去東京。"
+  },
+  {
+   "level": "N5",
+   "word": "来る",
+   "reading": "くる",
+   "meaning": "來",
+   "pos": "動詞",
+   "example": "友達が家に来ます。",
+   "example_zh": "朋友來我家。"
+  },
+  {
+   "level": "N5",
+   "word": "見る",
+   "reading": "みる",
+   "meaning": "看",
+   "pos": "動詞",
+   "example": "テレビを見ます。",
+   "example_zh": "看電視。"
+  },
+  {
+   "level": "N5",
+   "word": "大きい",
+   "reading": "おおきい",
+   "meaning": "大的",
+   "pos": "い形容詞",
+   "example": "大きい犬がいます。",
+   "example_zh": "有一隻大狗。"
+  },
+  {
+   "level": "N5",
+   "word": "小さい",
+   "reading": "ちいさい",
+   "meaning": "小的",
+   "pos": "い形容詞",
+   "example": "小さいかばんを買いました。",
+   "example_zh": "買了小包包。"
+  },
+  {
+   "level": "N5",
+   "word": "今日",
+   "reading": "きょう",
+   "meaning": "今天",
+   "pos": "名詞",
+   "example": "今日は暑いです。",
+   "example_zh": "今天很熱。"
+  },
+  {
+   "level": "N5",
+   "word": "明日",
+   "reading": "あした",
+   "meaning": "明天",
+   "pos": "名詞",
+   "example": "明日は休みです。",
+   "example_zh": "明天放假。"
+  },
+  {
+   "level": "N5",
+   "word": "昨日",
+   "reading": "きのう",
+   "meaning": "昨天",
+   "pos": "名詞",
+   "example": "昨日、雨が降りました。",
+   "example_zh": "昨天下雨了。"
+  },
+  {
+   "level": "N5",
+   "word": "朝",
+   "reading": "あさ",
+   "meaning": "早上",
+   "pos": "名詞",
+   "example": "朝、六時に起きます。",
+   "example_zh": "早上六點起床。"
+  },
+  {
+   "level": "N5",
+   "word": "夜",
+   "reading": "よる",
+   "meaning": "晚上",
+   "pos": "名詞",
+   "example": "夜、本を読みます。",
+   "example_zh": "晚上看書。"
+  },
+  {
+   "level": "N5",
+   "word": "猫",
+   "reading": "ねこ",
+   "meaning": "貓",
+   "pos": "名詞",
+   "example": "猫が好きです。",
+   "example_zh": "我喜歡貓。"
+  },
+  {
+   "level": "N5",
+   "word": "犬",
+   "reading": "いぬ",
+   "meaning": "狗",
+   "pos": "名詞",
+   "example": "犬と散歩します。",
+   "example_zh": "和狗散步。"
+  },
+  {
+   "level": "N5",
+   "word": "魚",
+   "reading": "さかな",
+   "meaning": "魚",
+   "pos": "名詞",
+   "example": "魚を食べます。",
+   "example_zh": "吃魚。"
+  },
+  {
+   "level": "N5",
+   "word": "肉",
+   "reading": "にく",
+   "meaning": "肉",
+   "pos": "名詞",
+   "example": "肉と野菜を買います。",
+   "example_zh": "買肉和蔬菜。"
+  },
+  {
+   "level": "N5",
+   "word": "卵",
+   "reading": "たまご",
+   "meaning": "蛋",
+   "pos": "名詞",
+   "example": "卵を二つ使います。",
+   "example_zh": "用兩顆蛋。"
+  },
+  {
+   "level": "N5",
+   "word": "野菜",
+   "reading": "やさい",
+   "meaning": "蔬菜",
+   "pos": "名詞",
+   "example": "野菜をたくさん食べてください。",
+   "example_zh": "請多吃蔬菜。"
+  },
+  {
+   "level": "N5",
+   "word": "果物",
+   "reading": "くだもの",
+   "meaning": "水果",
+   "pos": "名詞",
+   "example": "果物が好きです。",
+   "example_zh": "喜歡水果。"
+  },
+  {
+   "level": "N5",
+   "word": "ご飯",
+   "reading": "ごはん",
+   "meaning": "飯；餐",
+   "pos": "名詞",
+   "example": "一緒にご飯を食べましょう。",
+   "example_zh": "一起吃飯吧。"
+  },
+  {
+   "level": "N5",
+   "word": "お茶",
+   "reading": "おちゃ",
+   "meaning": "茶",
+   "pos": "名詞",
+   "example": "お茶を飲みませんか。",
+   "example_zh": "要不要喝茶？"
+  },
+  {
+   "level": "N5",
+   "word": "牛乳",
+   "reading": "ぎゅうにゅう",
+   "meaning": "牛奶",
+   "pos": "名詞",
+   "example": "毎朝、牛乳を飲みます。",
+   "example_zh": "每天早上喝牛奶。"
+  },
+  {
+   "level": "N5",
+   "word": "美味しい",
+   "reading": "おいしい",
+   "meaning": "好吃的",
+   "pos": "い形容詞",
+   "example": "このケーキは美味しいです。",
+   "example_zh": "這個蛋糕很好吃。"
+  },
+  {
+   "level": "N5",
+   "word": "高い",
+   "reading": "たかい",
+   "meaning": "高的；貴的",
+   "pos": "い形容詞",
+   "example": "この時計は高いです。",
+   "example_zh": "這個手錶很貴。"
+  },
+  {
+   "level": "N5",
+   "word": "安い",
+   "reading": "やすい",
+   "meaning": "便宜的",
+   "pos": "い形容詞",
+   "example": "この店は安いです。",
+   "example_zh": "這家店很便宜。"
+  },
+  {
+   "level": "N5",
+   "word": "新しい",
+   "reading": "あたらしい",
+   "meaning": "新的",
+   "pos": "い形容詞",
+   "example": "新しい靴を買いました。",
+   "example_zh": "買了新鞋子。"
+  },
+  {
+   "level": "N5",
+   "word": "古い",
+   "reading": "ふるい",
+   "meaning": "舊的",
+   "pos": "い形容詞",
+   "example": "これは古い写真です。",
+   "example_zh": "這是舊照片。"
+  },
+  {
+   "level": "N5",
+   "word": "好き",
+   "reading": "すき",
+   "meaning": "喜歡",
+   "pos": "な形容詞",
+   "example": "音楽が好きです。",
+   "example_zh": "喜歡音樂。"
+  },
+  {
+   "level": "N5",
+   "word": "嫌い",
+   "reading": "きらい",
+   "meaning": "討厭",
+   "pos": "な形容詞",
+   "example": "私は雨が嫌いです。",
+   "example_zh": "我討厭下雨。"
+  },
+  {
+   "level": "N5",
+   "word": "元気",
+   "reading": "げんき",
+   "meaning": "有精神；健康",
+   "pos": "な形容詞",
+   "example": "お元気ですか。",
+   "example_zh": "你好嗎？"
+  },
+  {
+   "level": "N5",
+   "word": "買う",
+   "reading": "かう",
+   "meaning": "買",
+   "pos": "動詞",
+   "example": "パンを買います。",
+   "example_zh": "買麵包。"
+  },
+  {
+   "level": "N5",
+   "word": "書く",
+   "reading": "かく",
+   "meaning": "寫",
+   "pos": "動詞",
+   "example": "手紙を書きます。",
+   "example_zh": "寫信。"
+  },
+  {
+   "level": "N5",
+   "word": "読む",
+   "reading": "よむ",
+   "meaning": "讀；看（書）",
+   "pos": "動詞",
+   "example": "新聞を読みます。",
+   "example_zh": "看報紙。"
+  },
+  {
+   "level": "N5",
+   "word": "聞く",
+   "reading": "きく",
+   "meaning": "聽；問",
+   "pos": "動詞",
+   "example": "音楽を聞きます。",
+   "example_zh": "聽音樂。"
+  },
+  {
+   "level": "N5",
+   "word": "話す",
+   "reading": "はなす",
+   "meaning": "說話",
+   "pos": "動詞",
+   "example": "日本語で話します。",
+   "example_zh": "用日語說話。"
+  },
+  {
+   "level": "N5",
+   "word": "寝る",
+   "reading": "ねる",
+   "meaning": "睡覺",
+   "pos": "動詞",
+   "example": "十一時に寝ます。",
+   "example_zh": "十一點睡覺。"
+  },
+  {
+   "level": "N5",
+   "word": "起きる",
+   "reading": "おきる",
+   "meaning": "起床",
+   "pos": "動詞",
+   "example": "毎朝七時に起きます。",
+   "example_zh": "每天早上七點起床。"
+  },
+  {
+   "level": "N5",
+   "word": "帰る",
+   "reading": "かえる",
+   "meaning": "回去；回家",
+   "pos": "動詞",
+   "example": "六時に家に帰ります。",
+   "example_zh": "六點回家。"
+  },
+  {
+   "level": "N5",
+   "word": "待つ",
+   "reading": "まつ",
+   "meaning": "等",
+   "pos": "動詞",
+   "example": "駅で友達を待ちます。",
+   "example_zh": "在車站等朋友。"
+  },
+  {
+   "level": "N5",
+   "word": "会う",
+   "reading": "あう",
+   "meaning": "見面",
+   "pos": "動詞",
+   "example": "明日、先生に会います。",
+   "example_zh": "明天和老師見面。"
+  },
+  {
+   "level": "N5",
+   "word": "歩く",
+   "reading": "あるく",
+   "meaning": "走路",
+   "pos": "動詞",
+   "example": "駅まで歩きます。",
+   "example_zh": "走路到車站。"
+  },
+  {
+   "level": "N5",
+   "word": "休む",
+   "reading": "やすむ",
+   "meaning": "休息；請假",
+   "pos": "動詞",
+   "example": "少し休みましょう。",
+   "example_zh": "稍微休息一下吧。"
+  },
+  {
+   "level": "N5",
+   "word": "勉強",
+   "reading": "べんきょう",
+   "meaning": "學習；念書",
+   "pos": "名詞・する動詞",
+   "example": "毎日日本語を勉強します。",
+   "example_zh": "每天學日語。"
+  },
+  {
+   "level": "N5",
+   "word": "仕事",
+   "reading": "しごと",
+   "meaning": "工作",
+   "pos": "名詞",
+   "example": "父の仕事は医者です。",
+   "example_zh": "爸爸的工作是醫生。"
+  },
+  {
+   "level": "N5",
+   "word": "電車",
+   "reading": "でんしゃ",
+   "meaning": "電車",
+   "pos": "名詞",
+   "example": "電車で会社へ行きます。",
+   "example_zh": "搭電車去公司。"
+  },
+  {
+   "level": "N5",
+   "word": "駅",
+   "reading": "えき",
+   "meaning": "車站",
+   "pos": "名詞",
+   "example": "駅はどこですか。",
+   "example_zh": "車站在哪裡？"
+  },
+  {
+   "level": "N5",
+   "word": "家",
+   "reading": "いえ",
+   "meaning": "家；房子",
+   "pos": "名詞",
+   "example": "私の家は駅の近くです。",
+   "example_zh": "我家在車站附近。"
+  },
+  {
+   "level": "N5",
+   "word": "部屋",
+   "reading": "へや",
+   "meaning": "房間",
+   "pos": "名詞",
+   "example": "部屋を掃除します。",
+   "example_zh": "打掃房間。"
+  },
+  {
+   "level": "N5",
+   "word": "時計",
+   "reading": "とけい",
+   "meaning": "時鐘；手錶",
+   "pos": "名詞",
+   "example": "この時計は新しいです。",
+   "example_zh": "這個時鐘是新的。"
+  },
+  {
+   "level": "N5",
+   "word": "電話",
+   "reading": "でんわ",
+   "meaning": "電話",
+   "pos": "名詞",
+   "example": "母に電話をかけます。",
+   "example_zh": "打電話給媽媽。"
+  },
+  {
+   "level": "N5",
+   "word": "天気",
+   "reading": "てんき",
+   "meaning": "天氣",
+   "pos": "名詞",
+   "example": "今日はいい天気ですね。",
+   "example_zh": "今天天氣真好呢。"
+  },
+  {
+   "level": "N5",
+   "word": "雨",
+   "reading": "あめ",
+   "meaning": "雨",
+   "pos": "名詞",
+   "example": "雨が降っています。",
+   "example_zh": "正在下雨。"
+  },
+  {
+   "level": "N5",
+   "word": "雪",
+   "reading": "ゆき",
+   "meaning": "雪",
+   "pos": "名詞",
+   "example": "北海道は雪が多いです。",
+   "example_zh": "北海道雪很多。"
+  },
+  {
+   "level": "N5",
+   "word": "暑い",
+   "reading": "あつい",
+   "meaning": "（天氣）熱",
+   "pos": "い形容詞",
+   "example": "夏は暑いです。",
+   "example_zh": "夏天很熱。"
+  },
+  {
+   "level": "N5",
+   "word": "寒い",
+   "reading": "さむい",
+   "meaning": "（天氣）冷",
+   "pos": "い形容詞",
+   "example": "今日はとても寒いです。",
+   "example_zh": "今天非常冷。"
+  },
+  {
+   "level": "N5",
+   "word": "暖かい",
+   "reading": "あたたかい",
+   "meaning": "溫暖的",
+   "pos": "い形容詞",
+   "example": "春は暖かいです。",
+   "example_zh": "春天很溫暖。"
+  },
+  {
+   "level": "N5",
+   "word": "涼しい",
+   "reading": "すずしい",
+   "meaning": "涼爽的",
+   "pos": "い形容詞",
+   "example": "秋は涼しいです。",
+   "example_zh": "秋天很涼爽。"
+  },
+  {
+   "level": "N5",
+   "word": "春",
+   "reading": "はる",
+   "meaning": "春天",
+   "pos": "名詞",
+   "example": "春に桜が咲きます。",
+   "example_zh": "春天櫻花會開。"
+  },
+  {
+   "level": "N5",
+   "word": "夏",
+   "reading": "なつ",
+   "meaning": "夏天",
+   "pos": "名詞",
+   "example": "夏休みに海へ行きます。",
+   "example_zh": "暑假去海邊。"
+  },
+  {
+   "level": "N5",
+   "word": "秋",
+   "reading": "あき",
+   "meaning": "秋天",
+   "pos": "名詞",
+   "example": "秋は果物が美味しいです。",
+   "example_zh": "秋天水果很好吃。"
+  },
+  {
+   "level": "N5",
+   "word": "冬",
+   "reading": "ふゆ",
+   "meaning": "冬天",
+   "pos": "名詞",
+   "example": "冬はスキーをします。",
+   "example_zh": "冬天去滑雪。"
+  },
+  {
+   "level": "N5",
+   "word": "山",
+   "reading": "やま",
+   "meaning": "山",
+   "pos": "名詞",
+   "example": "週末、山に登ります。",
+   "example_zh": "週末去爬山。"
+  },
+  {
+   "level": "N5",
+   "word": "川",
+   "reading": "かわ",
+   "meaning": "河",
+   "pos": "名詞",
+   "example": "川で魚を釣ります。",
+   "example_zh": "在河邊釣魚。"
+  },
+  {
+   "level": "N5",
+   "word": "海",
+   "reading": "うみ",
+   "meaning": "海",
+   "pos": "名詞",
+   "example": "海で泳ぎます。",
+   "example_zh": "在海裡游泳。"
+  },
+  {
+   "level": "N5",
+   "word": "空",
+   "reading": "そら",
+   "meaning": "天空",
+   "pos": "名詞",
+   "example": "空が青いです。",
+   "example_zh": "天空很藍。"
+  },
+  {
+   "level": "N5",
+   "word": "花",
+   "reading": "はな",
+   "meaning": "花",
+   "pos": "名詞",
+   "example": "花を買いました。",
+   "example_zh": "買了花。"
+  },
+  {
+   "level": "N5",
+   "word": "木",
+   "reading": "き",
+   "meaning": "樹",
+   "pos": "名詞",
+   "example": "庭に大きい木があります。",
+   "example_zh": "院子裡有一棵大樹。"
+  },
+  {
+   "level": "N5",
+   "word": "右",
+   "reading": "みぎ",
+   "meaning": "右邊",
+   "pos": "名詞",
+   "example": "右に曲がってください。",
+   "example_zh": "請右轉。"
+  },
+  {
+   "level": "N5",
+   "word": "左",
+   "reading": "ひだり",
+   "meaning": "左邊",
+   "pos": "名詞",
+   "example": "銀行は左にあります。",
+   "example_zh": "銀行在左邊。"
+  },
+  {
+   "level": "N5",
+   "word": "上",
+   "reading": "うえ",
+   "meaning": "上面",
+   "pos": "名詞",
+   "example": "机の上に本があります。",
+   "example_zh": "桌上有書。"
+  },
+  {
+   "level": "N5",
+   "word": "下",
+   "reading": "した",
+   "meaning": "下面",
+   "pos": "名詞",
+   "example": "いすの下に猫がいます。",
+   "example_zh": "椅子下面有貓。"
+  },
+  {
+   "level": "N5",
+   "word": "前",
+   "reading": "まえ",
+   "meaning": "前面；之前",
+   "pos": "名詞",
+   "example": "駅の前で会いましょう。",
+   "example_zh": "在車站前見面吧。"
+  },
+  {
+   "level": "N5",
+   "word": "後ろ",
+   "reading": "うしろ",
+   "meaning": "後面",
+   "pos": "名詞",
+   "example": "私の後ろに犬がいます。",
+   "example_zh": "我後面有一隻狗。"
+  },
+  {
+   "level": "N5",
+   "word": "近い",
+   "reading": "ちかい",
+   "meaning": "近的",
+   "pos": "い形容詞",
+   "example": "学校は家から近いです。",
+   "example_zh": "學校離家很近。"
+  },
+  {
+   "level": "N5",
+   "word": "遠い",
+   "reading": "とおい",
+   "meaning": "遠的",
+   "pos": "い形容詞",
+   "example": "駅は遠いですか。",
+   "example_zh": "車站很遠嗎？"
+  },
+  {
+   "level": "N5",
+   "word": "一つ",
+   "reading": "ひとつ",
+   "meaning": "一個",
+   "pos": "名詞",
+   "example": "りんごを一つください。",
+   "example_zh": "請給我一個蘋果。"
+  },
+  {
+   "level": "N5",
+   "word": "二つ",
+   "reading": "ふたつ",
+   "meaning": "兩個",
+   "pos": "名詞",
+   "example": "ケーキを二つ買いました。",
+   "example_zh": "買了兩個蛋糕。"
+  },
+  {
+   "level": "N5",
+   "word": "三つ",
+   "reading": "みっつ",
+   "meaning": "三個",
+   "pos": "名詞",
+   "example": "いすが三つあります。",
+   "example_zh": "有三張椅子。"
+  },
+  {
+   "level": "N5",
+   "word": "時間",
+   "reading": "じかん",
+   "meaning": "時間",
+   "pos": "名詞",
+   "example": "今日は時間がありません。",
+   "example_zh": "今天沒有時間。"
+  },
+  {
+   "level": "N5",
+   "word": "毎日",
+   "reading": "まいにち",
+   "meaning": "每天",
+   "pos": "名詞",
+   "example": "毎日、運動します。",
+   "example_zh": "每天運動。"
+  },
+  {
+   "level": "N5",
+   "word": "毎朝",
+   "reading": "まいあさ",
+   "meaning": "每天早上",
+   "pos": "名詞",
+   "example": "毎朝、パンを食べます。",
+   "example_zh": "每天早上吃麵包。"
+  },
+  {
+   "level": "N5",
+   "word": "今",
+   "reading": "いま",
+   "meaning": "現在",
+   "pos": "名詞",
+   "example": "今、何時ですか。",
+   "example_zh": "現在幾點？"
+  },
+  {
+   "level": "N5",
+   "word": "午前",
+   "reading": "ごぜん",
+   "meaning": "上午",
+   "pos": "名詞",
+   "example": "授業は午前九時に始まります。",
+   "example_zh": "課在上午九點開始。"
+  },
+  {
+   "level": "N5",
+   "word": "午後",
+   "reading": "ごご",
+   "meaning": "下午",
+   "pos": "名詞",
+   "example": "午後、図書館へ行きます。",
+   "example_zh": "下午去圖書館。"
+  },
+  {
+   "level": "N5",
+   "word": "週末",
+   "reading": "しゅうまつ",
+   "meaning": "週末",
+   "pos": "名詞",
+   "example": "週末は何をしますか。",
+   "example_zh": "週末要做什麼？"
+  },
+  {
+   "level": "N5",
+   "word": "休み",
+   "reading": "やすみ",
+   "meaning": "休假；休息",
+   "pos": "名詞",
+   "example": "休みの日は家にいます。",
+   "example_zh": "休假的日子待在家。"
+  },
+  {
+   "level": "N5",
+   "word": "病院",
+   "reading": "びょういん",
+   "meaning": "醫院",
+   "pos": "名詞",
+   "example": "病院へ行きます。",
+   "example_zh": "去醫院。"
+  },
+  {
+   "level": "N5",
+   "word": "医者",
+   "reading": "いしゃ",
+   "meaning": "醫生",
+   "pos": "名詞",
+   "example": "兄は医者です。",
+   "example_zh": "哥哥是醫生。"
+  },
+  {
+   "level": "N5",
+   "word": "薬",
+   "reading": "くすり",
+   "meaning": "藥",
+   "pos": "名詞",
+   "example": "この薬を飲んでください。",
+   "example_zh": "請吃這個藥。"
+  },
+  {
+   "level": "N5",
+   "word": "歯",
+   "reading": "は",
+   "meaning": "牙齒",
+   "pos": "名詞",
+   "example": "毎晩、歯を磨きます。",
+   "example_zh": "每天晚上刷牙。"
+  },
+  {
+   "level": "N5",
+   "word": "目",
+   "reading": "め",
+   "meaning": "眼睛",
+   "pos": "名詞",
+   "example": "目が痛いです。",
+   "example_zh": "眼睛痛。"
+  },
+  {
+   "level": "N5",
+   "word": "耳",
+   "reading": "みみ",
+   "meaning": "耳朵",
+   "pos": "名詞",
+   "example": "猫の耳はかわいいです。",
+   "example_zh": "貓的耳朵很可愛。"
+  },
+  {
+   "level": "N5",
+   "word": "口",
+   "reading": "くち",
+   "meaning": "嘴巴",
+   "pos": "名詞",
+   "example": "口を開けてください。",
+   "example_zh": "請張開嘴巴。"
+  },
+  {
+   "level": "N5",
+   "word": "手",
+   "reading": "て",
+   "meaning": "手",
+   "pos": "名詞",
+   "example": "手を洗いましょう。",
+   "example_zh": "洗手吧。"
+  },
+  {
+   "level": "N5",
+   "word": "足",
+   "reading": "あし",
+   "meaning": "腳；腿",
+   "pos": "名詞",
+   "example": "足が長いですね。",
+   "example_zh": "腿真長呢。"
+  },
+  {
+   "level": "N5",
+   "word": "頭",
+   "reading": "あたま",
+   "meaning": "頭",
+   "pos": "名詞",
+   "example": "頭が痛いです。",
+   "example_zh": "頭痛。"
+  }
+ ]
+}
