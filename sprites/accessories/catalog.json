@@ -228,5 +228,71 @@
    2
   ],
   "added": "2026-12-21"
+ },
+ {
+  "id": "rain_torch",
+  "name": "防雨火把",
+  "slot": "hand",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-21",
+  "craft": true
+ },
+ {
+  "id": "lamp_goggles",
+  "name": "探照燈護目鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   17
+  ],
+  "added": "2026-12-21",
+  "craft": true
+ },
+ {
+  "id": "sunflower_hat",
+  "name": "向日葵探險帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21",
+  "craft": true
+ },
+ {
+  "id": "bell_horn",
+  "name": "鈴鐺角笛",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-21",
+  "craft": true
+ },
+ {
+  "id": "fish_balloon",
+  "name": "小魚氣球",
+  "slot": "hand",
+  "pivot": [
+   16,
+   31
+  ],
+  "added": "2026-12-21",
+  "craft": true
+ },
+ {
+  "id": "flower_straw_hat",
+  "name": "花朵草帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21",
+  "craft": true
  }
 ]

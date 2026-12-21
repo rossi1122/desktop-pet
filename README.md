@@ -42,6 +42,11 @@
 | `forage_enabled`、`forage_minutes` | 散步時撿食材、大約幾分鐘一個（預設 25） |
 | `seeds_enabled`、`seed_minutes` | 桌面上的「迷路的光芽」、大約幾分鐘冒一顆（預設 40，一天最多 6 顆） |
 | `campfire_enabled` | 晚上 9 點到早上 5 點睡覺時升營火 |
+| `weather_react` | 冒險風的天氣反應：下雨撐芋頭葉、打雷縮起來發抖、大太陽戴探險帽 |
+| `map_enabled` | 桌面地圖（走過的地方揭開迷霧，每天重新起霧） |
+| `fishing_enabled`、`fish_per_day` | 釣魚小水池、每天最多釣幾條（預設 10） |
+| `horn_tunes`、`horn_volume` | 戴角笛時吹原創小曲、音量 0～1（預設 0.4） |
+| `weekly_chest` | 小鑰匙與每週大寶箱（集滿 5 把在週日打開） |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
@@ -159,7 +164,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 
 ## 會連線的網路服務
 - GitHub（檢查與下載更新）
-- [Open-Meteo](https://open-meteo.com/)（氣溫，不需要帳號）
+- [Open-Meteo](https://open-meteo.com/)（氣溫和天氣代碼，不需要帳號）
 - 臺灣證券交易所（每日收盤價）
 - Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
@@ -178,6 +183,7 @@ tests/smoke_test.py    推送前必須通過的自動測試
 jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）
 sprites/accessories/  背包配件圖片與 catalog.json
 ROADMAP.md          功能清單（每日更新從這裡挑功能）
+docs/WINDOWS_CHECKLIST.md  在 Windows 實機上一項一項確認功能的檢查表
 CHANGELOG.md        更新紀錄
 install.bat         Windows 一鍵安裝
 ```

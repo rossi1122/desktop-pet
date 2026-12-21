@@ -1066,6 +1066,214 @@ else:
     st_file.write_text(st_adv2, encoding="utf-8")
 pet.reload_adv()
 
+# v1.17.0 冒險第三彈：天氣反應、合成台、冒險圖鑑、桌面地圖、釣魚、角笛小曲、小鑰匙與每週大寶箱
+import io as _io, wave as _wave
+st_adv3 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_adv3) if st_adv3 else {}
+for k_ in ("adv", "gems", "quests", "daily", "inventory", "equipped", "last_sky", "pending_gift"):
+    st0.pop(k_, None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.reload_adv()
+pet.fan = None; pet.bubble.hide(); pet.state = "idle"
+_sounds = []
+d.PLAY_SOUND = lambda path, vol: _sounds.append((str(path), vol))      # 測試不要真的發出聲音
+for n_ in ("key", "bigchest_closed", "bigchest_open", "pond_0", "pond_1", "codex", "map", "craft"):
+    check(not d.item_pm(n_).isNull(), f"缺少圖片 {n_}")
+# 天氣代碼 → 下雨／打雷／大太陽
+check(d.sky_for_code(61) == "rain" and d.sky_for_code(81) == "rain" and d.sky_for_code(53) == "rain"
+      and d.sky_for_code(95) == "storm" and d.sky_for_code(0, 1, 30) == "sun" and d.sky_for_code(0, 0, 30) == ""
+      and d.sky_for_code(1, 1, 20) == "" and d.sky_for_code(3) == "" and d.sky_for_code(None) == "", "天氣代碼判斷不對")
+check(d.parse_weather({"current": {"temperature_2m": 21.5, "weather_code": 63, "is_day": 1}}) == (21.5, 63, 1), "天氣資料解析不對")
+check("api.open-meteo.com" in d.WEATHER_URL and "weather_code" in d.WEATHER_URL, "天氣網址要用原本的 Open-Meteo 並多讀天氣代碼")
+_fw = d.fetch_weather
+d.fetch_weather = lambda: (19.0, 95, 1)
+fetch_ = d.InfoFetcher()
+got_sky, got_t = [], []
+fetch_.sky.connect(got_sky.append); fetch_.weather.connect(got_t.append)
+fetch_.check_weather()
+for _ in range(200):
+    app.processEvents()
+    if got_sky:
+        break
+    time.sleep(0.01)
+check(got_sky == ["storm"] and got_t == [19.0], f"背景抓天氣沒有送出天氣狀態 {got_sky} {got_t}")
+d.fetch_weather = _fw
+pet.on_sky("rain")
+check(pet.worn().get("hand") == "taro_leaf" and not pet.equipped().get("hand") and "下雨" in pet.status_text(), "下雨沒有自動撐芋頭葉")
+check(pet.umbrella_rect() is not None, "找不到芋頭葉的位置")
+for _ in range(12):
+    pet.tick(); pet.repaint()
+pet.on_sky("sun")
+check(pet.worn().get("head") == "explorer_hat" and pet.worn().get("hand") is None, "大太陽沒有戴探險帽")
+d.save_setting("weather_react", False)
+check(not pet.worn(), "關掉天氣反應就不要自動換")
+d.save_setting("weather_react", True)
+pet.on_sky("storm"); pet.state = "idle"; pet.next_thunder = 0
+check(pet.check_thunder(time.time()) and pet.cower and pet.flash and pet.shiver, "打雷沒有縮起來發抖")
+check(not pet.check_thunder(time.time()), "打雷要隔一陣子")
+for _ in range(6):
+    pet.tick(); pet.repaint()
+pet.cower = pet.flash = pet.shiver = 0
+pet.on_sky(""); pet.bubble.hide(); pet.fan = None
+check(d.load_json(st_file, {}).get("last_sky") == "", "天氣狀態沒有存起來")
+# 合成台：材料兩個都有才能做，花 20 晶石，原本的配件留著；做出來的不會出現在禮物和商店
+check(all(r in pet.acc_items and all(k in pet.acc_items for k in ab) for r, ab in d.CRAFT_RECIPES.items()), "合成配方的配件圖少了")
+check(all(pet.acc_items[r]["craft"] for r in d.CRAFT_RECIPES) and not any(r in pet.locked_items() for r in d.CRAFT_RECIPES),
+      "合成配件不該出現在禮物盒或商店")
+st0 = json.loads(st_file.read_text(encoding="utf-8")); st0["gems"] = 50
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.collect_gift("torch")
+check(not pet.can_craft("rain_torch") and not pet.craft("rain_torch"), "材料不夠還能合成")
+pet.collect_gift("taro_leaf")
+cd_ = d.CraftDialog(pet); cd_.show(); app.processEvents()
+check(cd_.buttons["rain_torch"].isEnabled() and not cd_.buttons["bell_horn"].isEnabled(), "合成台按鈕狀態不對")
+check(cd_.craft("rain_torch") and {"rain_torch", "torch", "taro_leaf"} <= set(pet.inventory()) and d.gems() == 30, "合成失敗")
+check(not pet.craft("rain_torch"), "做過的配件不能再做")
+cd_.close()
+pet.fan = None; pet.bubble.hide()
+pet.equip("rain_torch"); pet.on_sky("rain")
+check(pet.worn()["hand"] == "rain_torch", "拿著防雨火把時下雨不用換芋頭葉")
+pet.repaint()
+pet.unequip("hand"); pet.on_sky(""); pet.bubble.hide()
+# 冒險圖鑑：第一次拿到的日期
+cx0 = pet.adv["codex"]
+check(cx0.get("acc:rain_torch") == today_.isoformat() and "acc:taro_leaf" in cx0, "圖鑑沒有記錄配件的日期")
+pet.add_ingredient("herb")
+check(pet.adv["codex"].get("ing:herb") == today_.isoformat(), "圖鑑沒有記錄食材")
+check(pet.cook_now(["herb"]) == "herb_tea" and "dish:herb_tea" in pet.adv["codex"], "圖鑑沒有記錄料理")
+cx_ = d.CodexDialog(pet); cx_.show(); app.processEvents()
+check(cx_.sections["食材"][0] >= 1 and cx_.sections["料理"][0] >= 1 and cx_.sections["配件"][0] >= 3
+      and cx_.sections["配件"][1] == len(pet.acc_items), f"圖鑑數量不對 {cx_.sections}")
+cx_.close()
+check(d.CodexDialog.date_text("2026-12-21") == "2026/12/21 第一次拿到" and "以前" in d.CodexDialog.date_text(None), "圖鑑日期文字不對")
+check(pet.codex_count() >= 5, "圖鑑總數不對")
+# 桌面地圖：15 區，點亮一次就好，全部點亮給晶石＋小鑰匙，隔天重新起霧
+geo_ = pet.screen_geo()
+check(d.map_zone(geo_.left() + 1, geo_.top() + 1, geo_) == 0 and d.map_zone(geo_.right() - 1, geo_.bottom() - 1, geo_) == 14, "地圖分區不對")
+pet.adv["map"] = {}
+check(pet.check_map((geo_.left() + 5, geo_.bottom() - 5)) == 10 and pet.today_zones() == [10], "地圖沒有點亮")
+check(pet.check_map((geo_.left() + 5, geo_.bottom() - 5)) is None, "同一區不該重複點亮")
+pet.state = "drag"; pet.move(geo_.left() + 2, geo_.top() + 2); pet.check_map()
+check(0 in pet.today_zones(), "拖著走的時候也要點亮地圖")
+pet.state = "idle"; pet.move(geo_.center().x() - d.SIZE // 2, pet.ground_y())
+g0, k0 = d.gems(), int(pet.adv["keys"])
+for z_ in range(15):
+    pet.check_map((geo_.left() + (z_ % 5 + 0.5) * geo_.width() / 5, geo_.top() + (z_ // 5 + 0.5) * geo_.height() / 3))
+check(len(pet.today_zones()) == 15 and d.gems() == g0 + d.MAP_REWARD and pet.adv["keys"] == k0 + 1, "地圖全部點亮的獎勵不對")
+check(not pet.give_key("map"), "地圖的鑰匙一天只能拿一把")
+check(len([k for k in pet.adv["codex"] if k.startswith("zone:")]) == 15, "圖鑑沒有記錄地點")
+md_ = d.MapDialog(pet); md_.show(); app.processEvents(); md_.view.repaint(); md_.close()
+pet.adv["map"] = {"date": "2000-01-01", "zones": [1, 2]}
+check(pet.today_zones() == [], "隔天要重新起霧")
+pet.fan = None; pet.bubble.hide()
+if pet.big_chest is not None:
+    pet.big_chest.remove(); pet.big_chest = None
+# 釣魚：甩竿 → 太早拉會跑掉；浮標沉下去時點 → 釣到河魚；太晚也會跑掉；每天有上限
+if pet.pond is not None:                         # 上面營火的測試會順便放一個小水池
+    pet.pond.remove()
+pond_ = pet.toggle_pond()
+check(pond_ is not None and pond_.isVisible() and pet.pond is pond_, "叫不出小水池")
+check(pond_.click() == "cast" and pond_.mode == "wait", "甩竿失敗")
+check(pond_.click() == "early" and pond_.mode == "miss", "太早拉起來應該釣不到")
+pond_.set_mode("ready")
+f0 = pet.adv["bag"].get("fish", 0)
+pond_.click(); pond_.bite_at = 0; pond_.tick()
+check(pond_.mode == "bite", "浮標沒有沉下去")
+pond_.repaint()
+check(pond_.click() == "caught" and pet.adv["bag"]["fish"] > f0 and pet.adv["fish"] >= 1 and "fishing" in pet.adv["codex"], "釣魚失敗")
+pond_.repaint()
+for _ in range(d.FPS + 2):
+    pond_.tick()
+check(pond_.mode == "ready", "釣完沒有回到可以甩竿")
+pond_.click(); pond_.bite_at = 0; pond_.tick(); pond_.mode_t = pond_.bite_end + 1; pond_.tick()
+check(pond_.mode == "miss", "太晚點應該讓魚跑掉")
+pond_.set_mode("ready")
+d.save_setting("fish_per_day", 0)
+check(pond_.click() is None and pond_.mode == "ready", "超過每天上限還能釣")
+d.save_setting("fish_per_day", 10)
+pet.check_fullscreen(True)
+check(not pond_.isVisible(), "全螢幕時小水池也要躲起來")
+pet.check_fullscreen(False)
+check(pond_.isVisible(), "離開全螢幕小水池要回來")
+pet.fan = None; pet.state = "walk"
+pet.choose_next()
+check(pet.state == "idle" and pet.direction == -pond_.side, "釣魚時要面向池塘待著")
+pet.toggle_pond()
+check(pet.pond is None, "收不起小水池")
+pet.state, pet.idle_time = "sleep", d.SLEEP_AFTER * d.FPS + 10
+pet.check_campfire(d.datetime.datetime(2026, 12, 21, 22, 30))
+check(pet.campfire is not None and pet.pond is not None, "晚上營火旁邊沒有小水池")
+if pet.campfire is not None and pet.pond is not None:
+    check(not pet.pond.geometry().intersects(pet.campfire.geometry()), "小水池跟營火疊在一起")
+pet.idle_time = 0
+pet.check_campfire(d.datetime.datetime(2026, 12, 21, 22, 31))
+check(pet.campfire is None, "醒來要收起營火")
+if pet.pond is not None:
+    pet.pond.remove()
+pet.state = "idle"; pet.fan = None; pet.bubble.hide()
+# 原創角笛小曲：3～5 個音，戴著角笛才會吹
+check(d.note_freq("A4") == 440 and abs(d.note_freq("C5") - 523.25) < 0.01, "音高算錯")
+check(all(3 <= len(n_) <= 5 for _, n_ in d.TUNES.values()), "小曲要是 3～5 個音")
+w_ = _wave.open(_io.BytesIO(d.tune_wav(d.TUNES["focus"][1])))
+check(w_.getframerate() == 22050 and w_.getnchannels() == 1 and w_.getnframes() > 22050 * 0.8, "合成的角笛聲不對")
+check(not pet.play_tune("morning"), "沒戴角笛不該吹")
+pet.collect_gift("horn"); pet.equip("horn"); pet.notes = []
+check(pet.play_tune("focus") and _sounds and _sounds[-1][0].endswith("focus.wav") and pet.notes, "角笛沒有吹")
+pet.adv["tune_day"] = ""
+check(pet.check_morning_tune(d.datetime.datetime(2026, 12, 21, 8, 0), idle=0) and pet.adv["tune_day"] == "2026-12-21", "早上沒有吹晨光小曲")
+check(not pet.check_morning_tune(d.datetime.datetime(2026, 12, 21, 9, 0), idle=0), "早上的小曲一天只吹一次")
+check(not pet.check_morning_tune(d.datetime.datetime(2026, 12, 22, 5, 0), idle=0), "天亮前不吹")
+_sounds.clear()
+pet.start_focus(1)
+check(any(x_[0].endswith("focus.wav") for x_ in _sounds), "開始專注沒有吹出發小曲")
+pet.stop_focus()
+pet.unequip("neck"); pet.notes = []; pet.bubble.hide(); pet.fan = None
+# 小鑰匙與每週大寶箱
+pet.adv.update({"keys": 4, "key_days": {}, "chest_week": "", "chests": 0})
+check(pet.give_key("quests") and pet.adv["keys"] == 5 and "key" in pet.adv["codex"], "任務全部完成沒有拿到鑰匙")
+check(not pet.give_key("quests"), "任務的鑰匙一天只能拿一把")
+if pet.big_chest is not None:
+    pet.big_chest.remove(); pet.big_chest = None
+check(pet.check_big_chest(d.datetime.date(2026, 12, 28)) is None, "不是週日不該掉大寶箱")
+bc_ = pet.check_big_chest(d.datetime.date(2026, 12, 27))
+check(bc_ is not None and bc_.isVisible(), "週日集滿鑰匙沒有掉大寶箱")
+if bc_ is not None:
+    for _ in range(90):
+        bc_.tick()
+    check(bc_.landed, "大寶箱沒有落地")
+    bc_.repaint()
+    g0, inv0 = d.gems(), len(pet.inventory())
+    res_ = pet.open_big_chest()
+    check(res_ and d.gems() == g0 + d.BIG_CHEST_GEMS and pet.adv["keys"] == 0 and pet.adv["chests"] == 1
+          and len(pet.inventory()) == inv0 + 1 and "bigchest" in pet.adv["codex"], f"大寶箱的獎勵不對 {res_}")
+    check(pet.open_big_chest() is None, "鑰匙不夠還能開大寶箱")
+    bc_.finish()
+    check(pet.big_chest is None, "打開後大寶箱沒有消失")
+check(pet.check_big_chest(d.datetime.date(2026, 12, 27)) is None, "鑰匙用完不該再掉大寶箱")
+# 選單、冒險日誌
+pet.fan = None; pet.bubble.hide()
+menu_ = d.build_menu(pet)
+am_ = next((a.menu() for a in menu_.actions() if a.text().startswith("冒險（")), None)
+at_ = [t.text() for t in am_.actions()] if am_ else []
+for want_ in ("冒險圖鑑", "合成台", "桌面地圖", "去釣魚", "吹角笛", "小鑰匙"):
+    check(any(t.startswith(want_) for t in at_), f"冒險選單缺少「{want_}」 {at_}")
+setm_ = next(a.menu() for a in menu_.actions() if a.text() == "設定")
+st_t = [a.text() for a in setm_.actions()]
+check(all(any(t.startswith(w_) for t in st_t) for w_ in ("天氣反應", "桌面地圖", "釣魚小水池", "戴角笛時吹小曲", "小鑰匙與每週大寶箱")),
+      f"設定選單缺少新玩法的開關 {st_t}")
+qd_ = d.QuestDialog(pet); qd_.show(); app.processEvents()
+check("小鑰匙" in qd_.adv_label.text() and "地圖" in qd_.adv_label.text(), "冒險日誌沒有顯示鑰匙和地圖")
+qd_.close()
+for _ in range(d.FPS * 2):                       # 每秒的地圖、打雷檢查不會出錯
+    pet.tick()
+d.PLAY_SOUND = d.play_wav
+pet.sky = ""; pet.fan = None; pet.bubble.hide(); pet.notes = []
+if st_adv3 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_adv3, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

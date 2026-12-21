@@ -1242,6 +1242,100 @@ def acc_lantern():
     return im, (16, 2), "hand", "提燈"
 
 
+# ---------- 合成台做出來的配件（兩個配件黏在一起，全部原創）----------
+def acc_rain_torch():
+    """防雨火把：火把上面撐一小片芋頭葉，下雨也不會熄"""
+    im, d = acc_img()
+    d.line([(15, 31), (17, 15)], fill=(120, 80, 46, 255), width=3)      # 木柄
+    d.rectangle((13, 13, 20, 16), fill=(214, 196, 150, 255))            # 纏布
+    d.line([(13, 14), (20, 15)], fill=(170, 150, 110, 255))
+    d.polygon([(12, 13), (14, 9), (16, 6), (18, 8), (21, 7), (21, 13)], fill=(240, 120, 40, 255))   # 小火焰
+    d.polygon([(14, 13), (16, 9), (18, 10), (19, 13)], fill=(255, 214, 90, 255))
+    d.line([(17, 6), (19, 3)], fill=(120, 168, 92, 255))                # 小葉柄
+    d.polygon([(8, 4), (12, 1), (18, 0), (24, 0), (29, 3), (25, 5), (17, 5), (11, 6)], fill=(92, 156, 82, 255))
+    d.line([(12, 3), (26, 2)], fill=(142, 196, 112, 255))               # 葉脈
+    return im, (16, 24), "hand", "防雨火把"
+
+
+def acc_lamp_goggles():
+    """探照燈護目鏡：護目鏡皮帶中間裝一盞小提燈"""
+    im, d = acc_img()
+    d.line([(0, 17), (31, 17)], fill=(70, 46, 30, 255), width=2)
+    for cx in (8, 24):
+        d.ellipse((cx - 6, 11, cx + 6, 23), fill=(196, 150, 70, 255))
+        d.ellipse((cx - 4, 13, cx + 4, 21), fill=(236, 176, 86, 255))
+        d.line([(cx - 2, 15), (cx, 14)], fill=(255, 240, 200, 255))
+    d.rectangle((13, 5, 19, 12), fill=(70, 50, 40, 255))                # 小燈罩
+    d.rectangle((14, 6, 18, 11), fill=(255, 230, 150, 255))             # 燈光
+    d.point((15, 7), fill=(255, 252, 230, 255))
+    d.line([(14, 4), (18, 4)], fill=(70, 50, 40, 255))
+    for x, y in ((11, 3), (21, 3), (16, 1)):                            # 光線
+        d.point((x, y), fill=(255, 236, 150, 255))
+    return im, (16, 17), "face", "探照燈護目鏡"
+
+
+def acc_sunflower_hat():
+    """向日葵探險帽：皮革探險帽的帽帶插一朵向日葵"""
+    im, d = acc_img()
+    d.ellipse((1, 15, 30, 22), fill=(122, 82, 50, 255))
+    d.chord((7, 3, 25, 27), 180, 360, fill=(150, 104, 64, 255))
+    d.rectangle((7, 12, 24, 15), fill=(70, 46, 30, 255))
+    d.line([(4, 19), (27, 19)], fill=(100, 66, 40, 255))
+    import math as _m
+    for k in range(8):
+        a = k * _m.pi / 4
+        x, y = 22 + 3.5 * _m.cos(a), 10 + 3.5 * _m.sin(a)
+        d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(255, 210, 60, 255))
+    d.ellipse((20, 8, 24, 12), fill=(150, 90, 50, 255))
+    d.line([(10, 8), (14, 5)], fill=(190, 144, 98, 255))
+    return im, (16, 19), "head", "向日葵探險帽"
+
+
+def acc_bell_horn():
+    """鈴鐺角笛：旅人角笛的掛繩上多一顆小鈴鐺"""
+    im, d = acc_img()
+    d.line([(8, 0), (14, 8)], fill=(120, 84, 50, 255))
+    d.line([(24, 0), (18, 8)], fill=(120, 84, 50, 255))
+    d.line([(9, 11), (13, 13), (19, 14)], fill=(236, 224, 196, 255), width=3)
+    d.ellipse((18, 9, 26, 18), fill=(236, 224, 196, 255))
+    d.ellipse((20, 11, 24, 16), fill=(150, 120, 90, 255))
+    d.line([(13, 11), (13, 15)], fill=(214, 172, 80, 255), width=2)
+    d.ellipse((6, 15, 12, 21), fill=(250, 204, 70, 255))                # 小鈴鐺
+    d.line([(7, 18), (11, 18)], fill=(200, 150, 40, 255))
+    d.point((9, 20), fill=(120, 80, 30, 255))
+    d.point((7, 16), fill=(255, 245, 190, 255))
+    return im, (16, 0), "neck", "鈴鐺角笛"
+
+
+def acc_fish_balloon():
+    """小魚氣球：小魚玩偶的形狀吹成氣球"""
+    im, d = acc_img()
+    d.ellipse((9, 1, 25, 13), fill=(110, 180, 240, 255))
+    d.polygon([(9, 7), (3, 2), (3, 12)], fill=(90, 160, 220, 255))      # 尾巴
+    d.point((21, 5), fill=(40, 40, 60, 255))
+    d.line([(16, 3), (16, 11)], fill=(150, 205, 250, 255))
+    d.point([(19, 3), (20, 3)], fill=(220, 240, 255, 255))
+    d.polygon([(16, 13), (19, 13), (17, 15)], fill=(80, 150, 210, 255))
+    d.line([(17, 15), (15, 21), (18, 26), (16, 31)], fill=(120, 120, 130, 255))
+    return im, (16, 31), "hand", "小魚氣球"
+
+
+def acc_flower_straw_hat():
+    """花朵草帽：草帽的帽沿圍一圈小花"""
+    im, d = acc_img()
+    d.ellipse((1, 15, 30, 21), fill=(236, 204, 120, 255))
+    d.chord((8, 5, 24, 26), 180, 360, fill=(240, 212, 132, 255))
+    d.rectangle((8, 13, 23, 15), fill=(214, 70, 70, 255))
+    for x, c in ((5, (255, 160, 190, 255)), (11, (255, 255, 255, 255)), (21, (255, 230, 120, 255)),
+                 (27, (255, 160, 190, 255))):
+        d.ellipse((x - 2, 15, x + 2, 19), fill=c)
+        d.point((x, 17), fill=(240, 150, 60, 255))
+    d.point([(9, 9), (10, 8)], fill=(250, 232, 170, 255))
+    return im, (16, 19), "head", "花朵草帽"
+
+
+CRAFTED = {"rain_torch", "lamp_goggles", "sunflower_hat", "bell_horn", "fish_balloon", "flower_straw_hat"}
+
 ACCESSORIES = {
     "knit_beanie": acc_knit_beanie, "straw_hat": acc_straw_hat, "party_hat": acc_party_hat,
     "flower_crown": acc_flower_crown, "little_crown": acc_little_crown,
@@ -1252,6 +1346,9 @@ ACCESSORIES = {
     "sunflower": acc_sunflower,
     "explorer_hat": acc_explorer_hat, "goggles": acc_goggles, "horn": acc_horn,
     "torch": acc_torch, "taro_leaf": acc_taro_leaf, "lantern": acc_lantern,
+    # 合成台
+    "rain_torch": acc_rain_torch, "lamp_goggles": acc_lamp_goggles, "sunflower_hat": acc_sunflower_hat,
+    "bell_horn": acc_bell_horn, "fish_balloon": acc_fish_balloon, "flower_straw_hat": acc_flower_straw_hat,
 }
 
 
@@ -1267,7 +1364,10 @@ def make_accessories(folder):
         img, pivot, slot, name = fn()
         add_outline(img, ACC_OUT).save(f"{folder}/{aid}.png")
         added = old.get(aid, {}).get("added", "2026-12-21")
-        catalog.append({"id": aid, "name": name, "slot": slot, "pivot": list(pivot), "added": added})
+        entry = {"id": aid, "name": name, "slot": slot, "pivot": list(pivot), "added": added}
+        if aid in CRAFTED:
+            entry["craft"] = True                                      # 只能在合成台做出來（不會出現在禮物和商店）
+        catalog.append(entry)
     with open(cat_file, "w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, indent=1)
 
@@ -1569,6 +1669,99 @@ def make_adventure_items(folder):
     add_outline(im, INK).save(f"{folder}/badge.png")
 
 
+def make_adventure3_items(folder):
+    """冒險第三彈：小鑰匙、每週大寶箱、釣魚池塘、圖鑑、地圖、合成台（全部原創）"""
+    os.makedirs(folder, exist_ok=True)
+    BRZ, BRZD, BRZL = (214, 160, 70, 255), (150, 100, 40, 255), (255, 228, 150, 255)
+    # 小鑰匙：圓圈把手＋兩個齒
+    im, d = _canvas()
+    d.ellipse((2, 3, 11, 12), fill=BRZ)
+    d.ellipse((5, 6, 8, 9), fill=(0, 0, 0, 0))
+    d.rectangle((10, 6, 21, 9), fill=BRZ)
+    d.rectangle((16, 9, 17, 13), fill=BRZ)
+    d.rectangle((19, 9, 21, 12), fill=BRZ)
+    d.line([(11, 7), (20, 7)], fill=BRZL)
+    d.point((4, 5), fill=BRZL)
+    d.line([(10, 9), (21, 9)], fill=BRZD)
+    add_outline(im, INK).save(f"{folder}/key.png")
+    # 每週大寶箱：深紅木頭＋鐵條＋圓形古銅大鎖（32x32）
+    WOOD, WOODD, WOODL = (132, 52, 48, 255), (90, 32, 32, 255), (172, 80, 70, 255)
+    IRON, IRONL = (110, 114, 124, 255), (170, 176, 186, 255)
+    for kind in ("closed", "open"):
+        im, d = _canvas(32, 32)
+        d.rectangle((2, 15, 29, 30), fill=WOOD)
+        for y in (20, 25):
+            d.line([(3, y), (28, y)], fill=WOODD)
+        d.line([(3, 16), (28, 16)], fill=WOODL)
+        for x in (2, 9, 22, 28):
+            d.rectangle((x, 15, x + 1, 30), fill=IRON)
+            d.point((x, 17), fill=IRONL)
+        if kind == "closed":
+            d.rounded_rectangle((2, 5, 29, 15), radius=5, fill=WOOD)
+            d.line([(5, 7), (26, 7)], fill=WOODL)
+            for x in (2, 9, 22, 28):
+                d.rectangle((x, 6, x + 1, 15), fill=IRON)
+            d.ellipse((12, 11, 19, 18), fill=BRZ)                     # 圓形大鎖
+            d.rectangle((15, 14, 16, 16), fill=INK)
+            d.point((13, 12), fill=BRZL)
+        else:
+            d.polygon([(3, 1), (28, 1), (29, 8), (2, 8)], fill=WOODD)
+            for x in (3, 9, 22, 27):
+                d.rectangle((x, 1, x + 1, 8), fill=IRON)
+            d.rectangle((5, 9, 26, 15), fill=(255, 244, 196, 255))
+            for x, y in ((8, 12), (12, 11), (16, 12), (20, 11), (24, 12), (10, 14), (18, 14), (14, 13), (22, 14)):
+                d.ellipse((x - 2, y - 1, x + 1, y + 2), fill=(255, 214, 80, 255), outline=(196, 140, 30, 255))
+            d.ellipse((12, 14, 19, 21), fill=BRZ)
+            for x, y in ((6, 0), (16, 0), (25, 0)):
+                d.point((x, y), fill=BRZL)
+        add_outline(im, (60, 26, 24, 255)).save(f"{folder}/bigchest_{kind}.png")
+    # 釣魚池塘：石頭圍一圈、藍色水面、蘆葦（48x20，兩格水波）
+    for f in range(2):
+        im, d = _canvas(48, 20)
+        d.ellipse((1, 4, 46, 19), fill=(150, 146, 140, 255))
+        d.ellipse((4, 6, 43, 17), fill=(84, 150, 196, 255))
+        d.ellipse((8, 8, 39, 15), fill=(104, 170, 214, 255))
+        for x, y in (((12, 10), (28, 13)), ((16, 12), (32, 10)))[f]:
+            d.line([(x, y), (x + 5, y)], fill=(200, 232, 250, 255))
+        for x in (3, 12, 24, 36, 44):
+            d.point((x, 17 if 6 < x < 40 else 12), fill=(120, 116, 110, 255))
+        d.line([(42, 9), (41, 1)], fill=(110, 150, 70, 255), width=1)      # 蘆葦
+        d.line([(44, 10), (45, 3)], fill=(110, 150, 70, 255), width=1)
+        d.rectangle((40, 0, 41, 3), fill=(140, 100, 60, 255))
+        add_outline(im, INK).save(f"{folder}/pond_{f}.png")
+    # 冒險圖鑑：羊皮紙書＋葉子書籤
+    im, d = _canvas()
+    d.rectangle((3, 3, 20, 21), fill=(150, 96, 56, 255))
+    d.rectangle((5, 4, 19, 20), fill=(240, 226, 190, 255))
+    d.line([(12, 4), (12, 20)], fill=(190, 160, 120, 255))
+    for y in (8, 11, 14):
+        d.line([(6, y), (10, y)], fill=(170, 140, 100, 255))
+        d.line([(14, y), (18, y)], fill=(170, 140, 100, 255))
+    d.polygon([(15, 0), (18, 0), (18, 7), (16, 5), (15, 7)], fill=(92, 156, 82, 255))
+    add_outline(im, INK).save(f"{folder}/codex.png")
+    # 桌面地圖：攤開的羊皮紙，虛線小路和一顆星星記號
+    im, d = _canvas()
+    d.polygon([(2, 5), (8, 3), (15, 5), (21, 3), (21, 19), (15, 21), (8, 19), (2, 21)], fill=(236, 220, 176, 255))
+    d.line([(8, 3), (8, 19)], fill=(206, 186, 140, 255))
+    d.line([(15, 5), (15, 21)], fill=(206, 186, 140, 255))
+    for x, y in ((4, 17), (6, 15), (8, 14), (10, 12), (12, 11), (14, 9)):
+        d.point((x, y), fill=(150, 90, 60, 255))
+    d.polygon([(17, 6), (18, 8), (20, 8), (18, 9), (19, 11), (17, 10), (15, 11), (16, 9), (14, 8), (16, 8)], fill=(214, 80, 70, 255))
+    d.ellipse((3, 5, 7, 8), fill=(126, 180, 110, 255))
+    add_outline(im, INK).save(f"{folder}/map.png")
+    # 合成台：木頭小桌子＋一罐膠水＋小槌子
+    im, d = _canvas()
+    d.rectangle((2, 12, 21, 14), fill=(170, 116, 70, 255))
+    d.rectangle((4, 15, 6, 22), fill=(130, 84, 48, 255))
+    d.rectangle((17, 15, 19, 22), fill=(130, 84, 48, 255))
+    d.rectangle((5, 6, 10, 11), fill=(236, 230, 214, 255))              # 膠水罐
+    d.rectangle((5, 5, 10, 6), fill=(214, 172, 80, 255))
+    d.line([(7, 8), (8, 8)], fill=(200, 120, 90, 255))
+    d.line([(13, 11), (18, 4)], fill=(140, 96, 56, 255), width=2)       # 小槌子
+    d.rectangle((15, 2, 21, 5), fill=(120, 124, 134, 255))
+    add_outline(im, INK).save(f"{folder}/craft.png")
+
+
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}
 
 # 角色專屬動作：(id, 選單名稱, 格數, 每格停幾個 tick(30 FPS), 只播一次)
@@ -1623,4 +1816,5 @@ if __name__ == "__main__":
     make_gift(f"{out}/items")
     make_capsule(f"{out}/items")
     make_adventure_items(f"{out}/items")
+    make_adventure3_items(f"{out}/items")
     make_accessories(f"{out}/accessories")
