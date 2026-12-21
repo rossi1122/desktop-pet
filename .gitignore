@@ -1,0 +1,6 @@
+user_settings.json
+local_state.json
+error.log
+backup/
+__pycache__/
+*.pyc

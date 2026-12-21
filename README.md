@@ -1,0 +1,47 @@
+# 大蛇丸桌面寵物 🦎
+
+一隻以肥尾守宮為原型的原創像素風桌面寵物，會在工作列上走來走去、睡覺、被拖曳、跳跳，
+還會依照你戴的耳機（耳罩式 / 有線）自動換上橘色耳機。
+
+## 安裝（只需要做一次）
+1. 安裝 Python 3（安裝時勾選 **Add python.exe to PATH**）
+2. 下載 [`install.bat`](install.bat)，雙擊執行
+3. 完成！之後開機會自動啟動
+
+## 自動更新
+- 程式開機 5 秒後、以及每 3 小時，會到這個 GitHub 檢查 `version.json`
+- 有新版本就自動下載、備份舊版、套用新版、重新啟動
+- 更新完會跳出視窗列出更新內容，按「確認」關閉
+- 新版本一啟動就出錯時，會自動還原成上一版並跳過該版本
+
+## 個人設定
+`C:\DesktopPet\user_settings.json`（右鍵 → 設定 → 打開設定檔）。自動更新不會覆蓋這個檔案。
+
+| 設定 | 說明 |
+|---|---|
+| `collar_text` | 項圈上的名字 |
+| `size` | 大小（像素），建議 128 / 192 / 256 |
+| `accessory_mode` | `auto` 自動偵測 / `overear` / `wired` / `base` |
+| `device_rules` | 自訂耳機判斷，例如 `[["WH-1000XM5", "overear"], ["Realtek", "wired"]]` |
+| `auto_update` | `true` / `false` 是否自動更新 |
+| `update_check_hours` | 幾小時檢查一次更新 |
+
+## 專案結構
+```
+desktop_pet.py      主程式
+launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
+version.json        版本號與更新內容（更新視窗顯示的就是這裡）
+sprites/            角色圖片（base / overear / wired + meta.json）
+tools/make_sprites.py  產生角色圖片的程式
+tests/smoke_test.py    推送前必須通過的自動測試
+ROADMAP.md          功能清單（每日更新從這裡挑功能）
+CHANGELOG.md        更新紀錄
+install.bat         Windows 一鍵安裝
+```
+
+## 開發者：發布新版本的流程
+1. 修改程式 / 圖片（圖片用 `python tools/make_sprites.py sprites` 重新產生）
+2. `version.json`：版本號 +1，並在 `changes` 加上這版的更新內容（給使用者看的中文）
+3. 更新 `CHANGELOG.md`、`ROADMAP.md`
+4. `QT_QPA_PLATFORM=offscreen python tests/smoke_test.py` 必須通過
+5. commit 並 push 到 `main`
