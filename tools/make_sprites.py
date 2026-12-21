@@ -1932,6 +1932,18 @@ def make_adventure5_items(folder):
                 d.line([(x, 16), (x + (1 if f else -1), 18)], fill=INK)
             d.line([(16, 9), (19, 5 if f else 7)], fill=(150, 150, 160, 255))     # 小鑽子
             add_outline(im, INK).save(f"{folder}/{kind}_{f}.png")
+    # 倒數日：撕頁小月曆，上面一條紅色、兩個小圓環，頁面上圈起一天
+    im, d = _canvas()
+    d.rectangle((3, 5, 20, 21), fill=(250, 246, 236, 255))
+    d.rectangle((3, 5, 20, 9), fill=(200, 76, 70, 255))
+    for x in (7, 16):
+        d.rectangle((x, 2, x + 1, 6), fill=(120, 124, 134, 255))
+    for r in range(3):
+        for c in range(4):
+            d.rectangle((5 + c * 4, 11 + r * 3, 6 + c * 4, 12 + r * 3), fill=(176, 168, 150, 255))
+    d.ellipse((12, 13, 18, 19), outline=(200, 76, 70, 255))
+    d.line([(4, 20), (19, 20)], fill=(226, 218, 200, 255))
+    add_outline(im, INK).save(f"{folder}/calendar.png")
 
 
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}

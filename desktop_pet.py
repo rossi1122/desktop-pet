@@ -32,13 +32,13 @@ import ssl
 import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl
+from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
                            QRadialGradient, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
-                               QScrollArea, QFrame, QFileDialog, QGridLayout)
+                               QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -183,6 +183,16 @@ DEFAULT_SETTINGS = {
     "water_minutes": 60,
     "water_goal": 8,
     "_water 說明": "每 water_minutes 分鐘提醒喝水，喝完點一下泡泡記一杯；達到 water_goal 杯有禮物",
+    "eye_minutes": 20,
+    "_eye 說明": "護眼 20-20-20：連續用電腦 eye_minutes 分鐘，提醒看 6 公尺外的地方 20 秒（點泡泡開始倒數）；離開 2 分鐘就重新計時，專注中、全螢幕不打擾；0 = 關閉",
+    "sit_minutes": 60,
+    "_sit 說明": "久坐提醒：連續用電腦 sit_minutes 分鐘（中間沒有離開超過 3 分鐘）就提醒起來走走，沒起來 20 分鐘後再說一次；0 = 關閉",
+    "countdowns": [],
+    "_countdowns 說明": "倒數日：例如 [{\"name\": \"口試\", \"date\": \"2027-01-15\"}]，每天第一次見面告訴你還剩幾天；右鍵 → 生活提醒 → 新增／管理倒數日 也可以加",
+    "morning_line": True,
+    "_morning_line 說明": "每天第一次見面時說一句鼓勵的話（每天一句，都是原創的）",
+    "sun_react": True,
+    "_sun_react 說明": "日出日落：天氣一起讀 Open-Meteo 的日出日落時間（同一個網站），天黑後大蛇丸（夜行性）比較活潑、白天比較愛睡；太陽下山時說一聲",
     "cpu_sense": True,
     "cpu_busy_percent": 85,
     "_cpu_sense 說明": "電腦 CPU 很忙時寵物會冒汗、走比較快（只讀 CPU 使用率，不看你在做什麼）",
@@ -589,7 +599,8 @@ ADVENTURE_OUTFITS = {             # 冒險裝備的套裝效果
     "snow": "天冷不會發抖、冷天愛心恢復快一倍",
 }
 WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-               "&current=temperature_2m,weather_code,is_day&timezone=Asia%2FTaipei")
+               "&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset&forecast_days=1&timezone=Asia%2FTaipei")
+SUN_CACHE = {}                         # 最近一次讀到的日出日落（同一個天氣網址一起讀）
 SKY_NAMES = {"rain": "下雨", "storm": "打雷", "sun": "大太陽"}
 
 
@@ -625,12 +636,25 @@ def parse_weather(data):
     return float(cur["temperature_2m"]), (None if code is None else int(code)), int(cur.get("is_day", 1))
 
 
+def parse_sun(data):
+    """Open-Meteo daily 的日出日落 → {"date", "rise": "06:35", "set": "17:12"}；沒有就回傳 None"""
+    day = (data or {}).get("daily") or {}
+    rise, sset = (day.get("sunrise") or [None])[0], (day.get("sunset") or [None])[0]
+    if not rise or not sset or len(rise) < 16 or len(sset) < 16:
+        return None
+    return {"date": rise[:10], "rise": rise[11:16], "set": sset[11:16]}
+
+
 def fetch_weather():
-    """回傳 (氣溫, 天氣代碼, 是不是白天)"""
+    """回傳 (氣溫, 天氣代碼, 是不是白天)；日出日落順便存進 SUN_CACHE"""
     url = WEATHER_URL.format(lat=S["latitude"], lon=S["longitude"])
     req = urllib.request.Request(url, headers={"User-Agent": "desktop-pet"})
     with urllib.request.urlopen(req, timeout=15) as r:
         data = json.loads(r.read().decode("utf-8"))
+    sun = parse_sun(data)
+    if sun:
+        SUN_CACHE.clear()
+        SUN_CACHE.update(sun)
     return parse_weather(data)
 
 
@@ -905,6 +929,7 @@ class InfoFetcher(QObject):
     """在背景執行緒抓天氣和股價，抓到後用 signal 通知主畫面"""
     weather = Signal(float)
     sky = Signal(str)
+    sun = Signal(dict)
     stocks = Signal(dict)
     us_stocks = Signal(dict)
 
@@ -933,6 +958,8 @@ class InfoFetcher(QObject):
             print(f"[天氣] {S['weather_city']} {t:.1f}°C 代碼 {code} {SKY_NAMES.get(sky, '')}")
             self.weather.emit(t)
             self.sky.emit(sky)
+            if SUN_CACHE:
+                self.sun.emit(dict(SUN_CACHE))
         self._bg("weather", job)
 
     def check_stocks(self, force=False):
@@ -1587,6 +1614,71 @@ def chatter_line(char, now=None):
     if fs.get("rounds"):
         lines.append(f"今天已經專注 {fs['rounds']} 輪、{fs['minutes']} 分鐘了，好厲害！")
     return random.choice(lines)
+
+
+# ======================= 生活陪伴：護眼 20-20-20、久坐提醒、倒數日、日出日落、每日一句 =======================
+EYE_BREAK_IDLE, SIT_BREAK_IDLE = 120, 180     # 離開電腦多久算「休息過了」（秒）：只看多久沒動滑鼠鍵盤，不看內容
+EYE_REST_SECONDS = 20
+SIT_AGAIN_MINUTES = 20                        # 提醒起來走走後還是沒起來：20 分鐘後再說一次
+SIT_LINES = {"gecko": "大蛇丸也要起來爬一爬，你也站起來動一動吧！",
+             "cat": "小咪伸個大懶腰～你也一起伸一伸！",
+             "tooth": "齒陪你原地轉一圈！站起來走走、喝口水吧"}
+SUN_LINES = {"set": {"gecko": "夜行性的大蛇丸精神來了！", "cat": "天黑了，小咪的眼睛變得圓滾滾",
+                     "tooth": "晚上吃完東西記得刷牙喔"},
+             "rise": {"gecko": "守宮要準備睡覺了…呼啊", "cat": "小咪要去曬太陽了～", "tooth": "起床先刷牙！"}}
+MORNING_LINES = [
+    "今天也慢慢來就好，一步一步前進！", "先喝一杯水，再開始今天的冒險吧", "不用一次做完，先完成一小件事就很棒了",
+    "昨天的你已經很努力了，今天也一起加油", "卡住的時候，起來走走再回來，常常就想通了", "今天的目標：比昨天多笑一次",
+    "累了就休息，休息也是前進的一部分", "先把最難的那件事做一點點，剩下的就輕鬆了", "你寫的每一行程式、每一頁筆記都算數",
+    "遇到問題很正常，解決它的你很厲害", "今天也要記得吃早餐喔", "小小的進步，累積起來就是大大的改變",
+    "不要跟別人比，跟昨天的自己比就好", "深呼吸三次，今天會是好的一天", "做不完沒關係，做了就有收穫",
+    "記得抬頭看看窗外，眼睛會謝謝你", "今天也有我陪你，一起努力吧！", "先列三件今天想完成的事，完成一件就打個勾",
+    "失敗只是還沒成功，再試一次看看", "好好睡覺、好好吃飯，就已經贏一半了", "今天的你，比你想的還要厲害",
+    "給自己一個小獎勵：完成一件事就去散散步", "慢慢讀、慢慢寫，品質比速度重要", "有問題就問，問問題是很勇敢的事",
+    "今天也要對自己溫柔一點", "把手機放遠一點，專注一下下就好", "每一個大計畫，都是從一小步開始的",
+    "坐太久了要起來動一動喔", "天氣怎麼樣都沒關係，心情晴朗就好", "你已經走了好遠的路，給自己拍拍手！",
+]
+
+
+def morning_line(day=None):
+    """每天固定一句鼓勵的話（同一天不管重開幾次都一樣）"""
+    day = day or datetime.date.today()
+    return random.Random(day.toordinal() * 13 + 5).choice(MORNING_LINES)
+
+
+def greeting_word(hour):
+    return "早安" if 4 <= hour < 11 else ("午安" if hour < 18 else "晚上好")
+
+
+def countdown_items(today=None, items=None):
+    """設定檔的倒數日 → [(名稱, 還剩幾天, 日期)]，還沒到的排前面、近的排前面"""
+    today = today or datetime.date.today()
+    out = []
+    for c in (S.get("countdowns") if items is None else items) or []:
+        try:
+            day = datetime.date.fromisoformat(str(c.get("date", ""))[:10])
+        except (ValueError, AttributeError):
+            continue
+        name = str(c.get("name", "")).strip()[:20] or "重要的日子"
+        out.append((name, (day - today).days, day.isoformat()))
+    return sorted(out, key=lambda x: (x[1] < 0, abs(x[1])))
+
+
+def countdown_text(name, days):
+    if days > 0:
+        return f"「{name}」還有 {days} 天"
+    if days == 0:
+        return f"「{name}」就是今天！加油！"
+    return f"「{name}」已經過了 {-days} 天"
+
+
+def hhmm_min(text):
+    """'06:35' → 395（一天的第幾分鐘）"""
+    try:
+        h, m = str(text)[:5].split(":")
+        return int(h) * 60 + int(m)
+    except (ValueError, AttributeError):
+        return None
 
 
 class SpeechBubble(QWidget):
@@ -3567,10 +3659,13 @@ QUESTS = {                        # id: (任務名稱, 說明, 目標)
     "dress": ("換裝時間", "換 {n} 次衣服或配件", 1),
     "chest": ("開箱日", "打開 {n} 個收盤寶箱", 1),
     "game":  ("小遊戲時間", "玩 {n} 次小遊戲", 1),
+    "eyes":  ("護眼時間", "看遠方讓眼睛休息 {n} 次", 2),
+    "stand": ("起來走走", "坐一陣子後離開座位休息 {n} 次", 1),
 }
 QUEST_NEEDS = {"fish": "fishing_enabled", "cook": "forage_enabled", "map": "map_enabled", "seed": "seeds_enabled",
                "music": "spotify_enabled", "chest": "stock_chest", "gift": "gift_enabled", "words": "jlpt_enabled",
-               "water": "water_enabled", "game": "minigames_enabled"}
+               "water": "water_enabled", "game": "minigames_enabled",
+               "eyes": "eye_minutes", "stand": "sit_minutes"}
 QUEST_REWARD, QUEST_BONUS, SHOP_PRICE = 10, 10, 30
 SHOP_SPECIAL_PRICE, FRAME_PRICE = 50, 40
 
@@ -5022,6 +5117,127 @@ class AchvDialog(MovableCard):
         button_row(lay, close)
 
 
+class CountdownDialog(MovableCard):
+    """倒數日：口試、考試、截止日…寵物每天早上告訴你還剩幾天（只存在自己電腦的設定檔）"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, "倒數日<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "每天第一次見面時，寵物會告訴你還剩幾天</span>", item_pm("calendar", 64), 400)
+        self.box = QWidget()
+        self.v = QVBoxLayout(self.box)
+        self.v.setContentsMargins(0, 0, 6, 0)
+        self.v.setSpacing(4)
+        lay.addWidget(FitScroll(self.box, 0.4), 1)
+        row = QHBoxLayout()
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("例如：口試、期末報告")
+        self.name_edit.setMaxLength(20)
+        row.addWidget(self.name_edit, 1)
+        self.date_edit = QDateEdit()
+        self.date_edit.setCalendarPopup(True)
+        self.date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.date_edit.setDate(QDate.currentDate().addDays(7))
+        row.addWidget(self.date_edit)
+        lay.addLayout(row)
+        add = QPushButton("新增")
+        add.clicked.connect(lambda: self.add(self.name_edit.text(), self.date_edit.date().toString("yyyy-MM-dd")))
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, add, close)
+        self.refresh()
+
+    def refresh(self):
+        while self.v.count():
+            it = self.v.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        items = countdown_items()
+        if not items:
+            tip = QLabel("還沒有倒數日。在下面輸入名稱和日期，按「新增」。")
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color:#6A5A40; font-size: 13px;")
+            self.v.addWidget(tip)
+        for name, days, date in items:
+            line = QWidget()
+            h = QHBoxLayout(line)
+            h.setContentsMargins(0, 0, 0, 0)
+            lab = QLabel(f"<b>{countdown_text(name, days)}</b><br><span style='color:#6A5A40; font-size:12px;'>{date}</span>")
+            lab.setTextFormat(Qt.RichText)
+            h.addWidget(lab, 1)
+            rm = secondary(QPushButton("刪除"))
+            rm.clicked.connect(lambda _=False, n=name, dd=date: self.remove(n, dd))
+            h.addWidget(rm)
+            self.v.addWidget(line)
+        self.v.addStretch()
+
+    def add(self, name, date):
+        name = str(name).strip()[:20]
+        try:
+            datetime.date.fromisoformat(date)
+        except ValueError:
+            return False
+        if not name:
+            self.pet.speak("倒數日要取個名字喔！", 3)
+            return False
+        items = list(S.get("countdowns") or []) + [{"name": name, "date": date}]
+        save_setting("countdowns", items)
+        self.name_edit.clear()
+        self.refresh()
+        days = (datetime.date.fromisoformat(date) - datetime.date.today()).days
+        self.pet.speak(f"記下來了：{countdown_text(name, days)}", 4)
+        return True
+
+    def remove(self, name, date):
+        items = [c for c in (S.get("countdowns") or [])
+                 if not (str(c.get("name", "")).strip()[:20] == name and str(c.get("date", ""))[:10] == date)]
+        save_setting("countdowns", items)
+        self.refresh()
+        return True
+
+
+def add_life_menu(menu, pet):
+    """右鍵 → 生活提醒：護眼、久坐、日出日落、每日一句、倒數日"""
+    lm = menu.addMenu("生活提醒（護眼・久坐・倒數日）")
+    info = QAction(f"今天護眼 {quest_progress('eyes')} 次・起來走走 {quest_progress('stand')} 次", lm)
+    info.setEnabled(False)
+    lm.addAction(info)
+    sit = QAction(f"已經連續用電腦 {max(0, int((time.time() - pet.sit_since) // 60))} 分鐘", lm)
+    sit.setEnabled(False)
+    lm.addAction(sit)
+    if S["sun_react"] and pet.sun_times:
+        sun = QAction(f"今天日出 {pet.sun_times.get('rise')}・日落 {pet.sun_times.get('set')}", lm)
+        sun.setEnabled(False)
+        lm.addAction(sun)
+    eye = QAction(f"現在看遠方 {EYE_REST_SECONDS} 秒", lm)
+    eye.setEnabled(not pet.eye_rest and not pet.hatch)
+    eye.triggered.connect(pet.start_eye_rest)
+    lm.addAction(eye)
+    lm.addSeparator()
+    for key, on_val, label in (("eye_minutes", 20, "護眼 20-20-20（每 20 分鐘提醒看遠方）"),
+                               ("sit_minutes", 60, "久坐提醒（連續 60 分鐘提醒起來走走）")):
+        cur = float(S[key])
+        a = QAction(label if cur in (0, on_val) else label.replace(str(on_val), f"{cur:g}"), lm, checkable=True)
+        a.setChecked(cur > 0)
+        a.triggered.connect(lambda on, k=key, v=on_val: save_setting(k, v if on else 0))
+        lm.addAction(a)
+    for key, label in (("sun_react", "日出日落（大蛇丸天黑後比較有精神）"), ("morning_line", "每天第一次見面說一句鼓勵的話")):
+        a = QAction(label, lm, checkable=True)
+        a.setChecked(bool(S[key]))
+        a.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
+        lm.addAction(a)
+    lm.addSeparator()
+    for name, days, _ in countdown_items()[:5]:
+        a = QAction(countdown_text(name, days), lm)
+        a.setEnabled(False)
+        lm.addAction(a)
+    cd = QAction("新增／管理倒數日…", lm)
+    cd.triggered.connect(lambda: show_dialog(CountdownDialog(pet)))
+    lm.addAction(cd)
+    return lm
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -5148,6 +5364,10 @@ class Pet(QWidget):
         # 冒險第四彈：算命石、羈絆愛心、落地翻滾
         self.fortune, self.bond_t, self.roll = None, 0, 0
         self.game = None                                   # 冒險第五彈：小遊戲進行中時是 dict
+        # 生活陪伴：護眼、久坐、日出日落
+        self.eye_since = self.sit_since = time.time()
+        self.sit_nag, self.eye_rest = 0, 0
+        self.sun_times = load_json(STATE_FILE, {}).get("last_sun") or None
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -5259,6 +5479,7 @@ class Pet(QWidget):
                 f"{S['weather_city']}氣溫：{temp}{'（' + SKY_NAMES[self.sky] + '）' if self.sky in SKY_NAMES else ''} → {OUTFIT_NAMES[self.outfit]}\n"
                 f"羈絆 Lv.{bond_info(self.affection())[0]}（親密度 ♥ {self.affection()}）"
                 + (f"\n愛心 {hearts_text(self.adv)}" if S["hearts_enabled"] and adventure() else "")
+                + (f"\n日出 {self.sun_times['rise']}・日落 {self.sun_times['set']}" if S["sun_react"] and self.sun_times else "")
                 + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
 
     # ---------- 切換角色（孵蛋動畫）----------
@@ -5699,6 +5920,10 @@ class Pet(QWidget):
             return "music_report"
         if self.show_next_video():
             return "video"
+        if self.check_morning():
+            return "morning"
+        if self.check_sun():
+            return "sun"
         if S["water_enabled"] and now >= self.next_water:
             if idle_seconds() > 5 * 60:                          # 人不在電腦前 → 晚一點再提醒
                 self.next_water = now + 5 * 60
@@ -6247,9 +6472,9 @@ class Pet(QWidget):
             return
         if self.meta.get("sleep_is_spin") and random.random() < 0.2:
             self.set_state("sleep", random.uniform(2, 4))          # 齒：原地轉圈圈
-        elif self.idle_time > SLEEP_AFTER * FPS and random.random() < 0.5:
+        elif self.idle_time > SLEEP_AFTER * FPS * self.sleepiness() and random.random() < 0.5:
             self.set_state("sleep")
-        elif self.state == "idle" and random.random() < 0.6:
+        elif self.state == "idle" and random.random() < (0.85 if self.night_owl() else 0.6):
             self.set_state("walk", random.uniform(2, 6))
         else:
             self.set_state("idle", random.uniform(1.5, 4))
@@ -6275,6 +6500,10 @@ class Pet(QWidget):
                 self.fan = None
         if self.dust:
             self.dust -= 1
+        if self.eye_rest:                               # 護眼倒數中
+            self.tick_eye_rest()
+        if self.frame % (FPS * 10) == 0:                # 每 10 秒：護眼、久坐
+            self.check_wellness()
         self.update_notes()
         if self.rewind is not None:                     # 時光倒流中：沿著剛剛的路倒著走回去
             self.tick_rewind()
@@ -6671,6 +6900,152 @@ class Pet(QWidget):
             self.codex_add("fortune")
         self.speak(fortune_text() + ("\n（晶石 +2）" if first else ""), 12)
         return first
+
+    # ---------- 生活陪伴：護眼 20-20-20、久坐提醒、倒數日、日出日落、每日一句 ----------
+    def check_wellness(self, now=None, idle=None):
+        """每 10 秒：離開座位就重新計時；連續用太久就提醒看遠方或起來走走（專注中、全螢幕不打擾）"""
+        now = time.time() if now is None else now
+        idle = idle_seconds() if idle is None else idle
+        if idle >= EYE_BREAK_IDLE:
+            self.eye_since = now
+        if idle >= SIT_BREAK_IDLE:
+            if now - idle - self.sit_since >= 20 * 60:          # 坐了 20 分鐘以上才離開：算起來走走一次
+                bump_daily("stand")
+            self.sit_since, self.sit_nag = now, 0
+        if not (float(S["eye_minutes"]) > 0 or float(S["sit_minutes"]) > 0):
+            return None
+        if self.focusing():
+            self.eye_since = now                                # 番茄鐘休息時就會休息，專注中不提醒
+            return None
+        if idle > 60 or self.eye_rest or self.hatch or self.fs_hidden or self.game is not None \
+                or self.bubble.isVisible() or self.state in ("drag", "fall", "faint"):
+            return None
+        sm, em = float(S["sit_minutes"]), float(S["eye_minutes"])
+        if sm > 0 and now - self.sit_since >= (sm + self.sit_nag * SIT_AGAIN_MINUTES) * 60:
+            self.sit_nag += 1
+            self.remind_sit(int((now - self.sit_since) // 60))
+            return "sit"
+        if em > 0 and now - self.eye_since >= em * 60:
+            self.eye_since = now
+            self.remind_eyes()
+            return "eyes"
+        return None
+
+    def remind_sit(self, mins):
+        self.speak(f"已經連續用電腦 {mins} 分鐘了！\n{SIT_LINES.get(self.character, '起來走走吧！')}", 20)
+        if self.action("stretch"):
+            self.do_action("stretch")
+        elif self.meta.get("sleep_is_spin"):
+            self.set_state("sleep", 2)                          # 齒：原地轉一圈
+        else:
+            self.set_state("happy", 1.2)
+
+    def remind_eyes(self):
+        self.speak(f"眼睛休息一下：\n看看 6 公尺外的地方 {EYE_REST_SECONDS} 秒\n（點我開始倒數）", 30,
+                   on_click=self.start_eye_rest)
+
+    def start_eye_rest(self):
+        if self.hatch:
+            return False
+        self.eye_rest = EYE_REST_SECONDS * FPS
+        self.eye_since = time.time()
+        if self.state not in ("drag", "fall"):
+            self.set_state("idle", EYE_REST_SECONDS + 1)
+        self.speak(f"看遠方……還有 {EYE_REST_SECONDS} 秒", 2)
+        return True
+
+    def tick_eye_rest(self):
+        self.eye_rest -= 1
+        if self.eye_rest <= 0:
+            self.eye_rest = 0
+            bump_daily("eyes")
+            if self.state not in ("drag", "fall"):
+                self.set_state("happy", 1.2)
+            self.speak(f"眼睛休息好了！今天護眼 {quest_progress('eyes')} 次", 4)
+        elif self.eye_rest % FPS == 0:
+            self.speak(f"看遠方……還有 {self.eye_rest // FPS} 秒", 2)
+
+    def check_morning(self, now=None, idle=None):
+        """每天第一次見面：說一句鼓勵的話，再告訴你倒數日還剩幾天"""
+        dt = now or datetime.datetime.now()
+        today = dt.date()
+        st = load_json(STATE_FILE, {})
+        if dt.hour < 4 or st.get("morning_day") == today.isoformat():
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 300:
+            return None
+        lines = []
+        if S["morning_line"]:
+            lines.append(f"{greeting_word(dt.hour)}！{morning_line(today)}")
+        ups = [c for c in countdown_items(today) if c[1] >= 0][:3]
+        if ups:
+            lines.append("倒數日：\n" + "\n".join(countdown_text(n, k) for n, k, _ in ups))
+        st["morning_day"] = today.isoformat()
+        save_json(STATE_FILE, st)
+        if not lines:
+            return None
+        self.speak("\n".join(lines), 12)
+        if any(k == 0 for _, k, _ in ups) and self.state not in ("drag", "fall"):
+            self.set_state("happy", 2)
+        return "morning"
+
+    def on_sun(self, sun):
+        if not sun or hhmm_min(sun.get("rise")) is None or hhmm_min(sun.get("set")) is None:
+            return
+        self.sun_times = dict(sun)
+        st = load_json(STATE_FILE, {})
+        st["last_sun"] = self.sun_times
+        save_json(STATE_FILE, st)
+        if self.on_status_changed:
+            self.on_status_changed()
+
+    def is_dark(self, now=None):
+        """天黑了沒（有 Open-Meteo 的日出日落就用，沒有就當作 6 點日出、18 點日落）"""
+        dt = now or datetime.datetime.now()
+        m = dt.hour * 60 + dt.minute
+        sun = self.sun_times or {}
+        rise, sset = hhmm_min(sun.get("rise")), hhmm_min(sun.get("set"))
+        if rise is None or sset is None:
+            return dt.hour < 6 or dt.hour >= 18
+        return m < rise or m >= sset
+
+    def night_owl(self, now=None):
+        """大蛇丸是夜行性的：天黑後比較有精神"""
+        return bool(S["sun_react"]) and self.character == "gecko" and self.is_dark(now)
+
+    def sleepiness(self, now=None):
+        """多久才會想睡的倍數：大蛇丸晚上 2 倍（很有精神），白天 0.5 倍（很愛睡）"""
+        if not S["sun_react"] or self.character != "gecko":
+            return 1.0
+        return 2.0 if self.is_dark(now) else 0.5
+
+    def check_sun(self, now=None, idle=None):
+        """日落、日出後 30 分鐘內第一次在電腦前：說一聲"""
+        if not S["sun_react"] or not self.sun_times:
+            return None
+        dt = now or datetime.datetime.now()
+        m = dt.hour * 60 + dt.minute
+        today = dt.date().isoformat()
+        st = load_json(STATE_FILE, {})
+        said = st.get("sun_said", {})
+        for ev in ("set", "rise"):
+            t = hhmm_min(self.sun_times.get(ev))
+            if t is None or not 0 <= m - t <= 30 or said.get(ev) == today:
+                continue
+            said[ev] = today
+            st["sun_said"] = said
+            save_json(STATE_FILE, st)
+            idle = idle_seconds() if idle is None else idle
+            if idle > 300:
+                return None
+            head = (f"太陽下山了（日落 {self.sun_times['set']}）" if ev == "set"
+                    else f"太陽出來了！（日出 {self.sun_times['rise']}）")
+            self.speak(f"{head}\n{SUN_LINES[ev].get(self.character, '')}", 8)
+            if ev == "set" and self.character == "gecko" and self.state not in ("drag", "fall"):
+                self.set_state("happy", 1.5)
+            return ev
+        return None
 
     # ---------- 冒險第五彈：小遊戲 ----------
     def game_info(self):
@@ -8480,6 +8855,7 @@ def build_menu(pet: Pet, updater=None, parent=None):
     info2 = QAction(f"今天離開座位 {fs.get('away', 0)} 次、分心 {fs.get('distract', 0)} 次", fmenu)
     info2.setEnabled(False)
     fmenu.addAction(info2)
+    add_life_menu(menu, pet)
 
     bag = QAction("背包（換配件）", menu)
     bag.triggered.connect(lambda: open_backpack(pet))
@@ -8688,9 +9064,10 @@ def main():
     app.setProperty("fetcher", fetcher)
     fetcher.weather.connect(pet.on_weather)
     fetcher.sky.connect(pet.on_sky)
+    fetcher.sun.connect(pet.on_sun)
     fetcher.stocks.connect(pet.on_stocks)
     if os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
-        if S["weather_outfit"] or S["weather_react"]:
+        if S["weather_outfit"] or S["weather_react"] or S["sun_react"]:
             QTimer.singleShot(3000, fetcher.check_weather)
             w_timer = QTimer(app)
             w_timer.timeout.connect(fetcher.check_weather)

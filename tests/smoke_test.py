@@ -431,6 +431,8 @@ d.idle_seconds = lambda: 0.0
 pet.bubble.hide()
 pet.focus = None
 pet.next_chat, pet.next_water = 0, time.time() + 9999
+st_m = d.load_json(d.STATE_FILE, {}); st_m["morning_day"] = d.datetime.date.today().isoformat()
+d.save_json(d.STATE_FILE, st_m)                  # 今天的早安已經說過了（v1.20 每日一句在下面另外測）
 check(pet.check_chatter() == "chat" and pet.bubble.isVisible() and pet.bubble.text, "時間到了沒有說話")
 pet.bubble.hide()
 pet.next_chat = 0
@@ -1588,6 +1590,147 @@ if st_adv5 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_adv5, encoding="utf-8")
+pet.reload_adv()
+
+# v1.20.0 生活陪伴：護眼 20-20-20、久坐提醒、倒數日、日出日落、每日一句
+st_life = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_life) if st_life else {}
+for k_ in ("daily", "morning_day", "sun_said", "last_sun", "quests"):
+    st0.pop(k_, None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+d.save_setting("quests_enabled", False)
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"; pet.focus = None; pet.game = None; pet.sun_times = None
+check(not d.item_pm("calendar").isNull(), "缺少倒數日的月曆圖")
+# 日出日落：跟天氣同一個 Open-Meteo 網址一起讀
+data_ = {"current": {"temperature_2m": 20.0, "weather_code": 0, "is_day": 1},
+         "daily": {"sunrise": ["2026-12-21T06:35"], "sunset": ["2026-12-21T17:12"]}}
+check(d.parse_sun(data_) == {"date": "2026-12-21", "rise": "06:35", "set": "17:12"} and d.parse_sun({}) is None
+      and d.parse_sun({"daily": {"sunrise": [], "sunset": []}}) is None and d.parse_weather(data_) == (20.0, 0, 1), "日出日落解析不對")
+check(d.WEATHER_URL.startswith("https://api.open-meteo.com/") and "daily=sunrise,sunset" in d.WEATHER_URL, "日出日落要用原本的 Open-Meteo 網址")
+_fw6 = d.fetch_weather
+def _fake_fw6():
+    d.SUN_CACHE.clear(); d.SUN_CACHE.update(d.parse_sun(data_))
+    return d.parse_weather(data_)
+d.fetch_weather = _fake_fw6
+fetch_ = d.InfoFetcher()
+got_sun = []
+fetch_.sun.connect(got_sun.append)
+fetch_.check_weather()
+for _ in range(200):
+    app.processEvents()
+    if got_sun:
+        break
+    time.sleep(0.01)
+d.fetch_weather = _fw6
+check(got_sun == [{"date": "2026-12-21", "rise": "06:35", "set": "17:12"}], f"背景抓天氣沒有送出日出日落 {got_sun}")
+pet.on_sun(got_sun[0] if got_sun else d.parse_sun(data_))
+check(pet.sun_times["set"] == "17:12" and d.load_json(d.STATE_FILE, {}).get("last_sun", {}).get("rise") == "06:35"
+      and "日落 17:12" in pet.status_text(), "日出日落沒有記下來")
+pet.on_sun({"rise": "壞掉"})
+check(pet.sun_times["rise"] == "06:35", "壞掉的日出資料不能蓋掉好的")
+dt6 = lambda h, m: d.datetime.datetime(2026, 12, 21, h, m)
+check(pet.is_dark(dt6(6, 0)) and not pet.is_dark(dt6(6, 40)) and not pet.is_dark(dt6(17, 11)) and pet.is_dark(dt6(17, 12)),
+      "天黑判斷不對")
+pet.finish_switch("gecko")
+check(pet.sleepiness(dt6(22, 0)) == 2.0 and pet.sleepiness(dt6(12, 0)) == 0.5 and pet.night_owl(dt6(22, 0))
+      and not pet.night_owl(dt6(12, 0)), "大蛇丸晚上要比較有精神、白天比較愛睡")
+pet.finish_switch("cat")
+check(pet.sleepiness(dt6(22, 0)) == 1.0 and not pet.night_owl(dt6(22, 0)), "小咪不是夜行性設定")
+pet.finish_switch("gecko")
+d.save_setting("sun_react", False)
+check(pet.sleepiness(dt6(22, 0)) == 1.0 and pet.check_sun(dt6(17, 20), idle=0) is None, "關掉日出日落就不該影響")
+d.save_setting("sun_react", True)
+pet.bubble.hide()
+check(pet.check_sun(dt6(17, 20), idle=0) == "set" and "日落 17:12" in pet.bubble.text and "夜行性" in pet.bubble.text, "日落沒有說一聲")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_sun(dt6(17, 25), idle=0) is None and pet.check_sun(dt6(12, 0), idle=0) is None, "日落一天只說一次")
+check(pet.check_sun(dt6(6, 50), idle=0) == "rise" and "日出 06:35" in pet.bubble.text, "日出沒有說一聲")
+pet.bubble.hide(); pet.state = "idle"
+# 每日一句＋倒數日
+today_ = d.datetime.date.today()
+check(len(d.MORNING_LINES) >= 30 and d.morning_line(today_) == d.morning_line(today_)
+      and len({d.morning_line(today_ + d.datetime.timedelta(days=k)) for k in range(30)}) >= 10, "每日一句不夠多或每次不一樣")
+check(d.greeting_word(8) == "早安" and d.greeting_word(14) == "午安" and d.greeting_word(20) == "晚上好", "打招呼的時間不對")
+iso6 = lambda k: (today_ + d.datetime.timedelta(days=k)).isoformat()
+d.save_setting("countdowns", [{"name": "口試", "date": iso6(12)}, {"name": "交報告", "date": iso6(0)},
+                              {"name": "舊的", "date": iso6(-3)}, {"name": "壞掉", "date": "nope"}])
+check([x[:2] for x in d.countdown_items(today_)] == [("交報告", 0), ("口試", 12), ("舊的", -3)], f"倒數日排序不對 {d.countdown_items(today_)}")
+check(d.countdown_text("口試", 12) == "「口試」還有 12 天" and "就是今天" in d.countdown_text("x", 0)
+      and "已經過了 3 天" in d.countdown_text("x", -3), "倒數日文字不對")
+now6 = d.datetime.datetime.combine(today_, d.datetime.time(9, 0))
+check(pet.check_morning(now6, idle=999) is None, "人不在電腦前不該說早安")
+check(pet.check_morning(now6, idle=0) == "morning" and "早安！" in pet.bubble.text and "「口試」還有 12 天" in pet.bubble.text
+      and "就是今天" in pet.bubble.text and "舊的" not in pet.bubble.text, f"早上沒有說每日一句和倒數日 {pet.bubble.text}")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_morning(now6, idle=0) is None, "早安一天只說一次")
+cd_ = d.CountdownDialog(pet); cd_.show(); app.processEvents()
+check(cd_.add("期末考", iso6(30)) and any(c["name"] == "期末考" for c in d.S["countdowns"])
+      and any(c.get("name") == "期末考" for c in d.load_json(d.SETTINGS_FILE, {}).get("countdowns", [])), "新增倒數日失敗")
+check(not cd_.add("", iso6(3)) and not cd_.add("x", "nope"), "沒有名字或日期壞掉不能新增")
+check(cd_.remove("期末考", iso6(30)) and not any(c["name"] == "期末考" for c in d.S["countdowns"]), "刪除倒數日失敗")
+cd_.repaint()
+check(not cd_.grab().toImage().isNull(), "倒數日視窗畫不出來")
+cd_.close()
+pet.bubble.hide()
+# 護眼 20-20-20：連續 20 分鐘提醒、離開 2 分鐘重新計時、點泡泡倒數 20 秒
+t6 = time.time()
+pet.eye_since = pet.sit_since = t6; pet.sit_nag = 0; pet.state = "idle"
+check(pet.check_wellness(t6 + 19 * 60, idle=0) is None, "還沒到 20 分鐘不該提醒")
+check(pet.check_wellness(t6 + 20 * 60, idle=150) is None and pet.eye_since == t6 + 20 * 60, "離開 2 分鐘要重新計時")
+check(pet.check_wellness(t6 + 39 * 60, idle=0) is None, "重新計時後還沒到 20 分鐘")
+check(pet.check_wellness(t6 + 40 * 60, idle=0) == "eyes" and pet.bubble.on_click == pet.start_eye_rest
+      and "6 公尺" in pet.bubble.text, "連續 20 分鐘沒有提醒看遠方")
+e6 = d.quest_progress("eyes")
+check(pet.start_eye_rest() and pet.eye_rest == d.EYE_REST_SECONDS * d.FPS and "還有 20 秒" in pet.bubble.text, "護眼倒數沒有開始")
+for _ in range(10 * d.FPS):
+    pet.tick()
+check("還有 10 秒" in pet.bubble.text, f"護眼倒數的秒數不對 {pet.bubble.text}")
+for _ in range(10 * d.FPS + 2):
+    pet.tick()
+check(pet.eye_rest == 0 and d.quest_progress("eyes") == e6 + 1 and "眼睛休息好了" in pet.bubble.text, "護眼倒數結束沒有記一次")
+pet.bubble.hide(); pet.state = "idle"
+pet.eye_since = t6
+pet.focus = {"mode": "focus", "minutes": 25, "end": time.time() + 600}
+check(pet.check_wellness(t6 + 30 * 60, idle=0) is None and pet.eye_since == t6 + 30 * 60, "專注中不該提醒看遠方")
+pet.focus = None
+# 久坐：60 分鐘提醒，沒起來 20 分鐘後再說；離開 3 分鐘以上算起來走走一次
+pet.sit_since, pet.sit_nag, pet.eye_since = t6, 0, t6 + 60 * 60
+check(pet.check_wellness(t6 + 60 * 60, idle=0) == "sit" and "60 分鐘" in pet.bubble.text, "坐 60 分鐘沒有提醒")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_wellness(t6 + 70 * 60, idle=0) is None, "剛提醒過不該馬上再提醒")
+check(pet.check_wellness(t6 + 80 * 60, idle=0) == "sit", "沒起來的話 20 分鐘後要再提醒")
+pet.bubble.hide(); pet.state = "idle"
+s6 = d.quest_progress("stand")
+check(pet.check_wellness(t6 + 85 * 60, idle=200) is None and pet.sit_since == t6 + 85 * 60 and pet.sit_nag == 0
+      and d.quest_progress("stand") == s6 + 1, "離開 3 分鐘以上要重新計時並算起來走走")
+check(pet.check_wellness(t6 + 85 * 60 + 10, idle=210) is None and d.quest_progress("stand") == s6 + 1, "同一次離開只能算一次")
+pet.bubble.hide()
+check(pet.check_wellness(t6 + 90 * 60, idle=0) is None, "回來後要從頭計時")
+d.save_setting("eye_minutes", 0); d.save_setting("sit_minutes", 0)
+pet.eye_since = pet.sit_since = t6
+check(pet.check_wellness(t6 + 200 * 60, idle=0) is None, "關掉就不該提醒")
+check(not any(q_ in d.daily_quest_ids(dd_) for dd_ in days_ for q_ in ("eyes", "stand")), "關掉護眼和久坐就不該有那兩個任務")
+d.save_setting("eye_minutes", 20); d.save_setting("sit_minutes", 60)
+check({"eyes", "stand"} <= set(d.QUESTS), "任務池沒有護眼和起來走走")
+# 右鍵選單
+pet.sit_since = time.time()
+menu_ = d.build_menu(pet)
+lm_ = next((a.menu() for a in menu_.actions() if a.text().startswith("生活提醒")), None)
+lt_ = [a.text() for a in lm_.actions()] if lm_ else []
+check(any("護眼 20-20-20" in t for t in lt_) and any("「口試」還有 12 天" in t for t in lt_)
+      and any(t.startswith("今天日出 06:35") for t in lt_) and "新增／管理倒數日…" in lt_, f"生活提醒選單不對 {lt_}")
+eye_a = next(a for a in lm_.actions() if "護眼 20-20-20" in a.text())
+eye_a.trigger()
+check(float(d.S["eye_minutes"]) == 0, "選單關掉護眼沒有存")
+eye_a.trigger()
+check(float(d.S["eye_minutes"]) == 20, "選單打開護眼沒有存")
+d.save_setting("countdowns", [])
+d.save_setting("quests_enabled", True)
+pet.bubble.hide(); pet.state = "idle"; pet.sun_times = None
+if st_life is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_life, encoding="utf-8")
 pet.reload_adv()
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
