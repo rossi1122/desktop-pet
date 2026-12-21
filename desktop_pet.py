@@ -144,6 +144,12 @@ DEFAULT_SETTINGS = {
     "fortune_enabled": True,
     "_fortune 說明": "算命石：每天早上桌面邊邊會出現一顆長青苔的圓石頭，點一下說今天的小提示、幸運色和幸運食材",
     "minigames_enabled": True,
+    "eye_follow": True,
+    "_eye_follow 說明": "視線跟著滑鼠：待機、走路時眼睛看向游標那一邊，游標在旁邊時會轉過來看你（只看游標位置，不記錄）",
+    "welcome_back": 10,
+    "_welcome_back 說明": "離開電腦幾分鐘（沒動滑鼠鍵盤）寵物就睡著；回來動一下滑鼠，寵物醒來說「歡迎回來」和離開了多久（0 = 關閉；專注時不算）",
+    "cat_climb": True,
+    "_cat_climb 說明": "小咪爬窗簾：小咪走到螢幕左右邊緣時，偶爾沿著邊緣往上爬一段，再跳下來（大蛇丸和齒不會爬）",
     "feed_enabled": True,
     "_feed 說明": "餵點心：右鍵 → 餵點心，大蛇丸吃蟋蟀、小咪吃罐罐、齒喝牛奶，一天最多 3 次",
     "mood_enabled": True,
@@ -5273,7 +5279,8 @@ def add_life_menu(menu, pet):
     lm.addAction(eye)
     lm.addSeparator()
     for key, on_val, label in (("eye_minutes", 20, "護眼 20-20-20（每 20 分鐘提醒看遠方）"),
-                               ("sit_minutes", 60, "久坐提醒（連續 60 分鐘提醒起來走走）")):
+                               ("sit_minutes", 60, "久坐提醒（連續 60 分鐘提醒起來走走）"),
+                               ("welcome_back", 10, "離開 10 分鐘就睡覺，回來說歡迎回來")):
         cur = float(S[key])
         a = QAction(label if cur in (0, on_val) else label.replace(str(on_val), f"{cur:g}"), lm, checkable=True)
         a.setChecked(cur > 0)
@@ -5658,6 +5665,46 @@ class NoteDialog(MovableCard):
         return True
 
 
+# ======================= 視線跟著滑鼠、歡迎回來、小咪爬窗簾 =======================
+EYE_BOXES = {"gecko": ((19, 27), (37, 45), 16, 22),     # (左眼 x 範圍, 右眼 x 範圍, 上, 下)，原圖 64×64 的座標
+             "cat": ((20, 26), (38, 44), 16, 22),       # 小咪：只移動綠色眼睛裡的瞳孔
+             "tooth": ((22, 30), (34, 42), 16, 24)}
+GAZE_STATES = ("idle", "walk")
+GAZE_NEAR, GAZE_FAR = 0.3, 700                          # 游標在正前方（SIZE 的 0.3 倍內）看你；太遠就不看
+FACE_RANGE = 300                                        # 待機時游標在這麼近，就轉過來看
+BACK_LINES = {"gecko": "歡迎回來！我剛剛睡了一覺", "cat": "喵～歡迎回來！（伸懶腰）",
+              "tooth": "歡迎回來！我把自己擦得亮晶晶等你"}
+CLIMB_CHANCE, CLIMB_COOLDOWN = 0.35, 5 * 60
+CLIMB_RISE = (0.25, 0.45)                               # 爬螢幕高度的 25%～45%（不會高到摔傷）
+CLIMB_HOLD = int(1.8 * FPS)
+CLIMB_LINES = ["從這裡看好高喔～喵", "窗簾爬起來最好玩了！", "喵！我爬上來了～"]
+
+
+def away_text(secs):
+    """離開了多久：「25 分鐘」「1 小時 5 分鐘」"""
+    m = max(1, int(secs // 60))
+    return f"{m} 分鐘" if m < 60 else f"{m // 60} 小時" + (f" {m % 60} 分鐘" if m % 60 else "")
+
+
+def shift_eyes(img, ref, boxes, dx, dy=0):
+    """把眼睛（瞳孔）往左或右移 1 格；眼睛閉著或被擋住（跟待機圖不一樣）就回傳 None"""
+    (lx0, lx1), (rx0, rx1), y0, y1 = boxes
+    for x0, x1 in ((lx0, lx1), (rx0, rx1)):
+        for y in range(y0, y1 + 1):
+            if not (0 <= y + dy < img.height()):
+                return None
+            for x in range(x0, x1 + 1):
+                if img.pixel(x, y + dy) != ref.pixel(x, y):
+                    return None
+    out = img.copy()
+    for x0, x1 in ((lx0, lx1), (rx0, rx1)):
+        for y in range(y0 + dy, y1 + dy + 1):
+            xs = range(x0 + 1, x1 + 1) if dx > 0 else range(x0, x1)
+            for x in xs:
+                out.setPixel(x, y, img.pixel(x - dx, y))     # 最邊邊那一格保持原樣（眼白、綠色眼睛）
+    return out
+
+
 # ======================= 餵點心、心情與飽足度 =======================
 FEED_SNACKS = {"gecko": ("ing_cricket", "蟋蟀", False), "cat": ("snack_can", "罐罐", False),
                "tooth": ("snack_milk", "牛奶", True)}           # (圖, 名字, 是不是用喝的)
@@ -5764,7 +5811,8 @@ def net_online():
 
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
-FALLBACK = {"chase": "walk"}
+FALLBACK = {"chase": "walk", "climb": "drag"}           # 爬窗簾：用兩手舉高抓住的樣子
+FRAME_SRC = {}                                          # 縮放後的圖 → 原本的 png（移動眼睛時用原尺寸畫）
 
 
 def frame_no(path):
@@ -5787,6 +5835,7 @@ def load_folder(folder: Path):
             pm = QPixmap(str(f))
             if not pm.isNull():
                 frames.append(pm.scaled(SIZE, SIZE, Qt.KeepAspectRatio, mode))
+                FRAME_SRC[frames[-1].cacheKey()] = str(f)
         if frames:
             sprites[state] = frames
     return sprites
@@ -5899,6 +5948,10 @@ class Pet(QWidget):
         self.refresh_holiday()
         self.umbrella_until = 0.0
         self.munch = None                                   # 正在吃點心或料理（吃東西動畫）
+        self.gaze_cache = {}                                # 眼睛往左／右看的圖（用到才做）
+        self.away_since = None                              # 人離開電腦的時間（只放記憶體）
+        self.climb = None                                   # 小咪正在爬窗簾
+        self.climb_next = 0.0
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -6031,6 +6084,8 @@ class Pet(QWidget):
         if self.game is not None:                       # 正在玩小遊戲：先結算再換角色
             self.stop_game()
         self.munch = None
+        self.climb = None
+        self.gaze_cache.clear()
         kind = self.pick_transition()
         self.last_transition = kind
         rnd = random.Random()
@@ -7119,6 +7174,14 @@ class Pet(QWidget):
         if self.focus and self.focus.get("mode") == "focus" and random.random() < 0.75:
             self.set_state("idle", random.uniform(4, 8))             # 專注時安靜待著，不太走動
             return
+        if self.away_since is not None:                              # 你不在：齒安靜待著，偶爾轉一圈
+            if self.meta.get("sleep_is_spin") and random.random() < 0.15:
+                self.set_state("sleep", 2)
+            elif self.meta.get("sleep_is_spin"):
+                self.set_state("idle", random.uniform(4, 8))
+            else:
+                self.set_state("sleep")
+            return
         acts = self.actions()
         if acts and self.state not in [a["id"] for a in acts] and random.random() < 0.25:
             self.do_action(random.choice(acts)["id"])               # 做一個自己的招牌動作
@@ -7142,6 +7205,7 @@ class Pet(QWidget):
             self.set_state("walk", random.uniform(2, 6))
         else:
             self.set_state("idle", random.uniform(1.5, 4))
+            self.face_cursor()
 
     def tick(self):
         self.frame += 1
@@ -7182,8 +7246,9 @@ class Pet(QWidget):
         if self.rewind is not None:                     # 時光倒流中：沿著剛剛的路倒著走回去
             self.tick_rewind()
             return
-        if self.frame % FPS == 0:                       # 每秒：打雷
+        if self.frame % FPS == 0:                       # 每秒：打雷、人離開／回來
             self.check_thunder()
+            self.check_away()
         if self.frame % 8 == 0:                         # 桌面地圖（拖著走、掉下來的途中也算）
             self.check_map()
         if self.game is not None and self.game["kind"] == "laser":
@@ -7216,7 +7281,11 @@ class Pet(QWidget):
             self.update()
             return
 
-        if self.state == "drag" or (self.state == "sleep" and not self.meta.get("sleep_is_spin")):
+        if self.climb is not None and self.state != "climb":
+            self.climb = None                            # 爬到一半被抓走、被摸頭：不爬了
+        if self.climb is not None:
+            x, y = self.tick_climb(x, y, geo)
+        elif self.state == "drag" or (self.state == "sleep" and not self.meta.get("sleep_is_spin")):
             pass
         elif self.state == "fall":
             if self.gliding or (S["glider_enabled"] and self.glide_ok and self.vy > 3):
@@ -7267,8 +7336,12 @@ class Pet(QWidget):
                     x += self.direction * WALK_SPEED * (1.6 if self.busy else 1) * (1.7 if self.buff_on("speed") else 1)
                     if x <= geo.left():
                         x, self.direction = geo.left(), 1
+                        if self.want_climb():
+                            self.start_climb(-1, geo)
                     elif x + SIZE >= geo.right():
                         x, self.direction = geo.right() - SIZE, -1
+                        if self.want_climb():
+                            self.start_climb(1, geo)
                 elif self.state == "chase":
                     laser = self.game is not None and self.game["kind"] == "laser"
                     target = (self.game["pos"][0] if laser else QCursor.pos().x()) - SIZE // 2
@@ -7324,6 +7397,11 @@ class Pet(QWidget):
                 p.translate(SIZE / 2, -TOP * 0.6)
                 p.rotate(3 * math.sin(self.frame * 0.12))
                 p.translate(-SIZE / 2, TOP * 0.6)
+            if self.climb is not None:                       # 爬窗簾：身體往牆那邊靠，一拉一拉的
+                tilt = self.climb["side"] * (7 + 2 * ((self.frame // 6) % 2))
+                p.translate(SIZE / 2, SIZE)
+                p.rotate(tilt)
+                p.translate(-SIZE / 2, -SIZE)
             if self.shiver and (self.frame // 2) % 2:        # 冷到發抖
                 p.translate(SIZE / 64, 0)
             self.paint_fanfare(p, back=True)
@@ -7976,6 +8054,124 @@ class Pet(QWidget):
                 self.set_state("happy", 1.5)
             return ev
         return None
+
+    # ---------- 視線跟著滑鼠、歡迎回來、小咪爬窗簾 ----------
+    def cursor_point(self):
+        return QCursor.pos()
+
+    def gaze_dx(self):
+        """游標在左邊 → -1、右邊 → 1、正前方或太遠 → 0（螢幕上的方向）"""
+        if not S["eye_follow"] or self.hatch or self.climb is not None:
+            return 0
+        c = self.cursor_point()
+        ddx = c.x() - (self.x() + SIZE / 2)
+        ddy = c.y() - (self.y() + TOP + SIZE * 0.3)
+        if abs(ddx) < SIZE * GAZE_NEAR or math.hypot(ddx, ddy) > GAZE_FAR:
+            return 0
+        return 1 if ddx > 0 else -1
+
+    def gaze_frame(self, pm, st, idx):
+        """待機、走路時眼睛往游標那邊看：用原本的小圖移動眼睛，再放大（像素不會糊掉）"""
+        dx = self.gaze_dx()
+        boxes = EYE_BOXES.get(self.character)
+        if not dx or st not in GAZE_STATES or not boxes:
+            return pm
+        dx *= self.direction                                     # 往左走的時候圖會左右翻
+        key = (pm.cacheKey(), dx)
+        if key not in self.gaze_cache:
+            if len(self.gaze_cache) > 200:
+                self.gaze_cache.clear()
+            self.gaze_cache[key] = self.make_gaze(pm, st, idx, dx, boxes)
+        return self.gaze_cache[key] or pm
+
+    def make_gaze(self, pm, st, idx, dx, boxes):
+        src = FRAME_SRC.get(pm.cacheKey())
+        base = (self.variants.get("base") or {}).get("idle") or []
+        ref_src = FRAME_SRC.get(base[0].cacheKey()) if base else None
+        if not src or not ref_src:
+            return None
+        img = QImage(src).convertToFormat(QImage.Format_ARGB32)
+        ref = QImage(ref_src).convertToFormat(QImage.Format_ARGB32)
+        dy = int(self.meta.get("dy", {}).get(f"{st}_{idx}", 0))
+        out = shift_eyes(img, ref, boxes, dx, dy)
+        if out is None:
+            return None
+        mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
+        return QPixmap.fromImage(out).scaled(pm.width(), pm.height(), Qt.KeepAspectRatio, mode)
+
+    def face_cursor(self):
+        """待機時游標就在旁邊 → 轉過來看"""
+        if not S["eye_follow"] or self.hatch or self.pond is not None:
+            return False
+        c = self.cursor_point()
+        ddx = c.x() - (self.x() + SIZE / 2)
+        if SIZE * GAZE_NEAR <= abs(ddx) <= FACE_RANGE and abs(c.y() - (self.y() + TOP + SIZE / 2)) <= FACE_RANGE:
+            self.direction = 1 if ddx > 0 else -1
+            return True
+        return False
+
+    def check_away(self, now=None, idle=None):
+        """離開電腦一陣子 → 睡著；回來動一下滑鼠 → 醒來說歡迎回來（只看多久沒動，不看你在做什麼）"""
+        mins = float(S["welcome_back"])
+        if mins <= 0:
+            self.away_since = None
+            return None
+        now = time.time() if now is None else now
+        idle = idle_seconds() if idle is None else idle
+        if self.away_since is None:
+            if idle < mins * 60 or self.focusing() or self.hatch or self.game is not None or self.munch \
+                    or self.state in ("drag", "fall", "climb", "faint"):
+                return None
+            self.away_since = now - idle
+            self.bubble.hide()
+            if self.meta.get("sleep_is_spin"):
+                self.set_state("idle", random.uniform(4, 8))
+            else:
+                self.set_state("sleep")
+            return "away"
+        if idle >= 5:
+            return None
+        gone = now - self.away_since
+        self.away_since = None
+        if self.focusing() or self.state in ("drag", "fall", "climb", "faint"):
+            return None
+        self.idle_time = 0
+        if not (self.action("stretch") and self.do_action("stretch")):     # 小咪伸個懶腰
+            self.set_state("happy", 1.5)
+        self.speak(f"{BACK_LINES.get(self.character, '歡迎回來！')}\n你離開了 {away_text(gone)}", 5)
+        return "back"
+
+    def want_climb(self, now=None):
+        now = time.time() if now is None else now
+        return (S["cat_climb"] and self.character == "cat" and self.climb is None and not self.hatch
+                and self.game is None and self.campfire is None and self.pond is None and not self.focusing()
+                and self.away_since is None and now >= self.climb_next and random.random() < CLIMB_CHANCE)
+
+    def start_climb(self, side, geo=None, now=None):
+        """小咪沿著螢幕邊緣往上爬（爬到螢幕高度的 25%～45%）"""
+        geo = geo or self.screen_geo()
+        now = time.time() if now is None else now
+        self.climb = {"side": side, "goal": self.ground_y() - random.uniform(*CLIMB_RISE) * geo.height(), "hold": 0}
+        self.climb_next = now + CLIMB_COOLDOWN
+        self.direction = side
+        self.set_state("climb", 99)
+        self.idle_time = 0
+
+    def tick_climb(self, x, y, geo):
+        c = self.climb
+        x = geo.left() if c["side"] < 0 else geo.right() - SIZE
+        if y > c["goal"]:                                        # 兩手交替：一頓一頓往上
+            step = SIZE / 64 * (1.8 if (self.frame // 6) % 2 == 0 else 0.4)
+            return x, max(c["goal"], y - step)
+        c["hold"] += 1
+        if c["hold"] == 1:
+            self.speak(random.choice(CLIMB_LINES), 2.5)
+        if c["hold"] >= CLIMB_HOLD:                              # 跳下來（不撐滑翔翼）
+            self.climb = None
+            self.glide_ok = self.gliding = False
+            self.vy = 0
+            self.set_state("fall")
+        return x, y
 
     # ---------- 餵點心、吃東西動畫、心情與飽足度 ----------
     def mood(self, char=None, now=None):
@@ -9580,7 +9776,7 @@ class Pet(QWidget):
             idx = min(step, len(frames) - 1) if act.get("once") else step % len(frames)
         else:
             idx = (self.frame // 6) % len(frames)
-        pm = frames[idx]
+        pm = self.gaze_frame(frames[idx], st, idx)
         if self.direction < 0:
             pm = pm.transformed(QTransform().scale(-1, 1))
         p.drawPixmap((SIZE - pm.width()) // 2, SIZE - pm.height(), pm)
@@ -10141,7 +10337,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
                        ("minigames_enabled", "小遊戲（打蛀牙蟲、抓蟋蟀、追紅點）"), ("achievements_enabled", "成就徽章"),
                        ("diary_enabled", "寵物日記（每天的次數、週日總結）"), ("notes_enabled", "便條（到時間拿給你）"),
                        ("holiday_enabled", "節日（聖誕帽、跨年煙火、新年紅包）"), ("net_react", "網路斷線感應"),
-                       ("feed_enabled", "餵點心（一天 3 次）"), ("mood_enabled", "心情與飽足度（餓了、無聊會說一聲）")):
+                       ("feed_enabled", "餵點心（一天 3 次）"), ("mood_enabled", "心情與飽足度（餓了、無聊會說一聲）"),
+                       ("eye_follow", "視線跟著滑鼠"), ("cat_climb", "小咪爬窗簾（走到螢幕邊緣偶爾往上爬）")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))

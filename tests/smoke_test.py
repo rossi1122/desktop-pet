@@ -2378,6 +2378,160 @@ else:
     st_file.write_text(st_feed, encoding="utf-8")
 pet.reload_adv()
 
+# v1.26.0 視線跟著滑鼠（移動原圖的瞳孔，不會糊）、離開電腦睡覺＋歡迎回來、小咪爬窗簾
+st_look = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+ch26 = pet.character
+pet.bubble.hide(); pet.munch = None; pet.hatch = None; pet.away_since = None; pet.climb = None
+real_cursor26 = pet.cursor_point
+from PySide6.QtCore import QPoint as _QPoint26
+geo26 = pet.screen_geo()
+pet.move(geo26.left() + 300, pet.ground_y())
+look_at = lambda dx, dy=20: (lambda: _QPoint26(pet.x() + d.SIZE // 2 + dx, pet.y() + d.TOP + dy))
+# 眼睛：小圖上移動 1 格，眼睛閉著（眨眼）就不動
+img26 = d.QImage(5, 3, d.QImage.Format_ARGB32)
+img26.fill(d.QColor("white"))
+img26.setPixel(2, 1, d.QColor("black").rgba())
+sh26 = d.shift_eyes(img26, img26, ((1, 3), (1, 3), 0, 2), 1)
+check(sh26 is not None and sh26.pixel(3, 1) == d.QColor("black").rgba() and sh26.pixel(2, 1) == d.QColor("white").rgba()
+      and sh26.pixel(1, 1) == d.QColor("white").rgba(), "眼睛沒有往右移 1 格")
+other26 = img26.copy(); other26.setPixel(2, 1, d.QColor("red").rgba())
+check(d.shift_eyes(other26, img26, ((1, 3), (1, 3), 0, 2), 1) is None, "眼睛跟待機圖不一樣（閉著）不該移動")
+for c26 in ("gecko", "cat", "tooth"):
+    pet.finish_switch(c26); pet.gaze_cache.clear(); pet.state = "idle"; pet.direction = 1
+    idle26 = pet.variants["base"]["idle"]
+    pet.cursor_point = look_at(400)
+    check(pet.gaze_dx() == 1, f"{c26} 游標在右邊，眼睛沒有往右看")
+    right26 = pet.gaze_frame(idle26[0], "idle", 0)
+    check(right26 is not idle26[0] and right26.size() == idle26[0].size(), f"{c26} 眼睛沒有動")
+    a26, b26 = idle26[0].toImage(), right26.toImage()
+    diff26 = [(x, y) for y in range(a26.height()) for x in range(a26.width()) if a26.pixel(x, y) != b26.pixel(x, y)]
+    sc26 = d.SIZE / 64
+    check(diff26 and all(14 * sc26 <= y <= 26 * sc26 for _, y in diff26), f"{c26} 改到眼睛以外的地方")
+    check(pet.gaze_frame(idle26[0], "idle", 0) is right26, f"{c26} 眼睛的圖沒有存起來重複用")
+    check(pet.gaze_frame(idle26[3], "idle", 3) is idle26[3], f"{c26} 眨眼的時候不該移動眼睛")
+    check(pet.gaze_frame(idle26[0], "happy", 0) is idle26[0], f"{c26} 開心跳的時候不用看游標")
+    pet.cursor_point = look_at(-400)
+    left26 = pet.gaze_frame(idle26[0], "idle", 0)
+    check(pet.gaze_dx() == -1 and left26 is not right26 and left26 is not idle26[0], f"{c26} 游標在左邊，眼睛沒有往左看")
+    pet.direction = -1                                     # 往左走時圖會翻過來：原圖要往另一邊移
+    check(pet.gaze_frame(idle26[0], "idle", 0) is right26, f"{c26} 翻過來的時候眼睛看錯邊")
+    pet.direction = 1
+pet.cursor_point = look_at(5)
+check(pet.gaze_dx() == 0, "游標在正前方要看著你")
+pet.cursor_point = look_at(2000)
+check(pet.gaze_dx() == 0, "游標太遠就不用看")
+pet.cursor_point = look_at(400)
+d.save_setting("eye_follow", False)
+check(pet.gaze_dx() == 0 and not pet.face_cursor(), "關掉視線跟著滑鼠還會看")
+d.save_setting("eye_follow", True)
+pet.repaint()
+# 待機時游標在旁邊 → 轉過來看
+pet.direction = -1
+pet.cursor_point = look_at(150)
+check(pet.face_cursor() and pet.direction == 1, "游標在旁邊沒有轉過來")
+pet.cursor_point = look_at(-1000)
+pet.direction = 1
+check(not pet.face_cursor() and pet.direction == 1, "游標很遠不該轉身")
+# 離開電腦 10 分鐘 → 睡著；回來 → 歡迎回來（說離開多久）
+check(d.away_text(25 * 60) == "25 分鐘" and d.away_text(3600 + 5 * 60) == "1 小時 5 分鐘" and d.away_text(7200) == "2 小時"
+      and d.away_text(10) == "1 分鐘", "離開多久的文字不對")
+pet.finish_switch("gecko"); pet.state = "idle"; pet.bubble.hide()
+t26 = 1_900_000_000.0
+check(pet.check_away(t26, idle=120) is None and pet.away_since is None, "離開 2 分鐘還不用睡")
+check(pet.check_away(t26, idle=700) == "away" and pet.state == "sleep" and pet.away_since == t26 - 700, "離開 10 分鐘沒有睡著")
+pet.choose_next()
+check(pet.state == "sleep", "人不在的時候大蛇丸要繼續睡")
+check(pet.check_away(t26 + 60, idle=760) is None and pet.state == "sleep", "還沒回來不該醒")
+check(pet.check_away(t26 + 1500, idle=1) == "back" and pet.away_since is None and pet.state == "happy"
+      and "歡迎回來" in pet.bubble.text and "36 分鐘" in pet.bubble.text, f"回來沒有說歡迎回來 {pet.bubble.text}")
+pet.bubble.hide()
+pet.finish_switch("cat"); pet.state = "idle"
+check(pet.check_away(t26, idle=900) == "away" and pet.state == "sleep", "小咪離開時沒有睡著")
+check(pet.check_away(t26 + 100, idle=0) == "back" and pet.state == "stretch" and "伸懶腰" in pet.bubble.text,
+      f"小咪回來時沒有伸懶腰 {pet.state}")
+pet.bubble.hide()
+pet.finish_switch("tooth"); pet.state = "idle"
+check(pet.check_away(t26, idle=900) == "away" and pet.state == "idle", "齒不睡覺，離開時安靜待著")
+for _ in range(20):
+    pet.choose_next()
+    check(pet.state in ("idle", "sleep"), f"人不在的時候齒不該走來走去 {pet.state}")
+pet.check_away(t26 + 100, idle=0)
+pet.bubble.hide(); pet.state = "idle"
+pet.focus = {"mode": "focus", "end": time.time() + 600}
+check(pet.check_away(t26, idle=900) is None and pet.away_since is None, "專注時不用睡（專注有自己的離開座位）")
+pet.focus = None
+d.save_setting("welcome_back", 0)
+check(pet.check_away(t26, idle=9999) is None and pet.away_since is None, "關掉歡迎回來還會睡")
+d.save_setting("welcome_back", 10)
+# 小咪爬窗簾：走到螢幕邊緣往上爬一段，停一下再跳下來（不會摔傷、不撐滑翔翼）
+pet.finish_switch("gecko")
+chance26 = d.CLIMB_CHANCE
+d.CLIMB_CHANCE = 1.0
+pet.climb_next = 0
+check(not pet.want_climb(), "大蛇丸不會爬牆")
+pet.finish_switch("cat"); pet.state = "idle"; pet.bubble.hide()
+check(pet.want_climb(), "小咪應該可以爬")
+d.save_setting("cat_climb", False)
+check(not pet.want_climb(), "關掉爬窗簾還會爬")
+d.save_setting("cat_climb", True)
+pet.move(geo26.left() + 1, pet.ground_y())
+pet.set_state("walk", 5); pet.direction = -1
+pet.tick()
+check(pet.climb is not None and pet.state == "climb" and pet.climb["side"] == -1 and pet.x() == geo26.left(),
+      "小咪走到左邊邊緣沒有開始爬")
+check(not pet.want_climb(), "爬過一次 5 分鐘內不該再爬")
+ground26 = pet.ground_y()
+goal26 = pet.climb["goal"]
+check(ground26 - goal26 <= 0.45 * geo26.height() + 1 and ground26 - goal26 >= 0.25 * geo26.height() - 1, "爬的高度不對")
+ys26 = []
+for _ in range(1200):
+    pet.tick()
+    ys26.append(pet.y())
+    if pet.climb is None:
+        break
+check(min(ys26) <= goal26 + 1 and pet.x() == geo26.left(), f"小咪沒有爬上去 {min(ys26)} {goal26}")
+check(any(t in pet.bubble.text for t in ("好高", "窗簾", "爬上來")), f"爬上去沒有說話 {pet.bubble.text}")
+check(pet.climb is None and pet.state == "fall" and not pet.gliding, "爬完沒有跳下來")
+hp26 = pet.adv["hp"]
+for _ in range(400):
+    pet.tick()
+    if pet.state != "fall":
+        break
+check(pet.y() == pet.ground_y() and pet.state != "fall" and pet.adv["hp"] == hp26, "跳下來沒有好好落地（不該摔傷）")
+pet.bubble.hide()
+# 爬到一半被抓走：不爬了
+pet.climb_next = 0
+pet.move(geo26.right() - d.SIZE - 1, pet.ground_y())
+pet.set_state("walk", 5); pet.direction = 1
+pet.tick()
+check(pet.climb is not None and pet.climb["side"] == 1, "小咪走到右邊邊緣沒有開始爬")
+for _ in range(10):
+    pet.tick()
+pet.state = "drag"
+pet.tick()
+check(pet.climb is None, "被抓走的時候要停止爬")
+pet.set_state("fall")
+for _ in range(400):
+    pet.tick()
+    if pet.state != "fall":
+        break
+d.CLIMB_CHANCE = chance26
+pet.repaint()
+m26 = d.build_menu(pet)
+set26 = [a.text() for a in next(a.menu() for a in m26.actions() if a.text() == "設定").actions()]
+check("視線跟著滑鼠" in set26 and "小咪爬窗簾（走到螢幕邊緣偶爾往上爬）" in set26, "設定選單沒有視線、爬窗簾開關")
+lm26 = next((a.menu() for a in m26.actions() if a.text().startswith("生活提醒")), None)
+check(lm26 is not None and "離開 10 分鐘就睡覺，回來說歡迎回來" in [a.text() for a in lm26.actions()], "生活提醒沒有歡迎回來開關")
+pet.cursor_point = real_cursor26
+pet.bubble.hide(); pet.state = "idle"; pet.climb = None; pet.away_since = None
+pet.finish_switch(ch26)
+pet.move(geo26.left() + 300, pet.ground_y())
+if st_look is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_look, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc
