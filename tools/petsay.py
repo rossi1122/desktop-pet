@@ -12,7 +12,11 @@
     petsay("訓練完成，準確率 0.93", action="happy")
 
 action 可以用：happy（開心跳一下），或角色自己的動作
-（大蛇丸 tongue / tail_wiggle / shed、小咪 groom / stretch / knead、齒 brush / shine / shiver）。
+（大蛇丸 tongue / tail_wiggle / shed / bask / hide / yawn / hunt、
+  小咪 groom / stretch / knead / loaf / belly / box / scratch / puff、
+  齒 brush / shine / shiver / floss / gargle / mirror / apple），
+還有三隻都有的日常動作 chair / read / dance / wave / sneeze / think / exercise / look，
+睡午覺是 nap（齒是 lounge）。
 """
 import argparse
 from pathlib import Path

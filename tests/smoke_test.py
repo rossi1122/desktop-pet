@@ -47,6 +47,9 @@ app = QApplication.instance() or QApplication(sys.argv)
 
 pet = d.Pet()
 pet.show()
+# v1.28 有道具擋住的動作：這些位置可以沒有配件（手收在被子裡、躲在紙箱或石頭後面、手拿著書）
+COVER28 = {"nap": ("hand", "neck", "head"), "lounge": ("hand", "neck", "head"), "belly": ("head",),
+           "hide": ("hand", "neck"), "box": ("hand", "neck"), "read": ("hand",), "loaf": ("hand",)}
 need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
 for c in ("gecko", "cat", "tooth"):
     check(c in pet.chars, f"缺少角色 {c}")
@@ -57,7 +60,8 @@ for c in ("gecko", "cat", "tooth"):
     def need_keys(key):                      # 齒轉圈時轉到背面看不到臉和脖子，可以沒有 eyes / neck
         if meta.get("sleep_is_spin") and key.startswith("sleep_"):
             return ("head", "hand")          # 轉到背面時看不到臉和項鍊
-        return ("head", "eyes", "neck", "hand")
+        covered = COVER28.get(key.rsplit("_", 1)[0], ())     # v1.28：被被子、紙箱、石頭擋住的手和脖子不畫配件
+        return tuple(k for k in ("head", "eyes", "neck", "hand") if k not in covered)
     check(anc and all(k in a for key, a in anc.items() for k in need_keys(key)),
           f"{c} 的 meta.json 缺少配件位置 anchors")
     for var, sprites in variants.items():
@@ -391,7 +395,8 @@ for c, want in want_actions.items():
             check(len(sprites.get(a["id"], [])) == a["frames"], f"{c}/{var} 缺少 {a['id']} 的圖片")
         for k in range(a["frames"]):
             anc = meta["anchors"].get(f"{a['id']}_{k}", {})
-            check(all(key in anc for key in ("head", "eyes", "neck", "hand")), f"{c}/{a['id']}_{k} 缺少配件位置")
+            need_ = [key for key in ("head", "eyes", "neck", "hand") if key not in COVER28.get(a["id"], ())]
+            check(all(key in anc for key in need_), f"{c}/{a['id']}_{k} 缺少配件位置")
     pet.finish_switch(c)
     for x in pet.acc_items:
         pet.collect_gift(x)
@@ -2676,6 +2681,139 @@ if st_jp is None:
 else:
     st_file.write_text(st_jp, encoding="utf-8")
 pet.reload_adv()
+
+# v1.28.0 角色動作大豐富：日常動作（三個角色都有）＋每個角色新的招牌動作，躺下來時配件跟著轉
+DAILY28 = {"chair", "read", "dance", "wave", "sneeze", "think", "exercise", "look"}
+NEW28 = {"gecko": {"bask", "hide", "yawn", "hunt", "nap"}, "cat": {"loaf", "belly", "box", "scratch", "puff", "nap"},
+         "tooth": {"floss", "gargle", "mirror", "apple", "lounge"}}
+for c, extra in NEW28.items():
+    variants, meta = pet.chars[c]
+    acts28 = {a["id"]: a for a in meta.get("actions", [])}
+    check(DAILY28 | extra <= set(acts28) and len(acts28) >= 15, f"{c} 的新動作不齊：{sorted(DAILY28 | extra - set(acts28))}")
+    check(len({a["label"] for a in acts28.values()}) == len(acts28), f"{c} 有兩個動作名字一樣")
+    daily_ = {a for a, v in acts28.items() if v.get("daily")}
+    check(daily_ == DAILY28 | ({"lounge"} if c == "tooth" else {"nap"}), f"{c} 的日常動作標記不對：{sorted(daily_)}")
+    for var, sprites in variants.items():                       # 18 種造型每一種都要有圖，不然會變回待機的樣子
+        miss = [a for a in acts28 if len(sprites.get(a, [])) != acts28[a]["frames"]]
+        check(not miss, f"{c}/{var} 缺少新動作的圖：{miss[:4]}")
+    rot_ = meta.get("rot", {})
+    lie_ = "lounge" if c == "tooth" else "nap"
+    check(all(rot_.get(f"{lie_}_{k}") == 90 for k in range(4)), f"{c} 躺下的圖沒有記下轉的角度")
+    check(all(meta["tag_frames"].get(f"{lie_}_{k}", "x") is None for k in range(4)), f"{c} 躺著時項圈名字要藏起來")
+    check(meta["tag_frames"].get("chair_0", meta["tag"]) == meta["tag"] and meta["tag_frames"].get("read_0", meta["tag"]) == meta["tag"],
+          f"{c} 坐椅子、看書時名字要看得到")
+    sh_ = meta["tag_frames"].get("dance_0")
+    check(sh_ and sh_[0] == meta["tag"][0] - 2 and meta["tag_frames"].get("dance_2", [0])[0] == meta["tag"][0] + 2,
+          f"{c} 跳舞左右扭的時候名字要跟著移：{sh_}")
+    for k in range(4):                                          # 躺著時手和脖子收在被子裡、帽子脫掉；眼鏡轉過去還戴著
+        anc_ = meta["anchors"][f"{lie_}_{k}"]
+        check(set(anc_) == {"eyes"} and anc_["eyes"][0] < 24 and anc_["eyes"][1] > 24, f"{c}/{lie_}_{k} 配件位置不對：{anc_}")
+check("nap" not in {a["id"] for a in pet.chars["tooth"][1]["actions"]}, "齒不睡覺，不能有睡午覺")
+check(pet.chars["gecko"][1]["actions"][0]["id"] == "tongue", "舊的招牌動作要排在前面")
+gm28 = pet.chars["gecko"][1]
+check(all(gm28["tag_frames"].get(f"hide_{k}", "x") is None for k in range(4)), "躲在石頭後面時項圈名字要藏起來")
+cm28 = pet.chars["cat"][1]
+check(all(cm28["rot"].get(f"belly_{k}") == 180 for k in range(4)) and all(cm28["tag_frames"].get(f"belly_{k}", "x") is None for k in range(4)),
+      "翻肚子要轉 180 度、藏起名字")
+check(cm28["tag_frames"].get("box_1", "x") is None and cm28["tag_frames"].get("box_3", cm28["tag"]) == cm28["tag"],
+      "躲進紙箱時藏名字、跳出來時名字要出現")
+check(next(a for a in gm28["actions"] if a["id"] == "nap").get("zzz") and not next(
+      a for a in pet.chars["tooth"][1]["actions"] if a["id"] == "lounge").get("zzz"), "睡午覺要飄 z，齒躺著不睡覺")
+
+# 用到才讀圖：剛讀的資料夾記憶體裡沒有任何圖，播哪個動作才讀那個動作
+lf28 = d.load_folder(d.SPRITE_DIR / "cat" / "base")
+check(isinstance(lf28, d.LazyFrames) and not lf28.cache and "chair" in lf28 and len(lf28) >= 20, "圖片要用到才讀")
+check(len(lf28["chair"]) == 4 and set(lf28.cache) == {"chair"} and lf28.get("no_such") is None and "no_such" not in lf28,
+      "用到才讀的圖片不對")
+
+# 播的秒數照 meta：坐椅子 10 秒、睡午覺 14 秒；只播一次的照格數
+pet.finish_switch("cat"); pet.bubble.hide(); pet.state = "idle"
+check(pet.do_action("chair") and pet.state == "chair" and pet.state_left == 10 * d.FPS, f"坐椅子的時間不對：{pet.state_left}")
+check(pet.do_action("nap") and pet.state_left == 14 * d.FPS, "睡午覺的時間不對")
+puff_ = pet.action("puff")
+check(pet.do_action("puff") and pet.state_left == int((puff_["frames"] * puff_["hold"] / d.FPS + 0.7) * d.FPS), "炸毛的時間不對")
+pet.state = "idle"
+
+# 右鍵選單：招牌動作和日常小動作分開
+menu28 = d.build_menu(pet)
+subs28 = {a.text(): a.menu() for a in menu28.actions() if a.menu()}
+sig28 = next((m for t, m in subs28.items() if t.endswith("的招牌動作")), None)
+day28 = next((m for t, m in subs28.items() if t.startswith("日常小動作")), None)
+check(sig28 is not None and day28 is not None, f"右鍵選單缺少招牌動作或日常小動作：{list(subs28)}")
+if sig28 is not None and day28 is not None:
+    sig_t = [a.text() for a in sig28.actions()]
+    day_t = [a.text() for a in day28.actions()]
+    check("鑽進紙箱" in sig_t and "坐椅子翹腳" not in sig_t and "坐椅子翹腳" in day_t and "躺下來睡午覺" in day_t,
+          f"選單分組不對：{sig_t} / {day_t}")
+    next(a for a in day28.actions() if a.text() == "坐椅子翹腳").trigger()
+    check(pet.state == "chair", "從選單點坐椅子沒有反應")
+pet.state = "idle"
+
+# 躺下來的時候，戴著的眼鏡跟著轉 90 度（帽子先脫掉，不然會被視窗邊邊切掉）
+def _grab28(direction, wear):
+    pet.unequip("face"); pet.unequip("head")
+    if wear:
+        pet.equip("round_glasses"); pet.equip("party_hat")
+    pet.state, pet.state_t, pet.direction = "nap", 0, direction
+    pet.repaint()
+    return pet.grab().toImage()
+for c in ("gecko", "cat"):
+    pet.finish_switch(c)
+    for x in pet.acc_items:
+        pet.collect_gift(x)
+    for direction in (1, -1):
+        f0 = pet.frame
+        on_, off_ = _grab28(direction, True), _grab28(direction, False)
+        pet.frame = f0
+        xs, ys = [], []
+        for yy in range(0, on_.height(), 2):
+            for xx in range(0, on_.width(), 2):
+                if on_.pixel(xx, yy) != off_.pixel(xx, yy):
+                    xs.append(xx); ys.append(yy)
+        frames_, st_ = pet.pick_frames()
+        ex_, ey_ = pet.meta["anchors"]["nap_0"]["eyes"]
+        pt_ = pet.sprite_to_screen(frames_[0], ex_, ey_)
+        ok_ = bool(xs) and (max(ys) - min(ys)) > (max(xs) - min(xs))      # 眼鏡本來是橫的，轉過去變直的
+        ok_ = ok_ and min(xs) > 0 and max(xs) < on_.width() - 2 and abs((min(xs) + max(xs)) / 2 - pt_.x()) < 12
+        check(st_ == "nap" and ok_, f"{c} 躺下時眼鏡沒有跟著轉（方向 {direction}）：{(min(xs), max(xs), min(ys), max(ys)) if xs else None}")
+    pet.unequip("face"); pet.unequip("head")
+check(d.NAP_CHANCE > 0, "想睡覺時要有機會躺下來睡")
+
+# 想睡覺的時候，有時候躺下來蓋被子睡（齒不睡覺，不會躺下來睡）
+pet.actions = lambda: []                                 # 先關掉隨機動作，只看想睡覺的時候
+pet.game = None; pet.focus = None; pet.busy = False
+seen28 = set()
+pet.finish_switch("gecko")
+for _ in range(300):
+    pet.state, pet.idle_time = "idle", d.SLEEP_AFTER * d.FPS * 50
+    pet.away_since = None; pet.music = None
+    pet.choose_next()
+    seen28.add(pet.state)
+check({"sleep", "nap"} <= seen28, f"想睡覺時應該有時候睡、有時候躺下來：{seen28}")
+pet.finish_switch("tooth")
+seen28t = set()
+for _ in range(200):
+    pet.state, pet.idle_time = "idle", d.SLEEP_AFTER * d.FPS * 50
+    pet.choose_next()
+    seen28t.add(pet.state)
+check("nap" not in seen28t, "齒不睡覺，不能躺下來睡")
+# 聽音樂時有時候會跳舞
+pet.finish_switch("cat")
+_sp28 = d.S["spotify_enabled"]
+d.save_setting("music_dance", True); d.save_setting("spotify_enabled", True)
+pet.music = {"artist": "測試歌手", "title": "測試的歌", "playing": True}
+pet.game = None; pet.focus = None; pet.busy = False
+seen28m = set()
+for _ in range(300):
+    pet.state, pet.idle_time = "idle", 0
+    pet.choose_next()
+    seen28m.add(pet.state)
+pet.music = None
+d.save_setting("spotify_enabled", _sp28)
+check("dance" in seen28m, f"聽音樂時不會跳舞：{seen28m}")
+del pet.actions
+pet.state = "idle"; pet.notes = []
+pet.finish_switch("gecko")
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None

@@ -193,7 +193,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 ```
 
 自己寫 `say.txt` 也可以，在文字前面加選項：
-- `#action=shine`：順便做一個動作（`happy`，或角色自己的動作：大蛇丸 `tongue`／`tail_wiggle`／`shed`、小咪 `groom`／`stretch`／`knead`、齒 `brush`／`shine`／`shiver`；不認識的動作就開心跳一下）
+- `#action=shine`：順便做一個動作（`happy`，或角色自己的動作：大蛇丸 `tongue`／`tail_wiggle`／`shed`／`bask`／`hide`／`yawn`／`hunt`、小咪 `groom`／`stretch`／`knead`／`loaf`／`belly`／`box`／`scratch`／`puff`、齒 `brush`／`shine`／`shiver`／`floss`／`gargle`／`mirror`／`apple`；三隻都有的日常動作 `chair`／`read`／`dance`／`wave`／`sneeze`／`think`／`exercise`／`look`，睡午覺是 `nap`（齒是 `lounge`）；不認識的動作就開心跳一下）
 - `#seconds=10`：泡泡停幾秒（2～60）
 
 ```
@@ -217,7 +217,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作，meta.json 記錄動作清單）、items/（寶箱、蛋、禮物盒、單字扭蛋）
+sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作＋日常小動作，meta.json 記錄動作清單、播幾秒、躺下時轉的角度）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt）
 tests/smoke_test.py    推送前必須通過的自動測試

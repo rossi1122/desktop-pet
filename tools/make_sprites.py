@@ -9,7 +9,7 @@ Output: sprites/<species>/<accessory>[_<outfit>]/*.png, sprites/<species>/meta.j
     python tools/make_sprites.py sprites
 """
 from PIL import Image, ImageDraw
-import json, sys, os
+import json, math, sys, os
 
 N = 64
 OUT   = (64, 38, 40, 255)
@@ -59,6 +59,39 @@ COATD  = (108, 36, 46, 255)
 FUR    = (246, 238, 224, 255)
 FURD   = (214, 202, 184, 255)
 WOOD   = (128, 88, 54, 255)
+# v1.28 日常動作的道具（全部原創）
+WOODL  = (176, 126, 80, 255)     # 椅子：淺木頭
+WOODD  = (96, 64, 40, 255)
+CUSHN  = (214, 92, 96, 255)      # 椅墊：紅色
+CUSHL  = (240, 140, 140, 255)
+PILLOW = (246, 246, 252, 255)    # 枕頭
+PILLOWS = (206, 214, 236, 255)
+BLANKET = {"gecko": ((176, 156, 220, 255), (138, 116, 190, 255)),   # 被子：守宮紫、小咪粉、齒的藍綠
+           "cat":   ((240, 160, 186, 255), (204, 116, 148, 255)),
+           "tooth": ((120, 206, 196, 255), (70, 160, 152, 255))}
+PAPER  = (250, 246, 232, 255)    # 書頁
+PAPERS = (220, 212, 190, 255)
+BOOKC  = (70, 110, 180, 255)     # 書的封面
+BOX    = (206, 160, 104, 255)    # 紙箱
+BOXD   = (164, 120, 70, 255)
+BOXL   = (232, 196, 140, 255)
+TAPE   = (236, 222, 176, 255)
+ROPE   = (214, 186, 130, 255)    # 貓抓柱的麻繩
+ROPED  = (170, 140, 90, 255)
+ROCK   = (150, 136, 124, 255)    # 守宮的躲藏石
+ROCKD  = (112, 100, 92, 255)
+ROCKL  = (186, 172, 158, 255)
+LAMP   = (90, 96, 110, 255)      # 暖燈
+GLOW   = (255, 214, 120, 255)
+NOTE   = (110, 90, 200, 255)     # 音符
+ZCOL   = (96, 116, 220, 255)     # 睡覺的 Z
+CRICK  = (140, 96, 50, 255)      # 蟋蟀
+CRICKD = (96, 62, 30, 255)
+APPLE  = (220, 60, 64, 255)
+APPLED = (170, 36, 44, 255)
+MIRROR = (200, 228, 246, 255)
+HEART  = (240, 100, 140, 255)
+FRAME_INFO = {}                  # gecko() 每畫一格留下的額外資訊（躺下的角度、左右位移）給 meta 用
 OUTFITS = ("none", "short", "long", "cloak", "ranger", "snow")
 SLEEVE = {"short": TEE, "long": KNIT, "cloak": LINEN, "ranger": KHAKI, "snow": COAT}
 SHORT_SLEEVE = ("short", "ranger")
@@ -93,6 +126,16 @@ TOOTH_BAND = (5, 32, 55, 5)     # 齒 is one piece, so the name band wraps aroun
 ZZZ_PT = (46, 6)
 
 
+BIG_PAW = ("book", "chin", "rub_nose", "brow", "hold", "to_mouth", "mirror")   # 小咪這些手勢畫大大的白色肉球
+LOOK = {"lookL": (-1, 0), "lookR": (1, 0), "lookU": (0, -1)}   # 眼睛往哪邊看
+
+
+def squeeze_eye(d, ex, ey, left, col):
+    """用力閉眼（打噴嚏）：左眼 >、右眼 <"""
+    s = 1 if left else -1
+    d.line([(ex - 3 * s, ey - 3), (ex + 2 * s, ey), (ex - 3 * s, ey + 3)], fill=col)
+
+
 def outlined_line(d, pts, color, width, out=OUT):
     d.line(pts, fill=out, width=width + 2)
     d.line(pts, fill=color, width=width)
@@ -111,6 +154,10 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
     arms = ("down", "down")          # (left arm, right arm)
     legs = "stand"
     tail_dy = 0
+    bob = 0                          # 翹腳時上面那隻腳晃的高度
+    no_tail = False                  # 躺下時尾巴另外畫
+    hide_slots = set()               # 被道具擋住的配件位置（這一格不畫那個配件）
+    FRAME_INFO.clear()
     if state == "idle":
         breathe = [0, 1, 1, 0][i]
         eyes = "blink" if i == 3 else "open"
@@ -181,6 +228,126 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
     elif state == "shiver":          # 齒：看到糖果嚇到發抖
         arms = ("up", "up")
         eyes, mouth = "wide", "o"
+    # ----- v1.28 日常動作（參考桌面寵物和遊戲角色常見的待機動作，三個角色都有）-----
+    elif state == "chair":           # 坐在木頭椅子上翹腳，上面那隻腳一晃一晃
+        dy = -5 if tooth else -6
+        legs, arms = "crossed", ("rest", "rest")
+        bob = [0, -2, 0, -2][i]
+        eyes = ["open", "open", "half", "blink"][i]
+        breathe = [0, 0, 1, 1][i]
+    elif state in ("nap", "lounge"):  # 躺下來：大蛇丸和小咪睡午覺；齒不睡覺，躺著放空聽歌
+        arms = ("none", "none")          # 手收在被子裡
+        eyes = "closed" if state == "nap" else ["open", "open", "happy", "blink"][i]
+        breathe = [0, 1, 1, 0][i]
+        no_tail = True
+        hide_slots = {"hand", "neck", "head"}   # 頭貼在視窗邊邊，帽子轉過去會被切掉 → 睡覺先脫帽子
+    elif state == "read":            # 坐在地上看書，第三格翻頁
+        dy, legs = 4, "sit"
+        arms = ("book", "book")
+        eyes = ["half", "half", "lookR", "blink"][i]
+        hide_slots = {"hand"}
+    elif state == "dance":           # 左右扭來扭去跳舞
+        arms = [("up", "down"), ("wave", "wave"), ("down", "up"), ("wave", "wave")][i]
+        legs = ["liftL", "stand", "liftR", "stand"][i]
+        dy = [0, -2, 0, -2][i]
+        eyes = "happy"
+        mouth = "tongue" if i % 2 else "smile"
+    elif state == "wave":            # 揮手打招呼
+        arms = ("down", "wave")
+        eyes = ["happy", "open", "happy", "open"][i]
+        mouth = "tongue" if i == 2 else "smile"
+        dy = [0, -1, 0, -1][i]
+    elif state == "sneeze":          # 哈…哈…哈啾！然後揉揉鼻子
+        eyes = ["half", "closed", "squeeze", "blink"][i]
+        mouth = ["o", "o", "o", "smile"][i]
+        dy = [0, -1, 1, 0][i]
+        arms = [("down", "down"), ("down", "down"), ("back", "back"), ("down", "rub_nose")][i]
+    elif state == "think":           # 手托下巴想事情，最後想到了（燈泡亮）
+        arms = ("down", "chin")
+        eyes = ["lookU", "lookU", "half", "wide"][i]
+        mouth = ["smile", "o", "smile", "tongue"][i]
+        dy = [0, 0, 0, -1][i]
+    elif state == "exercise":        # 開合跳做體操
+        jump = i % 2 == 0
+        arms = ("up", "up") if jump else ("down", "down")
+        legs = "spread" if jump else "stand"
+        dy = -2 if jump else 0
+        eyes = "closed" if i >= 2 else "open"
+        mouth = "o" if jump else "smile"
+    elif state == "look":            # 手放在額頭上東張西望
+        arms = [("down", "brow"), ("down", "brow"), ("down", "down"), ("down", "down")][i]
+        eyes = ["lookR", "lookR", "lookL", "lookL"][i]
+        dy = [0, -1, 0, 0][i]
+    # ----- v1.28 大蛇丸：參考真的肥尾守宮（夜行性、愛躲起來、會曬暖、會抓蟲）-----
+    elif state == "bask":            # 趴在暖燈下面曬暖暖
+        dy, legs = 3, "sit"
+        arms = ("rest", "rest")
+        eyes = ["half", "half", "happy", "happy"][i]
+        breathe = [0, 1, 1, 0][i]
+    elif state == "hide":            # 躲在石頭後面偷看
+        dy = [0, 0, 7, 0][i]
+        eyes = ["open", "blink", "open", "half"][i]
+        hide_slots = {"hand", "neck"}
+    elif state == "yawn":            # 打一個大哈欠
+        eyes = ["half", "closed", "closed", "blink"][i]
+        mouth = ["o", "yawn", "yawn", "smile"][i]
+        arms = [("down", "down"), ("up", "up"), ("reach", "reach"), ("down", "down")][i]
+        dy = [0, -1, -2, 0][i]
+    elif state == "hunt":            # 壓低身體 → 撲！→ 抓到蟋蟀嚼嚼 → 舔嘴巴
+        dy = [2, -5, 1, 0][i]
+        fdy = dy if i == 1 else 0
+        legs = ["stand", "tuck", "stand", "stand"][i]
+        arms = [("fwd", "fwd"), ("up", "up"), ("down", "down"), ("down", "down")][i]
+        eyes = ["wide", "wide", "happy", "happy"][i]
+        mouth = ["smile", "o", "bug", "lick2"][i]
+        tail_dy = [-2, 2, 0, 0][i]
+    # ----- v1.28 小咪：參考真的貓咪（香箱坐、翻肚子、鑽紙箱、磨爪子、嚇到炸毛）-----
+    elif state == "loaf":            # 香箱坐：手腳都收起來，像一條吐司
+        dy, legs = 5, "none"
+        arms = ("none", "none")
+        eyes = ["open", "half", "half", "closed"][i]
+        breathe = [0, 1, 1, 0][i]
+        hide_slots = {"hand"}
+    elif state == "belly":           # 翻肚子：四腳朝天要摸摸
+        legs = ["liftL", "stand", "liftR", "stand"][i]
+        arms = [("down", "fwd"), ("fwd", "down"), ("down", "fwd"), ("fwd", "down")][i]
+        eyes = "happy"
+        mouth = "tongue" if i == 2 else "smile"
+        tail_dy = [0, 2, 0, -2][i]
+        hide_slots = {"head"}            # 頭朝下貼著地板，帽子會跑到地板下面
+    elif state == "box":             # 鑽進紙箱：探頭 → 躲下去 → 偷看 → 跳出來
+        dy = [6, 17, 11, 3][i]
+        legs = "none"
+        arms = ("none", "none")
+        eyes = ["open", "open", "lookR", "happy"][i]
+        hide_slots = {"hand", "neck"}
+    elif state == "scratch":         # 抓貓抓柱磨爪子
+        arms = [("up", "scratch_hi"), ("up", "scratch_lo"), ("up", "scratch_hi"), ("up", "scratch_lo")][i]
+        eyes = ["closed", "happy", "closed", "happy"][i]
+        dy = [0, -1, 0, -1][i]
+    elif state == "puff":            # 嚇一跳炸毛（全身的毛蓬起來）
+        eyes = ["wide", "wide", "wide", "blink"][i]
+        mouth = ["o", "o", "o", "smile"][i]
+        dy = [-3, 0, 0, 0][i]
+        arms = ("down", "down")
+        tail_dy = [-2, 0, 0, 0][i]
+    # ----- v1.28 齒：愛乾淨又健康的牙齒 -----
+    elif state == "floss":           # 用牙線清牙縫，左右拉
+        arms = [("floss_hi", "floss_lo"), ("floss_lo", "floss_hi"), ("floss_hi", "floss_lo"), ("floss_lo", "floss_hi")][i]
+        eyes = ["closed", "happy", "closed", "happy"][i]
+    elif state == "gargle":          # 喝一口水 → 鼓起臉頰 → 咕嚕咕嚕 → 閃亮笑容
+        arms = [("down", "to_mouth"), ("down", "hold"), ("down", "hold"), ("down", "hold")][i]
+        eyes = ["open", "closed", "closed", "happy"][i]
+        mouth = ["smile", "puff", "puff", "smile"][i]
+        dy = [0, 0, -1, -1][i]
+    elif state == "mirror":          # 拿小鏡子照一照，越看越滿意
+        arms = ("down", "mirror")
+        eyes = ["open", "happy", "open", "happy"][i]
+        mouth = "tongue" if i % 2 else "smile"
+    elif state == "apple":           # 啃蘋果（對牙齒好的點心）
+        arms = [("down", "hold"), ("down", "to_mouth"), ("down", "hold"), ("down", "hold")][i]
+        eyes = ["open", "closed", "happy", "happy"][i]
+        mouth = ["smile", "o", "chew", "tongue"][i]
     sway = i % 2 if state in ("drag", "shiver") else 0
 
     Y = lambda y: y + dy
@@ -189,13 +356,16 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
     # ---------- tail (fat, ringed, out to the left, behind the body) ----------
     ty = tail_dy
     T = Y if fdy else (lambda y: y)
-    if cat:
+    if not tex:
+        behind_props(d, state, i, Y, cat, tooth)
+    if cat and not no_tail:
         # long black tail curling up on the left
         pts = [(24, Y(50)), (16, Y(51) + ty), (10, Y(47) + ty), (7, Y(40) + ty), (8, Y(33) + ty), (11, Y(29) + ty)]
-        d.line(pts, fill=CB, width=5, joint="curve")
-        d.ellipse((8, Y(27) + ty, 14, Y(32) + ty), fill=CB)
+        puffed = state == "puff" and i in (1, 2)                       # 炸毛時尾巴變粗
+        d.line(pts, fill=CB, width=9 if puffed else 5, joint="curve")
+        d.ellipse((6, Y(25) + ty, 16, Y(34) + ty) if puffed else (8, Y(27) + ty, 14, Y(32) + ty), fill=CB)
         d.line([(9, Y(41) + ty), (9, Y(35) + ty)], fill=CBL)
-    if not cat and not tooth:
+    if not cat and not tooth and not no_tail:
       tail = [(24, Y(46)), (17, Y(47)), (11, Y(50) + ty), (6, T(54) + ty), (2, T(58) + ty), (1, T(61)),
             (6, T(62)), (13, T(61)), (19, Y(59)), (26, Y(57))]
       d.polygon(tail, fill=TBLUE)
@@ -211,12 +381,13 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
           d.point((x, T(yy) + ty), fill=WHITE)
 
     # ---------- 披在身體後面的東西：斗篷、箭袋 ----------
-    if not tex and not tooth and outfit == "cloak":
+    lying = state in ("nap", "lounge")                 # 躺著蓋被子：背後的斗篷、箭袋、耳機線都收進被子裡
+    if not tex and not tooth and outfit == "cloak" and not lying:
         d.polygon([(18, Y(33)), (46, Y(33)), (52, Y(56)), (12, Y(56))], fill=CAPE)
         d.line([(12, Y(56)), (52, Y(56))], fill=CAPED)
         d.line([(13, Y(54)), (17, Y(36))], fill=CAPEL)            # 內襯從邊邊露出來
         d.line([(51, Y(54)), (47, Y(36))], fill=CAPEL)
-    if not tex and not tooth and outfit == "ranger":
+    if not tex and not tooth and outfit == "ranger" and not lying:
         d.polygon([(43, Y(26)), (48, Y(23)), (54, Y(40)), (49, Y(43))], fill=LEATHD)   # 斜背的箭袋
         d.line([(44, Y(27)), (49, Y(24))], fill=LEATHL)
         for fx_, col in ((45, FUR), (47, SCARF), (49, FUR)):           # 露出來的羽毛（原創配色）
@@ -229,12 +400,14 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
 
     def leg(x, kind, side):
         top = Y(52)
+        if kind == "none":                          # 腳收起來（香箱坐、躲在紙箱裡）
+            return
         if tooth:                                   # two round root-feet
             if kind == "sit":
                 d.ellipse((x - 9 + side, Y(48), x + 9 + side, Y(58)), fill=TW)
                 return
             foot_y = {"stand": F(62), "lift": F(59), "tuck": Y(58), "dangle": Y(62),
-                      "spread": Y(61)}.get(kind, F(62))
+                      "spread": Y(61), "hang": Y(60)}.get(kind, F(62))
             xx = x + (2 * side if kind == "spread" else 0) + (sway * side if kind == "dangle" else 0)
             # a tooth root: wide at the top, getting narrower, rounded tip
             d.polygon([(x - 9, Y(44)), (x + 9, Y(44)), (xx + 6, foot_y - 4), (xx - 6, foot_y - 4)], fill=TW)
@@ -245,7 +418,7 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             foot_y = F(60)
         elif kind == "lift":
             foot_y = F(58)
-        elif kind == "tuck":
+        elif kind in ("tuck", "hang"):
             foot_y = Y(58)
         elif kind == "dangle":
             foot_y = Y(61)
@@ -269,7 +442,8 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             d.line([(x - 2, foot_y + 1), (x + 2, foot_y + 1)], fill=FOOT)
             d.point([(x + 3 * side, foot_y + 1), (x + 3 * side, foot_y), (x - 3 * side, foot_y + 1)], fill=FOOT)
 
-    lk = {"liftL": ("lift", "stand"), "liftR": ("stand", "lift")}.get(legs, (legs, legs))
+    lk = {"liftL": ("lift", "stand"), "liftR": ("stand", "lift"),
+          "crossed": ("hang", "none")}.get(legs, (legs, legs))       # 翹腳：上面那隻腳等身體畫好再畫在前面
     if not tex:
         leg(22 if tooth else 26, lk[0], -1)
         leg(42 if tooth else 38, lk[1], +1)
@@ -326,7 +500,7 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             sm.rectangle((0, 0, N, Y(34)), fill=0)
         else:
             sm.ellipse(body_box, fill=255)
-        sm.rectangle((0, Y(51), N, N), fill=0)                 # shirt ends above the hips
+        sm.rectangle((0, min(Y(51), N), N, N), fill=0)         # shirt ends above the hips
         cloth = Image.new("RGBA", (N, N), main)
         cd = ImageDraw.Draw(cloth)
         cd.line([(0, Y(50)), (N, Y(50))], fill=dark)          # hem
@@ -349,7 +523,7 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             sm.rectangle((0, 0, N, Y(34)), fill=0)
         else:
             sm.ellipse(body_box, fill=255)
-        sm.rectangle((0, Y(hem), N, N), fill=0)
+        sm.rectangle((0, min(Y(hem), N), N, N), fill=0)
         main = {"cloak": LINEN, "ranger": LEATH, "snow": COAT}[outfit]
         cloth = Image.new("RGBA", (N, N), main)
         cd = ImageDraw.Draw(cloth)
@@ -408,6 +582,22 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
                 d.ellipse((x - 2, Y(hem - 3), x + 2, Y(hem + 1)), fill=FUR)
                 d.point((x + 1, Y(hem)), fill=FURD)
 
+    # ---------- 翹腳：右腳跨到左腳上面（坐著的時候大腿在肚子前面，所以畫在衣服上面）----------
+    if legs == "crossed" and not tex:
+        if tooth:
+            fx, fy = 15, Y(53) + bob
+            outlined_line(d, [(42, Y(46)), (31, Y(49)), (fx + 3, fy)], TW, 9, TOUT)
+            d.ellipse((fx - 5, fy - 5, fx + 5, fy + 4), fill=TW, outline=TOUT)
+            d.line([(36, Y(50)), (fx + 4, fy + 3)], fill=TS)
+        else:
+            fx, fy = 20, Y(55) + bob
+            outlined_line(d, [(38, Y(49)), (29, Y(52)), (fx + 2, fy)], LEG, 4, OUT_CAT if cat else OUT)
+            if cat:                                           # 白襪子
+                d.ellipse((fx - 2, fy - 2, fx + 3, fy + 2), fill=CW, outline=OUT_CAT)
+            else:                                             # 守宮的腳趾張開
+                d.ellipse((fx - 2, fy - 2, fx + 3, fy + 2), fill=FOOT, outline=OUT)
+                d.point([(fx - 3, fy - 2), (fx - 3, fy + 1), (fx - 1, fy + 3)], fill=FOOT)
+
     if tooth:
         # ---------- face (the body is already drawn as one piece) ----------
       if not back:
@@ -428,12 +618,30 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
               elif eyes == "happy":
                   d.point([(ex - 3, ey + 1), (ex - 2, ey), (ex - 1, ey - 1), (ex, ey - 1),
                            (ex + 1, ey - 1), (ex + 2, ey), (ex + 3, ey + 1)], fill=TEYE)
+              elif eyes in LOOK:
+                  ox, oy = LOOK[eyes]
+                  d.ellipse((ex - 3 + ox, ey - 4 + oy, ex + 3 + ox, ey + 4 + oy), fill=TEYE)
+                  hx0 = ex - 1 + 2 * ox
+                  d.rectangle((hx0, ey - 3 + oy, hx0 + 1, ey - 2 + oy), fill=WHITE)
+              elif eyes == "half":
+                  d.chord((ex - 3, ey - 4, ex + 3, ey + 4), 0, 180, fill=TEYE)
+                  d.line([(ex - 3, ey), (ex + 3, ey)], fill=TEYE)
+              elif eyes == "squeeze":
+                  squeeze_eye(d, ex, ey, ex < 32, TEYE)
           my = Y(27)
           if eyes == "happy" or mouth == "tongue":                 # big open smile with pink inside
               d.polygon([(25, my - 1), (39, my - 1), (36, my + 4), (32, my + 6), (28, my + 4)], fill=TEYE)
               d.polygon([(27, my + 1), (37, my + 1), (35, my + 4), (32, my + 5), (29, my + 4)], fill=(240, 150, 180, 255))
           elif mouth == "smile":
               d.line([(29, my), (30, my + 1), (34, my + 1), (35, my)], fill=TEYE)
+          elif mouth == "puff":                                    # 嘴裡含著水，臉頰鼓起來
+              d.line([(31, my + 1), (33, my + 1)], fill=TEYE)
+              for cx_ in (19, 45):
+                  d.ellipse((cx_ - 4, my - 4, cx_ + 4, my + 3), fill=(250, 214, 222, 255))
+                  d.point((cx_ - 1, my - 2), fill=WHITE)
+          elif mouth == "chew":                                    # 嚼嚼
+              d.line([(28, my + 1), (30, my), (32, my + 2), (34, my), (36, my + 1)], fill=TEYE)
+              d.ellipse((40, my - 3, 46, my + 2), fill=(250, 214, 222, 255))
           else:
               d.ellipse((30, my - 1, 34, my + 3), fill=TEYE)
     elif cat:
@@ -468,6 +676,17 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             elif eyes == "happy":
                 d.point([(ex - 3, ey + 1), (ex - 2, ey), (ex - 1, ey - 1), (ex, ey - 1),
                          (ex + 1, ey - 1), (ex + 2, ey), (ex + 3, ey + 1)], fill=CLID)
+            elif eyes in LOOK:
+                ox, oy = LOOK[eyes]
+                d.ellipse((ex - 4, ey - 4, ex + 4, ey + 4), fill=CIRIS)
+                d.ellipse((ex - 1 + 2 * ox, ey - 3 + oy, ex + 1 + 2 * ox, ey + 3 + oy), fill=EYE)
+                d.point((ex - 2 + ox, ey - 2), fill=WHITE)
+            elif eyes == "half":                                  # 瞇瞇眼（快睡著）
+                d.chord((ex - 4, ey - 4, ex + 4, ey + 4), 0, 180, fill=CIRIS)
+                d.rectangle((ex - 1, ey, ex + 1, ey + 3), fill=EYE)
+                d.line([(ex - 4, ey), (ex + 4, ey)], fill=CLID)
+            elif eyes == "squeeze":
+                squeeze_eye(d, ex, ey, ex < 32, CLID)
         d.polygon([(30, Y(23)), (34, Y(23)), (32, Y(25))], fill=CPINK)   # nose
         d.rectangle((22, Y(27), 24, Y(28)), fill=BLUSH)
         d.rectangle((40, Y(27), 42, Y(28)), fill=BLUSH)
@@ -528,12 +747,28 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
                 d.chord((ex - 3, ey - 3, ex + 3, ey + 3), 0, 180, fill=EYE)
                 d.line([(ex - 4, ey - 1), (ex + 4, ey - 1)], fill=BANDL)
                 d.point((ex - 1, ey + 1), fill=WHITE)
+            elif eyes in LOOK:
+                ox, oy = LOOK[eyes]
+                d.ellipse((ex - 4, ey - 4, ex + 4, ey + 4), fill=EYER)
+                d.ellipse((ex - 3 + ox, ey - 3 + oy, ex + 3 + ox, ey + 3 + oy), fill=EYE)
+                d.rectangle((ex - 1 + 2 * ox, ey - 2 + oy, ex + 2 * ox, ey - 1 + oy), fill=WHITE)
+            elif eyes == "squeeze":
+                squeeze_eye(d, ex, ey, ex < 32, EYE)
 
         d.point([(30, Y(23)), (34, Y(23))], fill=OUT)        # nostrils
         d.rectangle((16, Y(24), 18, Y(25)), fill=BLUSH)
         d.rectangle((46, Y(24), 48, Y(25)), fill=BLUSH)
         my = Y(27)
-        if mouth in ("smile", "tongue", "lick1", "lick2", "chew"):
+        if mouth == "yawn":                                         # 大哈欠：嘴巴張好大
+            d.ellipse((26, my - 3, 38, my + 6), fill=OUT)
+            d.ellipse((28, my, 36, my + 5), fill=PINKM)
+            d.line([(29, my - 2), (35, my - 2)], fill=WHITE)
+        elif mouth == "bug":                                        # 嘴巴叼著蟋蟀，腳露在外面
+            d.line([(23, my), (25, my + 1), (39, my + 1), (41, my)], fill=OUT)
+            d.ellipse((36, my - 1, 42, my + 3), fill=CRICK)
+            d.line([(41, my + 1), (45, my - 2), (47, my + 2)], fill=CRICKD)
+            d.line([(39, my + 3), (41, my + 6)], fill=CRICKD)
+        elif mouth in ("smile", "tongue", "lick1", "lick2", "chew"):
             # wide gecko smile
             d.line([(23, my), (25, my + 1), (39, my + 1), (41, my)], fill=OUT)
             d.point([(22, my - 1), (42, my - 1)], fill=OUT)
@@ -586,6 +821,32 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         elif kind == "brush":                                   # 拿牙刷左右刷
             h = [(50, Y(45)), (46, Y(47)), (50, Y(45)), (54, Y(43))][i]
             e = (sx + 2 * side, Y(42))
+        # ----- v1.28 新的手勢 -----
+        elif kind == "none":                                    # 手收起來（香箱坐、紙箱）
+            return (sx, Y(44))
+        elif kind == "book":                                    # 兩手捧著書
+            if tooth:
+                e, h = (sx - 5 * side, Y(44)), (sx - 12 * side, Y(43))
+            else:
+                e, h = (sx + 2 * side, Y(43)), (sx - 3 * side, Y(43))
+        elif kind == "chin":                                    # 手托下巴
+            e, h = ((sx + 3 * side, Y(37)), (55, Y(30))) if tooth else ((sx + 4 * side, Y(40)), (37, Y(31)))
+        elif kind == "rub_nose":                                # 揉鼻子
+            e, h = ((sx + 3 * side, Y(36)), (54, Y(27))) if tooth else ((sx + 3 * side, Y(36)), (35, Y(25)))
+        elif kind == "brow":                                    # 手放在額頭上眺望
+            e, h = ((sx + 4 * side, Y(30)), (57, Y(17))) if tooth else ((sx + 5 * side, Y(30)), (40, Y(14)))
+        elif kind == "hold":                                    # 拿著東西在胸前
+            e, h = ((sx + 2 * side, Y(44)), (sx - 6 * side, Y(41))) if tooth else ((sx + 3 * side, Y(43)), (sx - 2 * side, Y(40)))
+        elif kind == "to_mouth":                                # 拿到嘴邊
+            e, h = ((sx + 3 * side, Y(40)), (42, Y(30))) if tooth else ((sx + 4 * side, Y(37)), (37, Y(30)))
+        elif kind == "mirror":                                  # 舉著小鏡子
+            e, h = ((sx + 2 * side, Y(42)), (48, Y(36))) if tooth else ((sx + 5 * side, Y(36)), (48, Y(30)))
+        elif kind in ("scratch_hi", "scratch_lo"):              # 抓貓抓柱
+            e = (sx + 5 * side, Y(32) if kind == "scratch_hi" else Y(36))
+            h = (53, Y(22)) if kind == "scratch_hi" else (54, Y(30))
+        elif kind in ("floss_hi", "floss_lo"):                  # 拉牙線
+            e = (sx + 3 * side, Y(33) if kind == "floss_hi" else Y(36))
+            h = (sx + 4 * side, Y(25) if kind == "floss_hi" else Y(31))
         if cat:                                                 # 手臂比身體亮一點、外框更黑，黑貓的手才看得到
             outlined_line(d, [s, e, h], CARM, 3, OUT_CAT)
         else:
@@ -596,7 +857,7 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             d.rectangle((hx - 12, hy - 5, hx - 6, hy - 2), fill=OUT)
             d.rectangle((hx - 11, hy - 4, hx - 7, hy - 3), fill=WHITE)
             d.line([(hx - 11, hy - 5), (hx - 7, hy - 5)], fill=(150, 210, 240, 255))
-        if cat and (kind.startswith("groom") or kind.startswith("knead")):
+        if cat and (kind.startswith(("groom", "knead", "scratch")) or kind in BIG_PAW):
             d.ellipse((hx - 2, hy - 2, hx + 2, hy + 2), fill=CW, outline=OUT_CAT)   # 白色肉球手（有外框）
         elif cat:
             d.ellipse((hx - 1, hy - 1, hx + 1, hy + 1), fill=CW)        # white paw
@@ -679,8 +940,12 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         d.line([(lx, Y(24)), (lx + 2, Y(30)), (20, Y(36)), (31, Y(41))], fill=CABLE)
         d.line([(rx, Y(24)), (rx - 2, Y(30)), (43, Y(36)), (33, Y(41))], fill=CABLED)
         bottom = GROUND - 1 if not fdy else Y(61)
-        d.line([(32, Y(41)), (33, Y(50)), (42, Y(56)), (50, bottom)], fill=CABLE)
-        d.rectangle((50, bottom - 1, 52, bottom), fill=CABLED)          # plug
+        if not lying:
+            d.line([(32, Y(41)), (33, Y(50)), (42, Y(56)), (50, bottom)], fill=CABLE)
+            d.rectangle((50, bottom - 1, 52, bottom), fill=CABLED)      # plug
+
+    # ---------- 擋在前面或拿在手上的道具（畫在外框之前，所以也會有外框）----------
+    im = front_props(im, state, i, Y, anchors, cat, tooth)
 
     # ---------- auto outline ----------
     src = im.load()
@@ -694,12 +959,16 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
                     if 0 <= xx < N and 0 <= yy < N and src[xx, yy][3] > 0:
                         rp[x, y] = OUT_CAT if cat else (TOUT if tooth else OUT)
                         break
-    if cat:
+    if cat and not (state == "box" and Y(29) >= 39):           # 躲在紙箱裡：鬍鬚被箱子擋住
         wd = ImageDraw.Draw(res)
         for y0, y1 in ((Y(26), Y(25)), (Y(28), Y(29))):
             wd.line([(20, y0), (11, y1)], fill=WHISK)
             wd.line([(44, y0), (53, y1)], fill=WHISK)
     res = action_effects(res, state, i, Y, anchors, cat, tooth)
+    if state in LIE_STATES:                                     # 躺下來：整張圖轉過去
+        res = lie_down(res, anchors, state, i, species)
+    for k in hide_slots:
+        anchors.pop(k, None)
     return res, dy, anchors
 
 
@@ -722,6 +991,236 @@ def candy(d, cx, cy):
     d.polygon([(cx + 7, cy - 3), (cx + 3, cy), (cx + 7, cy + 3)], fill=(255, 196, 214, 255), outline=TOUT)
     d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(240, 90, 130, 255), outline=TOUT)
     d.line([(cx - 1, cy - 2), (cx + 1, cy + 2)], fill=WHITE)
+
+
+LIE_STATES = {"nap": 90, "lounge": 90, "belly": 180}   # 躺下的動作：整張圖轉幾度（逆時針）
+
+
+def pixel_heart(d, x, y, col=None):
+    """5x4 的小愛心"""
+    col = col or HEART
+    d.point([(x, y), (x + 1, y), (x + 3, y), (x + 4, y)], fill=col)
+    d.line([(x, y + 1), (x + 4, y + 1)], fill=col)
+    d.line([(x + 1, y + 2), (x + 3, y + 2)], fill=col)
+    d.point((x + 2, y + 3), fill=col)
+    d.point((x + 1, y + 1), fill=WHITE)
+
+
+def music_note(d, x, y, col=NOTE):
+    """小音符 ♪"""
+    d.line([(x + 2, y), (x + 2, y + 5)], fill=col)
+    d.line([(x + 2, y), (x + 4, y + 1)], fill=col)
+    d.ellipse((x, y + 4, x + 2, y + 6), fill=col)
+
+
+def exclaim(d, x, y, col):
+    d.line([(x, y), (x, y + 4)], fill=col, width=2)
+    d.rectangle((x, y + 6, x + 1, y + 7), fill=col)
+
+
+def sweat(d, x, y):
+    d.polygon([(x + 1, y), (x + 3, y + 3), (x + 2, y + 5), (x, y + 5), (x - 1, y + 3)], fill=(160, 215, 250, 255),
+              outline=(70, 110, 160, 255))
+    d.point((x + 1, y + 2), fill=WHITE)
+
+
+def behind_props(d, state, i, Y, cat, tooth):
+    """畫在角色後面的道具（椅子、暖燈、貓抓柱）"""
+    if state == "chair":                                     # 原創的木頭椅子＋紅色椅墊
+        if tooth:
+            xl, xr, seat, top = 1, 62, Y(51), Y(8)
+        else:
+            xl, xr, seat, top = 9, 55, Y(54), Y(13)
+        for x in (xl, xr - 3):                               # 椅背的兩根柱子＋圓頭
+            d.rectangle((x, top, x + 3, seat), fill=WOOD)
+            d.line([(x + 1, top + 2), (x + 1, seat - 1)], fill=WOODL)
+            d.ellipse((x - 1, top - 4, x + 4, top + 1), fill=WOODL)
+        d.rectangle((xl, top + 3, xr, top + 6), fill=WOOD)   # 椅背的橫木
+        d.rectangle((xl, top + 15, xr, top + 17), fill=WOOD)
+        d.rectangle((xl - 1, seat - 2, xr + 1, seat), fill=CUSHN)          # 椅墊
+        d.line([(xl, seat - 2), (xr, seat - 2)], fill=CUSHL)
+        d.rectangle((xl - 1, seat + 1, xr + 1, seat + 3), fill=WOODL)      # 椅面
+        d.line([(xl - 1, seat + 3), (xr + 1, seat + 3)], fill=WOODD)
+        for x in (xl, xr - 2):                               # 椅腳
+            d.rectangle((x, seat + 4, x + 2, GROUND), fill=WOOD)
+        d.line([(xl + 2, GROUND - 4), (xr - 2, GROUND - 4)], fill=WOODD)
+    elif state == "bask":                                    # 原創的立燈：燈罩朝下，暖暖的光
+        d.ellipse((50, 59, 63, 63), fill=LAMP)
+        d.rectangle((57, 9, 58, 60), fill=LAMP)
+        d.line([(57, 9), (54, 5)], fill=LAMP, width=2)
+        d.polygon([(44, 7), (50, 1), (57, 5), (52, 11)], fill=(214, 90, 70, 255))   # 紅色燈罩
+        d.line([(45, 7), (50, 2)], fill=(240, 140, 110, 255))
+        d.ellipse((45, 7, 51, 12), fill=GLOW)                 # 燈泡
+        d.point((47, 9), fill=WHITE)
+        for k, (x0, y0, x1, y1) in enumerate(((44, 13, 38, 19), (48, 14, 46, 21), (41, 10, 34, 13))):
+            if (k + i) % 2 == 0:                              # 光線一閃一閃
+                d.line([(x0, y0), (x1, y1)], fill=GLOW)
+    elif state == "scratch":                                 # 原創的貓抓柱：麻繩纏起來的柱子
+        d.rectangle((44, 58, 63, 63), fill=WOOD)
+        d.line([(44, 58), (63, 58)], fill=WOODL)
+        d.rectangle((48, 10, 58, 58), fill=ROPE)
+        for y in range(12, 58, 3):
+            d.line([(48, y), (58, y - 2)], fill=ROPED)
+        d.rectangle((46, 7, 60, 10), fill=WOODL)
+        d.line([(46, 10), (60, 10)], fill=WOODD)
+
+
+def front_props(im, state, i, Y, anchors, cat, tooth):
+    """擋在角色前面、或拿在手上的道具"""
+    d = ImageDraw.Draw(im)
+    out = OUT_CAT if cat else (TOUT if tooth else OUT)
+    skin = CW if cat else (TW if tooth else FOOT)
+    hx, hy = anchors.get("hand", (32, 40))
+    if state == "read":                                      # 打開的書（封面藍色），第三格翻頁
+        x0, x1, y0 = (18, 46, Y(36)) if tooth else (21, 43, Y(36))
+        mid = (x0 + x1) // 2
+        d.rectangle((x0, y0, x1, y0 + 11), fill=BOOKC, outline=out)
+        d.rectangle((x0 + 2, y0 + 1, mid - 1, y0 + 9), fill=PAPER)
+        d.rectangle((mid + 1, y0 + 1, x1 - 2, y0 + 9), fill=PAPER)
+        d.line([(mid, y0 + 1), (mid, y0 + 10)], fill=PAPERS)
+        for yy in range(y0 + 3, y0 + 9, 2):                  # 書上的字（小橫線）
+            d.line([(x0 + 4, yy), (mid - 3, yy)], fill=PAPERS)
+            if i != 2:
+                d.line([(mid + 3, yy), (x1 - 4, yy)], fill=PAPERS)
+        if i == 2:                                           # 正在翻的那一頁
+            d.polygon([(mid, y0 + 9), (mid, y0 - 3), (mid + 6, y0 - 5), (mid + 6, y0 + 7)], fill=PAPER, outline=out)
+        hands = ((18, Y(43)), (46, Y(43))) if tooth else ((24, Y(43)), (40, Y(43)))
+        for x, y in hands:                                   # 手指抓著書的兩邊
+            d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=skin, outline=out)
+    elif state == "hide":                                    # 原創的躲藏石，上面長一株小草
+        d.ellipse((2, 26, 62, 82), fill=ROCK)
+        d.ellipse((8, 30, 30, 44), fill=ROCKL)
+        d.line([(40, 40), (44, 48), (42, 56)], fill=ROCKD)
+        d.line([(16, 52), (22, 56)], fill=ROCKD)
+        d.line([(53, 30), (52, 24)], fill=(90, 160, 80, 255))
+        d.ellipse((48, 22, 53, 26), fill=(120, 190, 100, 255))
+        d.ellipse((52, 24, 57, 28), fill=(120, 190, 100, 255))
+    elif state == "box":                                     # 原創的紙箱：兩片蓋子往外翻、中間一條膠帶
+        d.polygon([(9, 39), (1, 31), (6, 28), (15, 39)], fill=BOXL)
+        d.polygon([(55, 39), (63, 31), (58, 28), (49, 39)], fill=BOXL)
+        d.rectangle((9, 39, 55, 63), fill=BOX)
+        d.rectangle((9, 39, 55, 41), fill=BOXL)
+        d.line([(9, 42), (55, 42)], fill=BOXD)
+        d.rectangle((30, 39, 34, 49), fill=TAPE)
+        d.line([(14, 58), (22, 58)], fill=BOXD)
+        if i == 3:                                           # 兩隻白手搭在箱子邊
+            for x in (24, 40):
+                d.ellipse((x - 3, 36, x + 3, 41), fill=CW, outline=OUT_CAT)
+    elif state == "loaf":                                    # 香箱坐：白色小手收在胸口下面
+        for x in (27, 37):
+            d.ellipse((x - 3, 58, x + 3, 62), fill=CW, outline=OUT_CAT)
+    elif state == "floss":                                   # 牙線：從左手拉到兩個牙尖中間再到右手
+        lh = (2, Y(25)) if i % 2 == 0 else (2, Y(31))
+        rh = (62, Y(31)) if i % 2 == 0 else (62, Y(25))
+        d.line([lh, (32, Y(6)), rh], fill=(70, 190, 160, 255))           # 薄荷綠的牙線
+        d.point((32, Y(6)), fill=(150, 230, 210, 255))
+    elif state == "gargle":                                  # 藍色漱口杯
+        cx, cy = (hx - 2, hy - 6) if i == 0 else (hx - 1, hy - 5)
+        d.polygon([(cx - 4, cy - 4), (cx + 4, cy - 4), (cx + 3, cy + 4), (cx - 3, cy + 4)], fill=(110, 170, 230, 255), outline=out)
+        d.line([(cx - 3, cy - 3), (cx + 3, cy - 3)], fill=(200, 236, 255, 255))
+        d.line([(cx - 2, cy - 1), (cx - 2, cy + 2)], fill=WHITE)
+    elif state == "mirror":                                  # 小鏡子：粉紅框＋會反光
+        mx, my = hx + 1, hy - 9
+        d.line([(hx, hy), (mx, my + 4)], fill=(240, 150, 180, 255), width=2)
+        d.ellipse((mx - 5, my - 5, mx + 5, my + 5), fill=(240, 150, 180, 255), outline=out)
+        d.ellipse((mx - 3, my - 3, mx + 3, my + 3), fill=MIRROR)
+        g = [(-2, 1), (0, -1), (-2, 1), (0, -1)][i]
+        d.line([(mx + g[0], my + g[1] + 1), (mx + g[0] + 2, my + g[1] - 1)], fill=WHITE)
+    elif state == "apple":                                   # 原創的紅蘋果，越咬越小
+        ax, ay = (hx - 1, hy - 5) if i != 1 else (hx - 1, hy - 4)
+        layer = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(layer)
+        ld.ellipse((ax - 5, ay - 4, ax + 5, ay + 5), fill=APPLE)
+        ld.point((ax - 3, ay - 2), fill=(255, 170, 170, 255))
+        ld.line([(ax - 4, ay + 4), (ax + 3, ay + 4)], fill=APPLED)
+        mask = layer.getchannel("A")
+        bites = {2: [(ax - 9, ay - 3, ax - 2, ay + 3)], 3: [(ax - 9, ay - 3, ax - 2, ay + 3), (ax - 4, ay - 8, ax + 2, ay - 2)]}
+        for box in bites.get(i, []):                          # 咬掉的地方露出果肉
+            flesh = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+            ImageDraw.Draw(flesh).ellipse(box, fill=(252, 240, 200, 255))
+            layer.paste(flesh, (0, 0), Image.composite(flesh.getchannel("A"), Image.new("L", (N, N), 0), mask))
+        ld = ImageDraw.Draw(layer)
+        ld.line([(ax, ay - 4), (ax + 1, ay - 7)], fill=WOOD)  # 梗＋葉子
+        ld.ellipse((ax + 1, ay - 8, ax + 4, ay - 6), fill=(110, 180, 90, 255))
+        im = Image.alpha_composite(im, layer)
+    elif state == "hunt" and i in (0, 1):                    # 原創的小蟋蟀
+        cx, cy = (55, 59) if i == 0 else (57, 50)
+        d.ellipse((cx - 3, cy - 2, cx + 3, cy + 1), fill=CRICK)
+        d.line([(cx - 1, cy), (cx + 2, cy - 3), (cx + 4, cy + 1)], fill=CRICKD)     # 大大的後腳
+        d.line([(cx - 3, cy - 1), (cx - 6, cy - 4)], fill=CRICKD)                    # 觸角
+        d.line([(cx - 3, cy - 1), (cx - 5, cy - 5)], fill=CRICKD)
+        d.point((cx - 2, cy - 1), fill=WHITE)
+    elif state == "puff" and i in (1, 2):                    # 炸毛：身體四周冒出尖尖的毛
+        spikes = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(spikes)
+        for cx, cy, rx, ry, a0, a1 in ((32, Y(19), 20, 15, 160, 380), (32, Y(44), 15, 14, -60, 240)):
+            for a in range(a0, a1, 22):
+                if 60 < a % 360 < 120:                       # 下面（腳那邊）不長
+                    continue
+                ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+                base1 = (cx + (rx - 1) * math.cos(math.radians(a - 9)), cy + (ry - 1) * math.sin(math.radians(a - 9)))
+                base2 = (cx + (rx - 1) * math.cos(math.radians(a + 9)), cy + (ry - 1) * math.sin(math.radians(a + 9)))
+                tip = (cx + (rx + 4) * ca, cy + (ry + 4) * sa)
+                sd.polygon([base1, tip, base2], fill=CB)
+        im = Image.alpha_composite(spikes, im)
+    return im
+
+
+def lie_down(res, anchors, state, i, species):
+    """躺下來：把站著的圖轉過去，再加上枕頭、被子（翻肚子只轉 180 度）"""
+    deg = LIE_STATES[state]
+    cat, tooth = species == "cat", species == "tooth"
+    FRAME_INFO["rot"] = deg
+    if deg == 180:                                           # 翻肚子：四腳朝天
+        sx, sy = 0, -2
+        rot = res.transpose(Image.ROTATE_180)
+        out = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        out.paste(rot, (sx, sy))
+        for k, (x, y) in list(anchors.items()):
+            anchors[k] = [N - 1 - x + sx, N - 1 - y + sy]
+        d = ImageDraw.Draw(out)
+        for k, (x, y) in enumerate(((3, 24), (55, 40), (6, 44))):
+            if (k + i) % 2 == 0:
+                pixel_heart(d, x, y - (i % 2))
+        return out
+    sx, sy = (0, 1) if tooth else (2, 5)
+    rot = res.transpose(Image.ROTATE_90)                     # 逆時針轉：頭在左邊、腳在右邊
+    out = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    pl = (0, 47, 26, 62) if tooth else (0, 49, 30, 62)       # 枕頭
+    d.rounded_rectangle(pl, radius=5, fill=PILLOW, outline=TOUT)
+    d.line([(pl[0] + 4, pl[1] + 4), (pl[2] - 4, pl[1] + 4)], fill=PILLOWS)
+    shifted = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    shifted.paste(rot, (sx, sy))
+    out = Image.alpha_composite(out, shifted)
+    for k, (x, y) in list(anchors.items()):
+        anchors[k] = [y + sx, N - 1 - x + sy]
+    d = ImageDraw.Draw(out)
+    main, dark = BLANKET[species]
+    lift = 1 if i in (1, 2) else 0                           # 呼吸：被子一起一伏
+    bx0 = 30 if tooth else 31
+    top = (2 if tooth else 19) - lift + (1 if tooth and lift else 0)
+    blanket = [(bx0, top + 4), (bx0 + 6, top), (52, top + 1), (60, top + 5), (63, top + 12), (63, GROUND),
+               (bx0 - 2, GROUND)]
+    d.polygon(blanket, fill=main, outline=dark)
+    d.line([(bx0, top + 4), (bx0 - 2, GROUND)], fill=WHITE, width=3)          # 被子反摺的白邊
+    for x in range(bx0 + 6, 62, 6):                          # 被子上的小點點
+        for y in range(top + 6 + (x // 6) % 2 * 3, GROUND - 2, 6):
+            d.point([(x, y), (x + 1, y)], fill=dark)
+    d.line([(bx0 - 2, GROUND), (63, GROUND)], fill=dark)
+    if not tooth:                                            # 尾巴從被子下面露出來
+        if cat:
+            d.line([(58, GROUND - 2), (61, GROUND - 8), (59, GROUND - 13)], fill=CB, width=4)
+            d.ellipse((56, GROUND - 16, 61, GROUND - 11), fill=CB, outline=OUT_CAT)
+        else:
+            d.polygon([(56, GROUND - 7), (62, GROUND - 6), (63, GROUND), (55, GROUND)], fill=TBLUE, outline=OUT)
+            d.line([(58, GROUND - 6), (59, GROUND)], fill=TBAND)
+            d.line([(61, GROUND - 6), (62, GROUND)], fill=TBAND)
+    if state == "lounge":                                    # 齒：躺著哼歌（睡午覺的 Z 是程式畫的，往左走才不會反過來）
+        for k, (x, y) in enumerate(((40, 2), (50, 4))):
+            if (k + i) % 2 == 0:
+                music_note(d, x, y)
+    return out
 
 
 def action_effects(res, state, i, Y, anchors, cat, tooth):
@@ -774,7 +1273,100 @@ def action_effects(res, state, i, Y, anchors, cat, tooth):
         for x in ((1, 2) if i % 2 == 0 else (61, 62)):          # 發抖的線
             fx.line([(x, Y(20)), (x, Y(25))], fill=TOUT)
         candy(fx, 55, 58)                                       # 讓齒害怕的糖果
+    # ----- v1.28 新動作的特效 -----
+    out = OUT_CAT if cat else (TOUT if tooth else OUT)
+    hx, hy = anchors.get("hand", (40, 40))
+    if state == "dance":                                        # 音符飄來飄去
+        for k, (x, y) in enumerate(((4, Y(8)), (55, Y(4)), (58, Y(28)))):
+            if (k + i) % 2 == 0:
+                music_note(fx, x, y - i % 2)
+    elif state == "wave":                                       # 揮手的小弧線
+        if i % 2 == 0:
+            fx.line([(hx + 3, hy - 4), (hx + 5, hy - 2)], fill=out)
+            fx.line([(hx + 4, hy - 7), (hx + 7, hy - 4)], fill=out)
+    elif state == "sneeze":
+        if i == 1:                                              # 鼻子癢癢
+            for x in (46, 49, 52):
+                fx.point((x, Y(14)), fill=out)
+        elif i == 2:                                            # 哈啾！噴出去的小水滴
+            for x, y in ((44, Y(26)), (49, Y(23)), (51, Y(28)), (56, Y(25)), (47, Y(31)), (58, Y(30))):
+                fx.rectangle((x, y, x + 1, y + 1), fill=(130, 190, 240, 255))
+                fx.point((x, y), fill=WHITE)
+            fx.line([(44, Y(20)), (49, Y(18))], fill=out)
+            fx.line([(45, Y(32)), (50, Y(34))], fill=out)
+    elif state == "think":
+        if i < 3:                                               # 頭上冒出想法泡泡，裡面是「…」（左右對稱，往左走也不會反）
+            by = i % 2
+            fx.ellipse((50, by, 61, by + 9), fill=WHITE, outline=out)
+            fx.point([(48, by + 10), (47, by + 12)], fill=out)
+            fx.point([(x, by + 5) for x in range(53, 53 + 2 * (i + 1), 2)], fill=out)
+        else:                                                   # 想到了！小燈泡亮起來
+            fx.ellipse((51, 1, 59, 9), fill=GLOW, outline=out)
+            fx.rectangle((53, 9, 57, 11), fill=(170, 176, 190, 255), outline=out)
+            fx.point((54, 4), fill=WHITE)
+            for x0, y0, x1, y1 in ((49, 1, 47, 0), (61, 1, 63, 0), (49, 6, 47, 7), (61, 6, 63, 7)):
+                fx.line([(x0, y0), (x1, y1)], fill=GLOW)
+    elif state == "exercise" and i >= 2:                        # 流汗了
+        sweat(fx, 54, Y(8))
+    elif state == "look" and i in (1, 3):
+        x = 56 if i == 1 else 4
+        for k in range(3):
+            fx.point((x + k * 2 * (1 if i == 1 else -1), Y(12)), fill=out)
+    elif state == "bask":                                       # 暖呼呼的熱氣
+        for k, x in enumerate((20, 28)):
+            yy = Y(3) - (i + k) % 2
+            fx.point([(x, yy), (x + 1, yy - 1), (x + 2, yy), (x + 3, yy - 1)], fill=(240, 150, 90, 255))
+    elif state == "yawn" and i == 2:                            # 打哈欠打到流眼淚
+        fx.point([(46, Y(20)), (46, Y(21))], fill=(130, 190, 240, 255))
+    elif state == "hunt":
+        if i == 0:
+            exclaim(fx, 52, Y(0), out)
+        elif i == 1:                                            # 撲過去的速度線
+            for y in (Y(30), Y(38), Y(46)):
+                fx.line([(1, y), (6, y)], fill=out)
+    elif state == "loaf" and i in (1, 3):                       # 呼嚕呼嚕
+        for k, x in enumerate((53, 57)):
+            yy = Y(4) - k * 2
+            fx.point([(x, yy), (x + 1, yy - 1), (x + 2, yy), (x + 3, yy - 1)], fill=CLID)
+    elif state == "box" and i == 3:
+        for x, y in ((6, 22), (58, 20), (4, 6)):
+            sparkle(fx, x, y)
+    elif state == "scratch":                                    # 柱子上的抓痕＋飛出來的麻繩屑
+        for k, (x, y) in enumerate(((50, 14), (53, 17), (56, 15), (51, 26), (55, 29))):
+            if k <= 2 + i % 2:
+                fx.line([(x, y), (x + 1, y + 4)], fill=(250, 240, 210, 255))
+        if i % 2:
+            fx.point([(60, 20), (62, 24), (61, 29)], fill=ROPE)
+    elif state == "puff":
+        if i == 0:
+            exclaim(fx, 55, max(1, Y(1)), out)
+    elif state == "floss" and i % 2:
+        sparkle(fx, 32, Y(1) if Y(1) > 2 else 2)
+        sparkle(fx, 55, Y(6), 1)
+    elif state == "gargle":
+        if i == 2:                                              # 咕嚕咕嚕的泡泡
+            for k, (x, y, r) in enumerate(((47, Y(9), 3), (54, Y(4), 2), (42, Y(3), 2), (58, Y(12), 1))):
+                bubble(fx, x, max(r, y), r)
+        elif i == 3:
+            for x, y in ((55, Y(6)), (8, Y(4)), (60, Y(34))):
+                sparkle(fx, x, max(2, y))
+    elif state == "mirror" and i % 2:
+        sparkle(fx, hx + 7, hy - 15)
+        sparkle(fx, hx - 4, hy - 13, 1)
+    elif state == "apple" and i == 3:
+        pixel_heart(fx, 52, max(0, Y(2)))
+    shift = SHIFT.get(state, [0, 0, 0, 0])[i]
+    if shift:                                                   # 整隻左右晃（跳舞、炸毛發抖）
+        moved = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        moved.paste(res, (shift, 0))
+        res = moved
+        for k in anchors:
+            anchors[k] = [anchors[k][0] + shift, anchors[k][1]]
+        FRAME_INFO["shift"] = shift
     return res
+
+
+SHIFT = {"dance": [-2, 0, 2, 0], "puff": [0, -1, 1, 0]}         # 這些動作每一格整張圖往左右移幾格
 
 
 SPIN_FRAMES = 12
@@ -2029,14 +2621,70 @@ FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "c
 ACTIONS = {
     "gecko": [("tongue", "吐舌頭舔舔嘴", 4, 6, False),
               ("tail_wiggle", "甩尾巴（發現蟋蟀）", 4, 3, False),
-              ("shed", "蛻皮（再把舊皮吃掉）", 4, 16, True)],
+              ("shed", "蛻皮（再把舊皮吃掉）", 4, 16, True),
+              ("bask", "趴在暖燈下曬暖暖", 4, 16, False),
+              ("hide", "躲在石頭後面偷看", 4, 14, False),
+              ("yawn", "打一個大哈欠", 4, 12, True),
+              ("hunt", "撲蟋蟀", 4, 12, True)],
     "cat":   [("groom", "舔爪子洗臉", 4, 7, False),
               ("stretch", "伸懶腰打哈欠", 4, 12, True),
-              ("knead", "踩踩（呼嚕呼嚕）", 4, 6, False)],
+              ("knead", "踩踩（呼嚕呼嚕）", 4, 6, False),
+              ("loaf", "香箱坐", 4, 18, False),
+              ("belly", "翻肚子要摸摸", 4, 9, False),
+              ("box", "鑽進紙箱", 4, 20, True),
+              ("scratch", "磨爪子", 4, 6, False),
+              ("puff", "嚇一跳炸毛", 4, 9, True)],
     "tooth": [("brush", "刷牙", 4, 4, False),
               ("shine", "閃亮亮", 4, 5, False),
-              ("shiver", "看到糖果發抖", 4, 2, False)],
+              ("shiver", "看到糖果發抖", 4, 2, False),
+              ("floss", "用牙線清牙縫", 4, 8, False),
+              ("gargle", "漱口咕嚕咕嚕", 4, 14, True),
+              ("mirror", "照鏡子", 4, 12, False),
+              ("apple", "啃蘋果", 4, 14, True)],
 }
+
+# v1.28 日常動作：三個角色都有（參考 Shimeji、VPet 這類桌面寵物和遊戲角色的待機動作）
+# 齒不睡覺，所以「躺下來睡午覺」換成「躺著放空聽歌」
+DAILY_ACTIONS = [("chair", "坐椅子翹腳", 4, 12, False),
+                 ("nap", "躺下來睡午覺", 4, 16, False),
+                 ("read", "坐著看書", 4, 18, False),
+                 ("dance", "扭來扭去跳舞", 4, 6, False),
+                 ("wave", "揮手打招呼", 4, 7, False),
+                 ("sneeze", "打噴嚏", 4, 10, True),
+                 ("think", "托著下巴想事情", 4, 20, True),
+                 ("exercise", "開合跳做體操", 4, 7, False),
+                 ("look", "東張西望", 4, 14, False)]
+DAILY_SWAP = {"tooth": {"nap": ("lounge", "躺著放空聽歌")}}
+# 會一直重複播的動作要播幾秒（沒寫的照格數算）
+ACTION_SECS = {"chair": 10, "nap": 14, "lounge": 10, "read": 10, "dance": 5, "wave": 3, "exercise": 5,
+               "bask": 10, "hide": 7, "loaf": 12, "belly": 6, "scratch": 4, "floss": 5, "mirror": 5}
+ACTION_ZZZ = {"nap": (22, 14)}        # 這些動作頭上要飄 z（程式畫，跟睡覺一樣）
+TAG_COLOR = {"gecko": COLLAR, "cat": COLLAR_CAT, "tooth": TCOL}
+
+
+def all_actions(species):
+    """這個角色的全部動作：自己的招牌動作＋日常動作"""
+    acts = [(a, lb, n, h, o, False) for a, lb, n, h, o in ACTIONS[species]]
+    for a, lb, n, h, o in DAILY_ACTIONS:
+        a, lb = DAILY_SWAP.get(species, {}).get(a, (a, lb))
+        acts.append((a, lb, n, h, o, True))
+    return acts
+
+
+def tag_after(img, species, dy):
+    """項圈（名字）這一格還看得到嗎？看不到 → None；整隻左右移過 → 名字跟著移"""
+    x, y, w, h = TOOTH_BAND if species == "tooth" else COLLAR_RECT
+    if FRAME_INFO.get("rot"):
+        return None
+    x += FRAME_INFO.get("shift", 0)
+    col, px, hit = TAG_COLOR[species], img.load(), 0
+    for yy in range(y + dy, y + dy + h):
+        for xx in range(x, x + w):
+            if 0 <= xx < N and 0 <= yy < N and px[xx, yy] == col:
+                hit += 1
+    if hit < w * h * 0.55:
+        return None
+    return [x, y, w, h]
 
 if __name__ == "__main__":
     out = sys.argv[1]
@@ -2045,8 +2693,18 @@ if __name__ == "__main__":
                 "tag_color": [255, 236, 205], "zzz": list(ZZZ_PT), "dy": {}, "anchors": {}}
         if species == "tooth":
             meta.update({"zzz": None, "sleep_is_spin": True, "tag_frames": {}})
-        meta["actions"] = [{"id": a, "label": lb, "frames": n, "hold": h, "once": o}
-                           for a, lb, n, h, o in ACTIONS[species]]
+        meta["actions"] = []
+        for a, lb, n, h, o, daily in all_actions(species):
+            info = {"id": a, "label": lb, "frames": n, "hold": h, "once": o}
+            if a in ACTION_SECS:
+                info["secs"] = ACTION_SECS[a]
+            if a in ACTION_ZZZ:
+                info["zzz"] = list(ACTION_ZZZ[a])
+            if daily:
+                info["daily"] = True
+            meta["actions"].append(info)
+        meta.setdefault("tag_frames", {})
+        meta["rot"] = {}
         for acc in ("base", "overear", "wired"):
             for outfit in OUTFITS:
                 folder = f"{out}/{species}/" + (acc if outfit == "none" else f"{acc}_{outfit}")
@@ -2064,12 +2722,19 @@ if __name__ == "__main__":
                         img.save(f"{folder}/{st}_{k}.png")
                         meta["dy"][f"{st}_{k}"] = dy
                         meta["anchors"][f"{st}_{k}"] = anchors
-                for st, _label, n, _hold, _once in ACTIONS[species]:
+                for st, _label, n, _hold, _once, _daily in all_actions(species):
                     for k in range(n):
                         img, dy, anchors = gecko(st, k, acc, outfit, species)
                         img.save(f"{folder}/{st}_{k}.png")
-                        meta["dy"][f"{st}_{k}"] = dy
-                        meta["anchors"][f"{st}_{k}"] = anchors
+                        key = f"{st}_{k}"
+                        meta["dy"][key] = dy
+                        meta["anchors"][key] = anchors
+                        if FRAME_INFO.get("rot"):
+                            meta["rot"][key] = FRAME_INFO["rot"]
+                        if acc == "base" and outfit == "none":       # 名字的位置照最基本的造型算
+                            tag = tag_after(img, species, dy)
+                            if tag != list(meta["tag"]):
+                                meta["tag_frames"][key] = tag
         with open(f"{out}/{species}/meta.json", "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=1)
     make_chest(f"{out}/items")

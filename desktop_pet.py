@@ -30,6 +30,7 @@ import py_compile
 import subprocess
 import ssl
 import datetime
+from collections.abc import Mapping
 import re
 import html
 from pathlib import Path
@@ -1924,6 +1925,7 @@ def read_say_file():
 SPOTIFY_IDLE_TITLES = ("spotify", "advertisement", "spotify free", "spotify premium")
 MEDIA_KEYS = {"playpause": 0xB3, "next": 0xB0, "prev": 0xB1}
 MUSIC_MOVES = {"gecko": "tail_wiggle", "cat": "knead", "tooth": "brush"}   # 聽歌時的專屬動作
+NAP_CHANCE = 0.3                 # 想睡覺的時候，有多少機會躺下來蓋被子睡（v1.28 日常動作）
 MUSIC_MOVE_NAMES = {"gecko": "跟著節拍甩尾巴", "cat": "前腳踩踩打拍子", "tooth": "拿牙刷當麥克風唱歌"}
 SLEEP_TIMER_CHOICES = (15, 30, 45, 60, 90)
 EAR_PAUSE_RESET = 180                       # 音樂停超過 3 分鐘，耳朵休息提醒就重新計時
@@ -6145,25 +6147,46 @@ def frame_no(path):
     return int(tail) if tail.isdigit() else 0
 
 
+class LazyFrames(Mapping):
+    """一個造型資料夾的動作圖片：用到哪個動作才讀進來（v1.28 每隻角色 16 個動作 × 18 種造型，
+    全部一開始就讀會多吃好幾百 MB 記憶體）。用起來跟 {動作: [圖, 圖…]} 一樣。"""
+
+    def __init__(self, groups):
+        self.groups = {st: sorted(files, key=frame_no) for st, files in groups.items()}
+        self.cache = {}
+
+    def __getitem__(self, state):
+        if state not in self.cache:
+            if state not in self.groups:
+                raise KeyError(state)
+            mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
+            frames = []
+            for f in self.groups[state]:
+                pm = QPixmap(str(f))
+                if not pm.isNull():
+                    frames.append(pm.scaled(SIZE, SIZE, Qt.KeepAspectRatio, mode))
+                    FRAME_SRC[frames[-1].cacheKey()] = str(f)
+            self.cache[state] = frames
+        return self.cache[state]
+
+    def __contains__(self, state):
+        return state in self.groups
+
+    def __iter__(self):
+        return iter(self.groups)
+
+    def __len__(self):
+        return len(self.groups)
+
+
 def load_folder(folder: Path):
-    """讀取 <動作>_<編號>.png；新動作（例如 tail_wiggle_0.png）放進資料夾就會自動讀到"""
-    sprites = {}
-    mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
+    """讀取 <動作>_<編號>.png；新動作（例如 tail_wiggle_0.png）放進資料夾就會自動讀到（用到才真的讀圖）"""
     groups = {}
     for f in folder.glob("*.png"):
         state, _, num = f.stem.rpartition("_")
         if state and num.isdigit():
             groups.setdefault(state, []).append(f)
-    for state, files in groups.items():
-        frames = []
-        for f in sorted(files, key=frame_no):
-            pm = QPixmap(str(f))
-            if not pm.isNull():
-                frames.append(pm.scaled(SIZE, SIZE, Qt.KeepAspectRatio, mode))
-                FRAME_SRC[frames[-1].cacheKey()] = str(f)
-        if frames:
-            sprites[state] = frames
-    return sprites
+    return LazyFrames(groups)
 
 
 def load_variants(char=None):
@@ -7476,7 +7499,10 @@ class Pet(QWidget):
         if not a or self.hatch or self.state in ("drag", "fall", "faint"):
             return False
         frames = a.get("frames", 4) * a.get("hold", 6)
-        secs = frames / FPS + 0.7 if a.get("once") else max(2.0, frames * 3 / FPS)
+        if a.get("once"):
+            secs = frames / FPS + 0.7
+        else:                                                   # 坐椅子、睡午覺這種慢動作：照 meta 寫的秒數
+            secs = float(a["secs"]) if a.get("secs") else max(2.0, frames * 3 / FPS)
         self.set_state(aid, secs)
         self.idle_time = 0
         return True
@@ -7517,6 +7543,9 @@ class Pet(QWidget):
             self.set_state("happy", 1.0)                             # 心情很好：偶爾開心跳一下
             return
         if self.music_playing() and S["music_dance"] and random.random() < 0.35:
+            if self.action("dance") and random.random() < 0.25 and self.do_action("dance"):
+                self.note_burst(2)                                   # v1.28：跟著音樂扭來扭去跳舞
+                return
             if random.random() < 0.6 and self.music_move():          # 專屬的聽歌動作
                 return
             self.set_state("happy", 1.2)                             # 聽到喜歡的歌跳一下
@@ -7527,7 +7556,10 @@ class Pet(QWidget):
         if self.meta.get("sleep_is_spin") and random.random() < 0.2:
             self.set_state("sleep", random.uniform(2, 4))          # 齒：原地轉圈圈
         elif self.idle_time > SLEEP_AFTER * FPS * self.sleepiness() and random.random() < 0.5:
-            self.set_state("sleep")
+            if self.action("nap") and random.random() < NAP_CHANCE:
+                self.do_action("nap")                                # 有時候躺下來蓋被子睡
+            else:
+                self.set_state("sleep")
         elif self.state == "idle" and random.random() < (0.85 if self.night_owl() else 0.6):
             self.set_state("walk", random.uniform(2, 6))
         else:
@@ -7698,7 +7730,7 @@ class Pet(QWidget):
             if not sprites:
                 continue
             for st in states:
-                if st and st in sprites:
+                if st and st in sprites and sprites[st]:     # 用到才讀圖；讀不到（壞掉的圖）就找下一個
                     return sprites[st], st
         return None, None
 
@@ -10183,6 +10215,14 @@ class Pet(QWidget):
                     px_ = iw - px_
                 ox = (SIZE - pm.width()) / 2
                 oy = SIZE - pm.height()
+                rot = self.meta.get("rot", {}).get(key)
+                if rot:                                     # 躺著的動作：配件跟著轉（往左走時圖翻過來，所以反方向轉）
+                    p.save()
+                    p.translate(ox + ax * scale, oy + ay * scale)
+                    p.rotate(-rot * (1 if self.direction > 0 else -1))
+                    p.drawPixmap(QPointF(-px_ * scale, -py_ * scale), ipm)
+                    p.restore()
+                    continue
                 x = ox + (ax - px_) * scale
                 if slot == "hand":
                     x = self.clamp_hand_x(aid, x, self.direction < 0)
@@ -10200,8 +10240,8 @@ class Pet(QWidget):
             p.setBrush(QColor(160, 215, 250))
             p.drawPath(drop)
 
-        zzz = self.meta.get("zzz")
-        if self.state == "sleep" and zzz:
+        zzz = self.meta.get("zzz") if self.state == "sleep" else (act or {}).get("zzz")   # 睡午覺的動作也會飄 z
+        if zzz and (self.state == "sleep" or act):
             pt = self.sprite_to_screen(pm, zzz[0], zzz[1] + dy)
             p.setPen(QColor(90, 110, 220))
             for i, fs in enumerate((12, 15, 18)):
@@ -10352,9 +10392,12 @@ def build_menu(pet: Pet, updater=None, parent=None):
         act.triggered.connect(func)
         menu.addAction(act)
     acts = pet.actions()
-    if acts:
-        act_menu = menu.addMenu(f"{char_name(pet.character)}的招牌動作")
-        for a in acts:
+    for title, group in ((f"{char_name(pet.character)}的招牌動作", [a for a in acts if not a.get("daily")]),
+                         ("日常小動作（坐椅子、睡午覺…）", [a for a in acts if a.get("daily")])):
+        if not group:
+            continue
+        act_menu = menu.addMenu(title)
+        for a in group:
             qa = QAction(a.get("label", a["id"]), act_menu)
             qa.triggered.connect(lambda _=False, aid=a["id"]: pet.do_action(aid))
             act_menu.addAction(qa)
