@@ -130,6 +130,17 @@ DEFAULT_SETTINGS = {
                   ["記事本", "notepad.exe"]],
     "_shortcuts 說明": "右鍵 → 快速開啟。格式 [名稱, 網址或程式路徑]；路徑用 / 就好，例如 C:/Program Files/MATLAB/R2024b/bin/matlab.exe",
     "say_inbox": True,
+    "spotify_enabled": True,
+    "_spotify 說明": "連結 Spotify 電腦版（不用登入）：偵測正在播的歌、跟著音樂搖擺飄音符、右鍵控制播放。只看 Spotify 自己的視窗標題，不存檔",
+    "spotify_announce": True,
+    "_spotify_announce 說明": "換歌時在頭上說出歌名（專注模式中不說）",
+    "music_dance": True,
+    "spotify_focus_playlist": "",
+    "_spotify_focus_playlist 說明": "專注時要聽的歌單：在 Spotify 對歌單按「分享 → 複製連結」，貼在這裡（https://open.spotify.com/playlist/...）",
+    "spotify_focus_open": True,
+    "_spotify_focus_open 說明": "開始專注時，如果音樂沒在播，就幫你打開上面的專注歌單",
+    "spotify_pause_on_break": False,
+    "_spotify_pause_on_break 說明": "true = 專注完一輪要休息時，自動把音樂暫停",
     "_say_inbox 說明": "其他程式把文字寫進 say.txt，寵物就會說出來（例如 MATLAB 跑完模擬通知你），說明見 README",
 }
 
@@ -1253,6 +1264,100 @@ def read_say_file():
     return " ".join(text.split())[:200]
 
 
+# ======================= Spotify（不用登入：讀 Spotify 視窗標題＋多媒體鍵）=======================
+# Spotify 電腦版播放時，視窗標題會是「歌手 - 歌名」，暫停時是「Spotify」「Spotify Premium」之類。
+# 只在記憶體裡看 Spotify 自己的視窗標題，不看其他程式、不存檔、不上傳。
+SPOTIFY_IDLE_TITLES = ("spotify", "advertisement", "spotify free", "spotify premium")
+MEDIA_KEYS = {"playpause": 0xB3, "next": 0xB0, "prev": 0xB1}
+MUSIC_LINES = {"gecko": "這首讓我的尾巴也想跟著擺～",
+               "cat": "喵～這首好聽，再放一次？",
+               "tooth": "聽音樂好開心，露出白白的牙齒！"}
+
+
+def parse_spotify_titles(titles):
+    """從 Spotify 的視窗標題判斷：None＝沒開；playing False＝暫停；True＝播放中（附歌手、歌名）"""
+    titles = [t.strip() for t in titles if t and t.strip()]
+    if not titles:
+        return None
+    for t in titles:
+        if " - " in t and t.lower() not in SPOTIFY_IDLE_TITLES and not t.lower().startswith("spotify"):
+            artist, title = t.split(" - ", 1)
+            return {"playing": True, "artist": artist.strip(), "title": title.strip()}
+    if any(t.lower().startswith(("spotify", "advertisement")) for t in titles):
+        return {"playing": False, "artist": "", "title": ""}
+    return None
+
+
+def spotify_window_titles():
+    """Spotify.exe 的視窗標題（只有 Windows）"""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        names, titles = {}, []
+
+        def proc_name(pid):
+            if pid not in names:
+                name = ""
+                h = kernel32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+                if h:
+                    buf = ctypes.create_unicode_buffer(520)
+                    size = wintypes.DWORD(520)
+                    if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                        name = os.path.basename(buf.value).lower()
+                    kernel32.CloseHandle(h)
+                names[pid] = name
+            return names[pid]
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n:
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if proc_name(pid.value) == "spotify.exe":
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    user32.GetWindowTextW(hwnd, buf, n + 1)
+                    titles.append(buf.value)
+            return True
+        user32.EnumWindows(each, 0)
+        return titles
+    except Exception:
+        return []
+
+
+def spotify_now_playing():
+    return parse_spotify_titles(spotify_window_titles())
+
+
+def media_key(name):
+    """按一下鍵盤上的多媒體鍵（播放／暫停、下一首、上一首）。只在 Windows 有效。"""
+    vk = MEDIA_KEYS.get(name)
+    if vk is None or sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.keybd_event(vk, 0, 1, 0)                   # KEYEVENTF_EXTENDEDKEY
+        user32.keybd_event(vk, 0, 1 | 2, 0)               # + KEYEVENTF_KEYUP
+        return True
+    except Exception:
+        return False
+
+
+def spotify_uri(link):
+    """把歌單的分享連結 https://open.spotify.com/playlist/xxx 換成 spotify:playlist:xxx（直接在 App 裡打開）"""
+    import re
+    link = str(link or "").strip()
+    if link.startswith("spotify:"):
+        return link
+    m = re.match(r"https?://open\.spotify\.com/(?:intl-[\w-]+/)?(playlist|album|track|artist|show|episode)/([A-Za-z0-9]+)",
+                 link)
+    return f"spotify:{m.group(1)}:{m.group(2)}" if m else ""
+
+
 # ======================= 配件與背包 =======================
 ACC_DIR = SPRITE_DIR / "accessories"
 SLOT_NAMES = {"head": "頭上", "face": "臉上", "neck": "脖子", "hand": "手上"}
@@ -1840,6 +1945,9 @@ class Pet(QWidget):
         self.cpu_hist = []
         self.busy = False
         self.busy_said = 0.0
+        self.music = None                          # Spotify：None 沒開／{"playing", "artist", "title"}
+        self.last_song = None
+        self.notes = []                            # 跟著音樂飄的音符
         saved = load_json(STATE_FILE, {}).get("focus")
         if saved and saved.get("end", 0) > time.time() and saved.get("mode") in ("focus", "break"):
             self.focus = saved
@@ -1877,7 +1985,8 @@ class Pet(QWidget):
         return (f"{char_name(self.character)}（桌面寵物 v{VERSION}）\n音訊裝置：{self.device_name or '(偵測不到)'}\n"
                 f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）\n"
                 f"{S['weather_city']}氣溫：{temp} → {OUTFIT_NAMES[self.outfit]}\n"
-                f"親密度 ♥ {self.affection()}")
+                f"親密度 ♥ {self.affection()}"
+                + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
 
     # ---------- 切換角色（孵蛋動畫）----------
     def switch_character(self, char):
@@ -1910,6 +2019,7 @@ class Pet(QWidget):
         self.save_focus()
         self.set_state("happy", 1.2)
         self.update_focus()
+        self.open_focus_playlist(auto=True)
 
     def stop_focus(self):
         self.focus = None
@@ -1989,6 +2099,9 @@ class Pet(QWidget):
             self.badge.hide()
 
     def finish_focus_round(self):
+        if S["spotify_enabled"] and S["spotify_pause_on_break"] and self.music_playing():
+            media_key("playpause")                               # 休息時間把音樂暫停
+            self.music = dict(self.music, playing=False)
         minutes = self.focus.get("minutes", S["focus_minutes"])
         away, distract = self.focus.get("away", 0), self.focus.get("distract", 0)
         st = load_json(STATE_FILE, {})
@@ -2351,6 +2464,85 @@ class Pet(QWidget):
         self.speak(text, seconds=max(8.0, min(25.0, len(text) * 0.35)))
         return text
 
+    # ---------- Spotify ----------
+    def music_playing(self):
+        return bool(S["spotify_enabled"] and self.music and self.music.get("playing"))
+
+    def check_music(self):
+        self.on_music(spotify_now_playing() if S["spotify_enabled"] else None)
+
+    def on_music(self, info):
+        """偵測到 Spotify 的播放狀態；換歌時說出歌名（專注中、喝水提醒中不打擾）"""
+        self.music = info
+        if not (info and info.get("playing")):
+            return None
+        song = (info["artist"], info["title"])
+        if song == self.last_song:                                  # 同一首（包含暫停後繼續播）不重複說
+            return None
+        self.last_song = song
+        if S["spotify_announce"] and not self.focusing() and not self.hatch \
+                and not (self.bubble.isVisible() and self.bubble.on_click):
+            line = f"♪ {info['title']}" + (f" — {info['artist']}" if info["artist"] else "")
+            if random.random() < 0.3:
+                line += "\n" + MUSIC_LINES.get(self.character, "")
+            self.speak(line, seconds=5)
+        if self.on_status_changed:
+            self.on_status_changed()
+        return "new_song"
+
+    def music_control(self, key):
+        ok = media_key(key)
+        if ok and key == "playpause" and self.music:
+            self.music = dict(self.music, playing=not self.music.get("playing"))
+        if not ok:
+            self.speak("這個功能要在 Windows 上、Spotify 開著的時候才能用", seconds=4)
+        else:
+            self.set_state("happy", 1.0)
+        QTimer.singleShot(1500, self.check_music)                    # 等 Spotify 換好歌再看一次
+        return ok
+
+    def open_focus_playlist(self, auto=False):
+        """打開設定好的專注歌單（auto＝開始專注時自動打開，音樂已經在播就不打擾）"""
+        uri = spotify_uri(S["spotify_focus_playlist"])
+        if not S["spotify_enabled"] or not uri or (auto and (not S["spotify_focus_open"] or self.music_playing())):
+            return False
+        ok = open_target(uri)
+        if ok:
+            self.speak("幫你打開專注歌單了 ♪ 按播放就開始囉", seconds=5)
+        return ok
+
+    def update_notes(self):
+        if self.music_playing() and S["music_dance"] and not self.hatch and self.frame % 22 == 0 \
+                and self.state not in ("drag", "fall"):
+            side = random.choice((-1, 1))
+            self.notes.append({"x": side * random.uniform(0.25, 0.38), "y": 0.0, "age": 0,
+                               "ch": random.choice("♪♫"), "drift": side * random.uniform(0.001, 0.003)})
+        for n in self.notes:
+            n["age"] += 1
+            n["y"] += 0.007
+            n["x"] += n["drift"]
+        self.notes = [n for n in self.notes if n["age"] < 60]
+
+    def paint_notes(self, p):
+        if not self.notes:
+            return
+        color = BUBBLE_COLORS.get(self.character, QColor(120, 120, 140))
+        font = QFont("Segoe UI Symbol")
+        font.setPixelSize(max(12, int(SIZE * 0.22)))
+        font.setBold(True)
+        p.save()
+        p.setFont(font)
+        for n in self.notes:
+            p.setOpacity(1.0 if n["age"] < 30 else max(0.0, 1 - (n["age"] - 30) / 30))
+            fs = font.pixelSize()
+            x = min(SIZE - fs * 0.8, max(0.0, SIZE / 2 + n["x"] * SIZE))   # 不要飄出視窗被切掉
+            y = SIZE * 0.25 - n["y"] * SIZE
+            p.setPen(QColor(255, 255, 255))
+            p.drawText(QPointF(x + 1, y + 1), n["ch"])
+            p.setPen(color)
+            p.drawText(QPointF(x, y), n["ch"])
+        p.restore()
+
     # ---------- 位置 ----------
     def screen_geo(self):
         scr = self.screen() or QApplication.primaryScreen()
@@ -2396,6 +2588,9 @@ class Pet(QWidget):
         if acts and self.state not in [a["id"] for a in acts] and random.random() < 0.25:
             self.do_action(random.choice(acts)["id"])               # 做一個自己的招牌動作
             return
+        if self.music_playing() and S["music_dance"] and random.random() < 0.2:
+            self.set_state("happy", 1.2)                             # 聽到喜歡的歌跳一下
+            return
         if self.busy and random.random() < 0.6:
             self.set_state("walk", random.uniform(2, 4))             # 電腦很忙 → 跟著忙來忙去
             return
@@ -2421,6 +2616,7 @@ class Pet(QWidget):
                 self.bubble.follow()
         if self.hearts:
             self.update_hearts()
+        self.update_notes()
         geo = self.screen_geo()
         x, y = self.x(), self.y()
         ground = self.ground_y()
@@ -2505,6 +2701,7 @@ class Pet(QWidget):
         else:
             self.paint_character(p)
             self.paint_hearts(p)
+            self.paint_notes(p)
         p.end()
 
     def paint_egg(self, p, name, dx=0.0, dy=0.0, scale=1.0, opacity=1.0, rot=0.0):
@@ -2564,6 +2761,8 @@ class Pet(QWidget):
         p.save()
         p.setOpacity(opacity)
         p.translate(0, oy)
+        if self.music_playing() and S["music_dance"] and self.state == "idle":
+            p.translate(0, -SIZE / 64 * 1.5 * ((self.frame // 8) % 2))    # 跟著音樂點頭
 
         act = self.action(st) if st not in STATES else None
         if act:                                         # 專屬動作：照 meta 的速度播，只播一次的停在最後一格
@@ -2706,6 +2905,38 @@ def build_menu(pet: Pet, updater=None, parent=None):
         water = QAction(f"我喝了一杯水（今天 {pet.water_today()}/{int(S['water_goal'])} 杯）", menu)
         water.triggered.connect(pet.drink)
         menu.addAction(water)
+    if S["spotify_enabled"]:
+        mu = menu.addMenu("音樂（Spotify）")
+        m = pet.music
+        now = (f"正在播：{m['title']} — {m['artist']}" if m and m.get("playing") else
+               "Spotify 暫停中" if m else "沒有偵測到 Spotify 電腦版")
+        info = QAction(now, mu)
+        info.setEnabled(False)
+        mu.addAction(info)
+        mu.addSeparator()
+        for label, key in (("播放／暫停", "playpause"), ("下一首", "next"), ("上一首", "prev")):
+            qa = QAction(label, mu)
+            qa.triggered.connect(lambda _=False, k=key: pet.music_control(k))
+            mu.addAction(qa)
+        mu.addSeparator()
+        op = QAction("打開 Spotify", mu)
+        op.triggered.connect(lambda: open_target("spotify:"))
+        mu.addAction(op)
+        if spotify_uri(S["spotify_focus_playlist"]):
+            fp = QAction("打開專注歌單", mu)
+            fp.triggered.connect(lambda: pet.open_focus_playlist())
+        else:
+            fp = QAction("設定專注歌單（貼到設定檔的 spotify_focus_playlist）", mu)
+            fp.triggered.connect(lambda: os.startfile(str(SETTINGS_FILE)) if hasattr(os, "startfile") else None)
+        mu.addAction(fp)
+        mu.addSeparator()
+        for key, label in (("spotify_announce", "換歌時說出歌名"), ("music_dance", "跟著音樂搖擺、飄音符"),
+                           ("spotify_focus_open", "開始專注時打開專注歌單"),
+                           ("spotify_pause_on_break", "專注完要休息時暫停音樂")):
+            tg = QAction(label, mu, checkable=True)
+            tg.setChecked(bool(S[key]))
+            tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
+            mu.addAction(tg)
     shortcuts = [sc for sc in S.get("shortcuts") or [] if isinstance(sc, (list, tuple)) and len(sc) >= 2]
     sc_menu = menu.addMenu("快速開啟")
     for name, target in ((str(sc[0]), sc[1]) for sc in shortcuts):
@@ -2817,7 +3048,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
     auto.triggered.connect(lambda on: set_autostart(on))
     set_menu.addAction(auto)
     for key, label in (("chatter_enabled", "偶爾說說話（對話泡泡）"), ("water_enabled", "喝水提醒"),
-                       ("cpu_sense", "電腦忙碌感應（冒汗）"), ("say_inbox", "讓其他程式透過 say.txt 叫我說話")):
+                       ("cpu_sense", "電腦忙碌感應（冒汗）"), ("say_inbox", "讓其他程式透過 say.txt 叫我說話"),
+                       ("spotify_enabled", "連結 Spotify（偵測正在播的歌）")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
@@ -2970,6 +3202,9 @@ def main():
         say_timer = QTimer(app)
         say_timer.timeout.connect(pet.check_say)
         say_timer.start(2000)
+        music_timer = QTimer(app)                     # Spotify 正在播什麼（每 3 秒看一次）
+        music_timer.timeout.connect(pet.check_music)
+        music_timer.start(3000)
 
     # 更新完第一次啟動 → 跳出更新內容
     pend = pending_changes()

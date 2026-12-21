@@ -504,6 +504,90 @@ if st_backup6 is None:
 else:
     st_file.write_text(st_backup6, encoding="utf-8")
 
+# v1.9.0 Spotify：從視窗標題判斷播放狀態、歌單連結轉換、換歌說歌名（同一首不重複）、飄音符、專注時打開歌單、休息時暫停
+P = d.parse_spotify_titles
+check(P([]) is None and P(["Default IME", "MSCTFIME UI"]) is None, "沒開 Spotify 要回傳 None")
+check(P(["Spotify Premium", "Default IME"]) == {"playing": False, "artist": "", "title": ""}, "Spotify 暫停判斷錯誤")
+check(P(["Spotify Free"])["playing"] is False and P(["Advertisement"])["playing"] is False, "廣告／免費版暫停判斷錯誤")
+now = P(["GDI+ Window (Spotify.exe)", "YOASOBI - アイドル"])
+check(now == {"playing": True, "artist": "YOASOBI", "title": "アイドル"}, f"正在播放解析錯誤 {now}")
+check(P(["Queen - Bohemian Rhapsody - Remastered 2011"])["title"] == "Bohemian Rhapsody - Remastered 2011", "歌名有 - 時解析錯誤")
+check(d.spotify_uri("https://open.spotify.com/playlist/37i9dQZF1DX8Uebhn9wzrS?si=abc") == "spotify:playlist:37i9dQZF1DX8Uebhn9wzrS",
+      "歌單連結轉換錯誤")
+check(d.spotify_uri("https://open.spotify.com/intl-ja/album/1ATL5GLyefJaxhQzSPVrLX") == "spotify:album:1ATL5GLyefJaxhQzSPVrLX",
+      "國際版連結轉換錯誤")
+check(d.spotify_uri("spotify:track:abc") == "spotify:track:abc" and d.spotify_uri("https://example.com") == "", "URI 轉換錯誤")
+check(d.spotify_window_titles() == [] or isinstance(d.spotify_window_titles(), list), "讀 Spotify 視窗失敗")
+check(d.media_key("nope") is False, "不存在的多媒體鍵要回傳 False")
+
+pet.bubble.hide()
+pet.focus, pet.music, pet.last_song, pet.notes = None, None, None, []
+song = {"playing": True, "artist": "測試歌手", "title": "測試的歌"}
+check(pet.on_music(dict(song)) == "new_song" and "測試的歌" in pet.bubble.text, "換歌時沒有說歌名")
+pet.bubble.hide()
+pet.on_music({"playing": False, "artist": "", "title": ""})
+check(pet.on_music(dict(song)) is None and not pet.bubble.isVisible(), "暫停後繼續播同一首不該再說一次")
+pet.focus = {"mode": "focus", "minutes": 25, "end": time.time() + 600}
+check(pet.on_music({"playing": True, "artist": "A", "title": "專注中換歌"}) == "new_song" and not pet.bubble.isVisible(),
+      "專注中換歌不該冒泡泡")
+pet.focus = None
+check(pet.music_playing() and "專注中換歌" in pet.status_text(), "系統匣提示沒有顯示正在播的歌")
+pet.state, pet.frame = "idle", 0
+for _ in range(120):
+    pet.tick()
+check(pet.notes, "播音樂時沒有飄音符")
+pet.repaint()
+check(not pet.grab().toImage().isNull(), "音符畫不出來")
+d.save_setting("music_dance", False)
+pet.notes = []
+for _ in range(120):
+    pet.tick()
+check(not pet.notes, "關掉跟著音樂搖擺後還在飄音符")
+d.save_setting("music_dance", True)
+pet.on_music(None)
+pet.notes = []
+for _ in range(120):
+    pet.tick()
+check(not pet.notes and not pet.music_playing(), "Spotify 關掉後還在飄音符")
+
+opened, keys = [], []
+d.idle_seconds = lambda: 0.0                       # 人在電腦前（前面的測試改成過「不在」）
+real_open, real_key = d.open_target, d.media_key
+d.open_target = lambda t: opened.append(t) or True
+d.media_key = lambda k: keys.append(k) or True
+d.save_setting("spotify_focus_playlist", "https://open.spotify.com/playlist/37i9dQZF1DX8Uebhn9wzrS?si=x")
+pet.music = None
+pet.start_focus(25)
+check(opened == ["spotify:playlist:37i9dQZF1DX8Uebhn9wzrS"], f"開始專注時沒有打開專注歌單 {opened}")
+pet.stop_focus()
+pet.music = dict(song)
+opened.clear()
+pet.start_focus(25)
+check(not opened, "音樂已經在播時不該再打開歌單")
+d.save_setting("spotify_pause_on_break", True)
+pet.focus["end"] = time.time() - 1
+pet.update_focus()
+check(keys == ["playpause"] and pet.focus and pet.focus["mode"] == "break", f"休息時沒有暫停音樂 {keys}")
+pet.stop_focus()
+for w in list(d._OPEN_WINDOWS):
+    w.close()
+keys.clear()
+pet.music = dict(song)
+check(pet.music_control("next") and keys == ["next"], "下一首失敗")
+check(pet.music_control("playpause") and pet.music["playing"] is False, "暫停後狀態沒有更新")
+d.open_target, d.media_key = real_open, real_key
+d.save_setting("spotify_pause_on_break", False)
+d.save_setting("spotify_focus_playlist", "")
+menu = d.build_menu(pet)
+titles = [m.text() for m in menu.actions()]
+check("音樂（Spotify）" in titles, f"右鍵選單沒有 Spotify：{titles}")
+pet.music, pet.notes = None, []
+pet.bubble.hide()
+if st_backup6 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup6, encoding="utf-8")
+
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
     sf.unlink(missing_ok=True)
