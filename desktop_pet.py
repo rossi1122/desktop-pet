@@ -55,6 +55,8 @@ REPO = "rossi1122/desktop-pet"
 BRANCH = "main"
 RAW_VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/version.json"
 ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
+API_URL = f"https://api.github.com/repos/{REPO}"
+ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
 PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git"}
 
@@ -242,19 +244,38 @@ def set_autostart(enable: bool):
 
 
 # ======================= 自動更新 =======================
+def gh_get(url, accept, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": "desktop-pet", "Accept": accept,
+                                               "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
 def fetch_remote_version():
+    """先問 GitHub API 最新的 commit，再讀那個 commit 的 version.json（不會被 CDN 快取卡住）；
+    API 失敗（例如超過每小時次數）才改用 raw 檔案。回傳的 dict 會帶 _sha。"""
+    try:
+        sha = gh_get(f"{API_URL}/commits/{BRANCH}", "application/vnd.github.sha").decode().strip()
+        if len(sha) >= 7:
+            raw = gh_get(f"{API_URL}/contents/version.json?ref={sha}", "application/vnd.github.raw")
+            info = json.loads(raw.decode("utf-8"))
+            info["_sha"] = sha
+            return info
+    except Exception as err:
+        print("[更新] GitHub API 失敗，改用 raw 檔案：", err)
     req = urllib.request.Request(f"{RAW_VERSION_URL}?t={int(time.time())}",
                                  headers={"Cache-Control": "no-cache", "User-Agent": "desktop-pet"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
-def download_and_apply(remote_version):
+def download_and_apply(remote_version, sha=None):
     """下載新版 → 檢查 → 備份目前版本 → 覆蓋。成功回傳 True。"""
     tmp = Path(tempfile.mkdtemp(prefix="desktop-pet-"))
     try:
         zpath = tmp / "update.zip"
-        req = urllib.request.Request(ZIP_URL, headers={"User-Agent": "desktop-pet"})
+        url = ZIP_BY_SHA.format(repo=REPO, sha=sha) if sha else ZIP_URL
+        req = urllib.request.Request(url, headers={"User-Agent": "desktop-pet"})
         with urllib.request.urlopen(req, timeout=60) as r, open(zpath, "wb") as f:
             shutil.copyfileobj(r, f)
         with zipfile.ZipFile(zpath) as z:
@@ -327,7 +348,9 @@ class Updater(QObject):
             if rv == state.get("skip_version") and not manual:
                 return
             print(f"[更新] 發現新版本 v{rv}，下載中…")
-            if download_and_apply(rv):
+            if manual:
+                self.status.emit(f"發現新版本 v{rv}，下載中…")
+            if download_and_apply(rv, remote.get("_sha")):
                 self.updated.emit(rv)
         except Exception as err:          # 網路不通等狀況：安靜地等下次再試
             print("[更新] 失敗：", err)
