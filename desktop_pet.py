@@ -35,7 +35,7 @@ from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGro
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
-                               QScrollArea, QFrame)
+                               QScrollArea, QFrame, QFileDialog)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -151,6 +151,16 @@ DEFAULT_SETTINGS = {
     "spotify_api_nowplaying": True,
     "_spotify_api_nowplaying 說明": "連結帳號後，用手機或其他裝置放 Spotify 時寵物也知道在播什麼",
     "spotify_weekly_report": True,
+    "youtube_enabled": True,
+    "youtube_channels": [],
+    "_youtube_channels 說明": "要追蹤新影片的 YouTube 頻道，右鍵 → YouTube → 追蹤的頻道 可以貼網址加入或從 Google Takeout 匯入",
+    "youtube_check_minutes": 30,
+    "youtube_focus_url": "",
+    "_youtube_focus_url 說明": "專注時要聽的 YouTube／YouTube Music 歌單網址（沒設定 Spotify 專注歌單時才會用）",
+    "focus_music_source": "auto",
+    "_focus_music_source 可用值": "auto(有 Spotify 歌單用 Spotify，否則用 YouTube) / spotify / youtube / none",
+    "hide_on_fullscreen": True,
+    "_hide_on_fullscreen 說明": "全螢幕看影片、玩遊戲、簡報時寵物自動躲起來，退出全螢幕就回來（只判斷視窗大小，不看內容）",
     "_spotify_weekly_report 說明": "連結帳號後，每週日晚上 8 點後提醒你看「最近常聽的音樂」報告",
     "_spotify_pause_on_break 說明": "true = 專注完一輪要休息時，自動把音樂暫停",
     "_say_inbox 說明": "其他程式把文字寫進 say.txt，寵物就會說出來（例如 MATLAB 跑完模擬通知你），說明見 README",
@@ -1424,6 +1434,153 @@ def spotify_uri(link):
     return f"spotify:{m.group(1)}:{m.group(2)}" if m else ""
 
 
+# ======================= YouTube（不用登入）=======================
+# 新影片通知用 YouTube 官方的頻道 RSS（公開資料，不用帳號）；播放控制用鍵盤多媒體鍵（瀏覽器裡的 YouTube 也聽得到）。
+YT_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+YT_WATCH = "https://www.youtube.com/watch?v={}"
+YT_MAX_CHANNELS = 40                      # RSS 一次最多追蹤幾個頻道（太多會被 YouTube 擋）
+
+
+def yt_channel_id(text):
+    """從網址或文字裡找出頻道 ID（UC 開頭、24 個字元）"""
+    import re
+    m = re.search(r"(UC[\w-]{22})(?![\w-])", str(text or ""))
+    return m.group(1) if m else ""
+
+
+def parse_yt_feed(raw):
+    """解析頻道 RSS → {"channel": 頻道名, "videos": [{"id", "title", "author", "published"}]}"""
+    import xml.etree.ElementTree as ET
+    ns = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+    root = ET.fromstring(raw)
+    channel = (root.findtext("a:title", "", ns) or "").strip()
+    videos = []
+    for e in root.findall("a:entry", ns):
+        vid = e.findtext("yt:videoId", "", ns)
+        if vid:
+            videos.append({"id": vid, "title": (e.findtext("a:title", "", ns) or "").strip(),
+                           "author": (e.findtext("a:author/a:name", "", ns) or channel).strip(),
+                           "published": e.findtext("a:published", "", ns)})
+    return {"channel": channel, "videos": videos}
+
+
+def parse_takeout_subscriptions(text):
+    """Google Takeout 的 subscriptions.csv（訂閱內容）→ [(頻道 ID, 頻道名稱)]"""
+    import csv
+    import io
+    out, seen = [], set()
+    for row in csv.reader(io.StringIO(text)):
+        cid = next((yt_channel_id(c) for c in row if yt_channel_id(c)), "")
+        if cid and cid not in seen:
+            seen.add(cid)
+            title = row[-1].strip() if len(row) >= 3 else (row[1].strip() if len(row) > 1 else cid)
+            out.append((cid, title or cid))
+    return out
+
+
+def fullscreen_app_active(pet_hwnd=None):
+    """目前最前面的視窗是不是全螢幕（看影片、遊戲、簡報）。只看視窗大小，不看內容。非 Windows 回傳 False。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        cls = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls, 256)
+        if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False                                    # 桌面、工作列不算
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+        mon = user32.MonitorFromWindow(hwnd, 2)             # MONITOR_DEFAULTTONEAREST
+        if pet_hwnd and user32.MonitorFromWindow(int(pet_hwnd), 2) != mon:
+            return False                                    # 全螢幕在別的螢幕上，不用躲
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        rect = wintypes.RECT()
+        if not user32.GetMonitorInfoW(mon, ctypes.byref(mi)) or not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return False
+        m = mi.rcMonitor
+        return rect.left <= m.left and rect.top <= m.top and rect.right >= m.right and rect.bottom >= m.bottom
+    except Exception:
+        return False
+
+
+class YouTubeWatcher(QObject):
+    """在背景抓頻道 RSS、查頻道 ID，結果用 signal 送回主畫面"""
+    feeds = Signal(dict)                  # {頻道 ID: parse_yt_feed 的結果}
+    resolved = Signal(str, str, str)      # (頻道 ID, 頻道名稱, 錯誤訊息)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.sync = False
+        self.busy = False
+
+    def _get(self, url):
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 DesktopPet",
+                                                   "Accept-Language": "zh-TW,zh;q=0.9"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.read()
+
+    def _run(self, func):
+        if self.sync:
+            func()
+        else:
+            threading.Thread(target=func, daemon=True).start()
+
+    def check(self, channel_ids):
+        if self.busy or not channel_ids:
+            return
+        self.busy = True
+
+        def job():
+            out = {}
+            try:
+                for i, cid in enumerate(channel_ids[:YT_MAX_CHANNELS]):
+                    try:
+                        out[cid] = parse_yt_feed(self._get(YT_FEED.format(cid)))
+                    except Exception as err:                 # RSS 偶爾會 404，下次再試
+                        print(f"[YouTube] {cid} 讀取失敗：", err)
+                    if not self.sync and i + 1 < len(channel_ids):
+                        time.sleep(0.8)                       # 慢慢抓，不要一次打太多
+            finally:
+                self.busy = False
+            self.feeds.emit(out)
+        self._run(job)
+
+    def resolve(self, text):
+        """把頻道網址（https://www.youtube.com/@xxx 或 /channel/UC...）換成頻道 ID 和名稱"""
+        def job():
+            import re
+            text_ = str(text).strip()
+            cid = yt_channel_id(text_)
+            try:
+                if not cid:
+                    url = text_ if text_.startswith("http") else "https://www.youtube.com/" + text_.lstrip("/")
+                    if not re.match(r"https?://(www\.|m\.)?youtube\.com/", url):
+                        self.resolved.emit("", "", "這不是 YouTube 頻道的網址")
+                        return
+                    html = self._get(url).decode("utf-8", "replace")
+                    m = (re.search(r'"externalId":"(UC[\w-]{22})"', html) or
+                         re.search(r'itemprop="identifier" content="(UC[\w-]{22})"', html) or
+                         re.search(r'channel_id=(UC[\w-]{22})', html) or
+                         re.search(r'/channel/(UC[\w-]{22})', html))
+                    cid = m.group(1) if m else ""
+                if not cid:
+                    self.resolved.emit("", "", "找不到這個頻道，換成頻道首頁的網址再試試")
+                    return
+                feed = parse_yt_feed(self._get(YT_FEED.format(cid)))
+                self.resolved.emit(cid, feed["channel"] or cid, "")
+            except Exception as err:
+                self.resolved.emit(cid, cid, "" if cid else f"連不到 YouTube（{err}）")
+        self._run(job)
+
+
 # ---------- Spotify 帳號連結（Premium，官方 Web API）----------
 # 登入用 PKCE（不需要密碼或 Client Secret），只在你電腦的 127.0.0.1 接收登入結果；
 # 登入憑證存在 spotify_token.json（只在你的電腦，不會上傳、不會被更新覆蓋），右鍵可以隨時取消連結。
@@ -2033,6 +2190,154 @@ class SpotifyLinkDialog(MovableCard):
             pass
 
 
+class YouTubeChannelsDialog(MovableCard):
+    """管理要追蹤新影片的 YouTube 頻道"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, "追蹤的 YouTube 頻道<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "有新影片時寵物會跑來告訴你</span>", pet_icon_pixmap(pet), 440)
+        self.box = QWidget()
+        self.list_lay = QVBoxLayout(self.box)
+        self.list_lay.setContentsMargins(0, 0, 6, 0)
+        self.list_lay.setSpacing(4)
+        lay.addWidget(FitScroll(self.box, 0.4), 1)
+        tip = QLabel("貼上頻道首頁的網址（例如 https://www.youtube.com/@頻道名稱），按「加入」：")
+        tip.setWordWrap(True)
+        tip.setStyleSheet("font-size: 13px;")
+        lay.addWidget(tip)
+        self.url = QLineEdit()
+        self.url.setPlaceholderText("https://www.youtube.com/@...")
+        lay.addWidget(self.url)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("font-size: 13px; color:#5A3A2E;")
+        lay.addWidget(self.status)
+        add = QPushButton("加入")
+        add.clicked.connect(self.add)
+        imp = secondary(QPushButton("從 Google Takeout 匯入訂閱"))
+        imp.clicked.connect(self.pick_csv)
+        button_row(lay, add, imp)
+        note = QLabel("匯入方法：到 takeout.google.com 只勾「YouTube 和 YouTube Music」→ 下載後找到 "
+                      "<b>subscriptions.csv</b>（訂閱內容）。最多追蹤 " + str(YT_MAX_CHANNELS) + " 個頻道。")
+        note.setTextFormat(Qt.RichText)
+        note.setWordWrap(True)
+        note.setStyleSheet("font-size: 12px; color:#8A6A5E;")
+        lay.addWidget(note)
+        pet.yt.resolved.connect(self.on_resolved)
+        self.refresh()
+
+    def channels(self):
+        return [c for c in S.get("youtube_channels") or [] if isinstance(c, (list, tuple)) and c]
+
+    def refresh(self):
+        while self.list_lay.count():
+            item = self.list_lay.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        chans = self.channels()
+        if not chans:
+            empty = QLabel("還沒有追蹤任何頻道")
+            empty.setStyleSheet("color:#8A6A5E;")
+            self.list_lay.addWidget(empty)
+        for cid, *rest in chans:
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            name = QLabel(rest[0] if rest else cid)
+            name.setWordWrap(True)
+            h.addWidget(name, 1)
+            rm = secondary(QPushButton("移除"))
+            rm.setStyleSheet(rm.styleSheet() + "QPushButton { padding: 3px 10px; font-size: 12px; }")
+            rm.clicked.connect(lambda _=False, c=cid: self.remove(c))
+            h.addWidget(rm)
+            self.list_lay.addWidget(row)
+
+    def save(self, chans):
+        save_setting("youtube_channels", [list(c) for c in chans][:YT_MAX_CHANNELS])
+        self.refresh()
+
+    def add(self):
+        text = self.url.text().strip()
+        if not text:
+            self.status.setText("先貼上頻道的網址")
+            return False
+        self.status.setText("查詢中…")
+        self.pet.yt.resolve(text)
+        return True
+
+    def on_resolved(self, cid, title, err):
+        try:
+            if err or not cid:
+                self.status.setText(err or "找不到這個頻道")
+                return
+            chans = self.channels()
+            if any(c[0] == cid for c in chans):
+                self.status.setText(f"「{title}」已經在追蹤了")
+                return
+            if len(chans) >= YT_MAX_CHANNELS:
+                self.status.setText(f"最多追蹤 {YT_MAX_CHANNELS} 個頻道，先移除幾個吧")
+                return
+            self.save(chans + [[cid, title]])
+            self.url.clear()
+            self.status.setText(f"加入了「{title}」！")
+        except RuntimeError:                              # 視窗已經關掉了
+            pass
+
+    def remove(self, cid):
+        self.save([c for c in self.channels() if c[0] != cid])
+
+    def pick_csv(self):
+        path, _ = QFileDialog.getOpenFileName(self, "選擇 subscriptions.csv", "", "CSV (*.csv)")
+        if path:
+            self.import_csv(path)
+
+    def import_csv(self, path):
+        try:
+            raw = Path(path).read_bytes()
+            text = raw.decode("utf-8-sig", "replace")
+        except OSError as err:
+            self.status.setText(f"讀不到檔案（{err}）")
+            return 0
+        found = parse_takeout_subscriptions(text)
+        chans = self.channels()
+        have = {c[0] for c in chans}
+        new = [[cid, title] for cid, title in found if cid not in have]
+        room = max(0, YT_MAX_CHANNELS - len(chans))
+        self.save(chans + new[:room])
+        msg = f"匯入了 {min(len(new), room)} 個頻道"
+        if len(new) > room:
+            msg += f"（超過 {YT_MAX_CHANNELS} 個的部分沒有加入，可以先移除不常看的）"
+        self.status.setText(msg)
+        return min(len(new), room)
+
+
+class YouTubeSearchDialog(MovableCard):
+    """輸入關鍵字，直接打開 YouTube 搜尋結果"""
+    def __init__(self, pet, music=False):
+        super().__init__(None)
+        self.music = music
+        lay = dialog_frame(self, "搜尋 YouTube Music" if music else "搜尋 YouTube", pet_icon_pixmap(pet), 360)
+        self.q = QLineEdit()
+        self.q.setPlaceholderText("想看什麼？例如：lofi 讀書音樂")
+        self.q.returnPressed.connect(self.go)
+        lay.addWidget(self.q)
+        go = QPushButton("搜尋")
+        go.clicked.connect(self.go)
+        button_row(lay, go)
+
+    def go(self):
+        text = self.q.text().strip()
+        if not text:
+            return False
+        q = urllib.parse.quote(text)
+        url = (f"https://music.youtube.com/search?q={q}" if self.music
+               else f"https://www.youtube.com/results?search_query={q}")
+        open_target(url)
+        self.accept()
+        return url
+
+
 class MusicReportDialog(MovableCard):
     """最近常聽的音樂（只顯示，不存檔）"""
     def __init__(self, pet, data):
@@ -2416,6 +2721,10 @@ class Pet(QWidget):
         self.spotify.linked.connect(self.on_spotify_linked)
         self.api_music, self.api_music_at, self.api_poll_at = None, 0.0, 0.0
         self.pending_play = ""
+        self.yt = YouTubeWatcher(self)              # YouTube 新影片通知
+        self.yt.feeds.connect(self.on_yt_feeds)
+        self.yt_queue, self.yt_recent = [], []
+        self.fs_hidden = False                     # 全螢幕時自動躲起來
         self.notes = []                            # 跟著音樂飄的音符
         saved = load_json(STATE_FILE, {}).get("focus")
         if saved and saved.get("end", 0) > time.time() and saved.get("mode") in ("focus", "break"):
@@ -2574,7 +2883,7 @@ class Pet(QWidget):
         self.place_badge()
 
     def place_badge(self):
-        if not self.hatch:
+        if not self.hatch and not self.fs_hidden:
             self.badge.follow()
             if not self.badge.isVisible():
                 self.badge.show()
@@ -2843,7 +3152,7 @@ class Pet(QWidget):
 
     # ---------- 對話泡泡、喝水、電腦忙碌、快速開啟、say.txt ----------
     def speak(self, text, seconds=7, on_click=None):
-        if self.hatch:
+        if self.hatch or self.fs_hidden:
             return False
         self.bubble.show_text(text, seconds, on_click)
         return True
@@ -2858,6 +3167,8 @@ class Pet(QWidget):
             return None
         if self.check_music_report():
             return "music_report"
+        if self.show_next_video():
+            return "video"
         if S["water_enabled"] and now >= self.next_water:
             if idle_seconds() > 5 * 60:                          # 人不在電腦前 → 晚一點再提醒
                 self.next_water = now + 5 * 60
@@ -3009,8 +3320,29 @@ class Pet(QWidget):
         QTimer.singleShot(1500, self.check_music)                    # 等 Spotify 換好歌再看一次
         return ok
 
+    def focus_music_source(self):
+        src = S.get("focus_music_source", "auto")
+        has_sp = bool(S["spotify_enabled"] and spotify_uri(S["spotify_focus_playlist"]))
+        has_yt = bool(str(S.get("youtube_focus_url") or "").startswith("http"))
+        if src == "spotify":
+            return "spotify" if has_sp else ""
+        if src == "youtube":
+            return "youtube" if has_yt else ""
+        if src == "none":
+            return ""
+        return "spotify" if has_sp else ("youtube" if has_yt else "")
+
     def open_focus_playlist(self, auto=False):
         """打開設定好的專注歌單（auto＝開始專注時自動打開，音樂已經在播就不打擾）"""
+        if self.focus_music_source() == "youtube":
+            if auto and (not S["spotify_focus_open"] or self.music_playing()):
+                return False
+            ok = open_target(S["youtube_focus_url"])
+            if ok:
+                self.speak("幫你打開 YouTube 讀書歌單了 ♪", seconds=5)
+            return ok
+        if self.focus_music_source() != "spotify":
+            return False
         uri = spotify_uri(S["spotify_focus_playlist"])
         if not S["spotify_enabled"] or not uri or (auto and (not S["spotify_focus_open"] or self.music_playing())):
             return False
@@ -3110,6 +3442,69 @@ class Pet(QWidget):
         save_json(STATE_FILE, st)
         self.speak("這週的音樂報告出爐了 ♪ 點我看", seconds=30, on_click=self.show_music_report)
         return True
+
+    # ---------- YouTube ----------
+    def yt_channels(self):
+        return [c for c in S.get("youtube_channels") or [] if isinstance(c, (list, tuple)) and c]
+
+    def check_youtube(self):
+        if S["youtube_enabled"] and self.yt_channels():
+            self.yt.check([c[0] for c in self.yt_channels()])
+
+    def on_yt_feeds(self, feeds):
+        """比對每個頻道最新的影片；第一次看到的頻道只記下來，不通知（不然會一次跳一大堆）"""
+        st = load_json(STATE_FILE, {})
+        seen = st.setdefault("yt_seen", {})
+        new_all = []
+        for cid, info in feeds.items():
+            ids = [v["id"] for v in info.get("videos", [])]
+            if not ids:
+                continue
+            if cid not in seen:
+                seen[cid] = ids[:30]
+                continue
+            new = [v for v in info["videos"] if v["id"] not in seen[cid]]
+            seen[cid] = ([v["id"] for v in new] + seen[cid])[:30]
+            new_all += new[:3]                                   # 一個頻道一次最多報 3 部
+        for cid in [c for c in seen if c not in {c_[0] for c_ in self.yt_channels()}]:
+            seen.pop(cid, None)                                  # 不追蹤的頻道就不留紀錄
+        save_json(STATE_FILE, st)
+        new_all.sort(key=lambda v: v.get("published", ""))
+        self.yt_queue += new_all
+        self.yt_recent = (list(reversed(new_all)) + self.yt_recent)[:10]
+        self.show_next_video()
+        return len(new_all)
+
+    def show_next_video(self):
+        """有新影片就說一部（專注中、全螢幕中、泡泡正在說話時先排隊）"""
+        if not self.yt_queue or self.focusing() or self.hatch or self.fs_hidden or self.bubble.isVisible():
+            return False
+        v = self.yt_queue.pop(0)
+        self.set_state("happy", 1.5)
+        more = f"\n（還有 {len(self.yt_queue)} 部新影片）" if self.yt_queue else ""
+        self.speak(f"📺 {v['author']} 有新影片！\n{v['title']}\n（點我打開）{more}", seconds=25,
+                   on_click=lambda vid=v["id"]: self.open_video(vid))
+        return True
+
+    def open_video(self, vid):
+        open_target(YT_WATCH.format(vid))
+        QTimer.singleShot(1500, self.show_next_video)
+
+    def check_fullscreen(self, active=None):
+        """全螢幕看影片、遊戲、簡報時躲起來，結束後回來"""
+        if active is None:
+            active = bool(S["hide_on_fullscreen"]) and fullscreen_app_active(int(self.winId()))
+        if active and not self.fs_hidden and self.isVisible():
+            self.fs_hidden = True
+            self.hide()
+            self.bubble.hide()
+            self.badge.hide()
+        elif not active and self.fs_hidden:
+            self.fs_hidden = False
+            self.show()
+            self.update_focus()
+            QTimer.singleShot(800, self.show_next_video)
+        return self.fs_hidden
 
     def update_notes(self):
         if self.music_playing() and S["music_dance"] and not self.hatch and self.frame % 22 == 0 \
@@ -3768,6 +4163,46 @@ def build_menu(pet: Pet, updater=None, parent=None):
             tg.setChecked(bool(S[key]))
             tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
             mu.addAction(tg)
+    yt = menu.addMenu("YouTube")
+    if pet.yt_recent:
+        head = QAction("📺 最近的新影片（點一下打開）", yt)
+        head.setEnabled(False)
+        yt.addAction(head)
+        for v in pet.yt_recent[:8]:
+            title = v["title"] if len(v["title"]) <= 28 else v["title"][:27] + "…"
+            qa = QAction(f"{v['author']}：{title}", yt)
+            qa.triggered.connect(lambda _=False, vid=v["id"]: open_target(YT_WATCH.format(vid)))
+            yt.addAction(qa)
+        yt.addSeparator()
+    chans = QAction(f"追蹤的頻道（{len(pet.yt_channels())} 個）…", yt)
+    chans.triggered.connect(lambda: show_dialog(YouTubeChannelsDialog(pet)))
+    yt.addAction(chans)
+    yt.addSeparator()
+    for label, key in (("播放／暫停", "playpause"), ("下一部", "next"), ("上一部", "prev")):
+        qa = QAction(label, yt)
+        qa.triggered.connect(lambda _=False, k=key: media_key(k) or pet.speak("這個功能要在 Windows 上才能用", 4))
+        yt.addAction(qa)
+    yt.addSeparator()
+    for label, func in (("打開 YouTube", lambda: open_target("https://www.youtube.com/")),
+                        ("打開 YouTube Music", lambda: open_target("https://music.youtube.com/")),
+                        ("搜尋 YouTube…", lambda: show_dialog(YouTubeSearchDialog(pet))),
+                        ("搜尋 YouTube Music…", lambda: show_dialog(YouTubeSearchDialog(pet, music=True)))):
+        qa = QAction(label, yt)
+        qa.triggered.connect(func)
+        yt.addAction(qa)
+    if str(S.get("youtube_focus_url") or "").startswith("http"):
+        fy = QAction("打開讀書歌單", yt)
+        fy.triggered.connect(lambda: open_target(S["youtube_focus_url"]))
+    else:
+        fy = QAction("設定讀書歌單（貼到設定檔的 youtube_focus_url）", yt)
+        fy.triggered.connect(lambda: os.startfile(str(SETTINGS_FILE)) if hasattr(os, "startfile") else None)
+    yt.addAction(fy)
+    yt.addSeparator()
+    for key, label in (("youtube_enabled", "新影片通知"), ("hide_on_fullscreen", "全螢幕時自動躲起來")):
+        tg = QAction(label, yt, checkable=True)
+        tg.setChecked(bool(S[key]))
+        tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
+        yt.addAction(tg)
     shortcuts = [sc for sc in S.get("shortcuts") or [] if isinstance(sc, (list, tuple)) and len(sc) >= 2]
     sc_menu = menu.addMenu("快速開啟")
     for name, target in ((str(sc[0]), sc[1]) for sc in shortcuts):
@@ -4044,6 +4479,14 @@ def main():
         music_timer = QTimer(app)                     # Spotify 正在播什麼（每 3 秒看一次）
         music_timer.timeout.connect(pet.check_music)
         music_timer.start(3000)
+        fs_timer = QTimer(app)                        # 全螢幕時躲起來（每 1.5 秒看一次）
+        fs_timer.timeout.connect(pet.check_fullscreen)
+        fs_timer.start(1500)
+    if os.environ.get("DESKTOPPET_NO_TIMERS") != "1" and os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
+        QTimer.singleShot(20000, pet.check_youtube)   # YouTube 新影片（預設每 30 分鐘）
+        yt_timer = QTimer(app)
+        yt_timer.timeout.connect(pet.check_youtube)
+        yt_timer.start(int(max(10.0, float(S["youtube_check_minutes"])) * 60 * 1000))
 
     # 更新完第一次啟動 → 跳出更新內容
     pend = pending_changes()

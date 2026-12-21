@@ -595,6 +595,122 @@ if st_backup6 is None:
 else:
     st_file.write_text(st_backup6, encoding="utf-8")
 
+# v1.12.0 YouTube：頻道 RSS 解析、頻道網址查 ID、Takeout 匯入、新影片通知（第一次不通知、專注中排隊）、搜尋、讀書歌單、全螢幕躲起來
+st_yt = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+FEED = lambda vids: ("""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+ <title>測試頻道</title>""" + "".join(f"""
+ <entry><id>yt:video:{v}</id><yt:videoId>{v}</yt:videoId><title>影片 {v}</title>
+  <author><name>測試頻道</name></author><published>2026-12-2{i}T10:00:00+00:00</published></entry>"""
+     for i, v in enumerate(vids)) + "</feed>").encode("utf-8")
+info_ = d.parse_yt_feed(FEED(["AAA", "BBB"]))
+check(info_["channel"] == "測試頻道" and [v["id"] for v in info_["videos"]] == ["AAA", "BBB"]
+      and info_["videos"][0]["title"] == "影片 AAA" and info_["videos"][0]["author"] == "測試頻道", f"RSS 解析錯誤 {info_}")
+CID = "UC" + "a1B2c3D4e5F6g7H8i9J0k_"
+check(d.yt_channel_id(f"https://www.youtube.com/channel/{CID}") == CID and d.yt_channel_id("https://www.youtube.com/@abc") == "",
+      "頻道 ID 判斷錯誤")
+csv_en = f"Channel Id,Channel Url,Channel Title\n{CID},http://www.youtube.com/channel/{CID},英文頻道\n"
+csv_zh = f"頻道 ID,頻道網址,頻道名稱\n{CID},http://www.youtube.com/channel/{CID},中文頻道\n{CID},x,重複\n"
+check(d.parse_takeout_subscriptions(csv_en) == [(CID, "英文頻道")] and d.parse_takeout_subscriptions(csv_zh) == [(CID, "中文頻道")],
+      "Takeout 訂閱匯入解析錯誤")
+yt = pet.yt
+yt.sync = True
+pages = {}
+yt._get = lambda url: pages[next(k for k in pages if k in url)]
+pages["/@lofigirl"] = f'<html><script>var x={{"externalId":"{CID}"}}</script></html>'.encode()
+pages["feeds/videos.xml"] = FEED(["AAA", "BBB"])
+d.save_setting("youtube_channels", [])
+dlg_y = d.YouTubeChannelsDialog(pet)
+dlg_y.url.setText("https://www.youtube.com/@lofigirl")
+check(dlg_y.add() and d.S["youtube_channels"] == [[CID, "測試頻道"]] and "加入了" in dlg_y.status.text(), f"用網址加入頻道失敗 {d.S['youtube_channels']}")
+dlg_y.url.setText("https://example.com/abc")
+dlg_y.add()
+check("不是 YouTube" in dlg_y.status.text(), "不是 YouTube 的網址要提醒")
+dlg_y.remove(CID)
+check(d.S["youtube_channels"] == [], "移除頻道失敗")
+csv_file = d.APP_DIR / "_test_subscriptions.csv"
+csv_file.write_text(csv_zh, encoding="utf-8")
+check(dlg_y.import_csv(csv_file) == 1 and d.S["youtube_channels"] == [[CID, "中文頻道"]], "匯入 Takeout 訂閱失敗")
+csv_file.unlink()
+dlg_y.close()
+# 第一次抓：只記下來不通知；之後有新影片才通知，點泡泡打開影片
+st0 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+st0.pop("yt_seen", None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.yt_queue, pet.yt_recent, pet.focus, pet.fs_hidden = [], [], None, False
+pet.bubble.hide()
+pet.check_youtube()
+check(not pet.yt_queue and not pet.bubble.isVisible(), "第一次追蹤頻道不該一次跳出所有舊影片")
+pages["feeds/videos.xml"] = FEED(["NEW1", "AAA", "BBB"])
+opened_y = []
+real_open = d.open_target
+d.open_target = lambda t: opened_y.append(t) or True
+pet.check_youtube()
+check(pet.bubble.isVisible() and "影片 NEW1" in pet.bubble.text and pet.yt_recent and pet.yt_recent[0]["id"] == "NEW1",
+      f"新影片沒有通知 {pet.bubble.text}")
+pet.bubble.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+check(opened_y == ["https://www.youtube.com/watch?v=NEW1"], f"點泡泡沒有打開影片 {opened_y}")
+pet.check_youtube()
+check(not pet.yt_queue, "同一部影片不該通知兩次")
+pages["feeds/videos.xml"] = FEED(["NEW2", "NEW1", "AAA"])
+pet.bubble.hide()
+pet.focus = {"mode": "focus", "minutes": 25, "end": time.time() + 600}
+pet.check_youtube()
+check(not pet.bubble.isVisible() and [v["id"] for v in pet.yt_queue] == ["NEW2"], "專注中新影片要先排隊")
+pet.focus = None
+d.idle_seconds = lambda: 0.0
+pet.next_chat = pet.next_water = time.time() + 9999
+check(pet.check_chatter() == "video" and "影片 NEW2" in pet.bubble.text, "專注完沒有補說排隊的新影片")
+menu_ = d.build_menu(pet)
+ytm = next(a.menu() for a in menu_.actions() if a.text() == "YouTube")
+yt_titles = [a.text() for a in ytm.actions()]
+check(any("影片 NEW2" in t for t in yt_titles) and any("追蹤的頻道" in t for t in yt_titles)
+      and "搜尋 YouTube…" in yt_titles and "全螢幕時自動躲起來" in yt_titles, f"YouTube 選單不對 {yt_titles}")
+# 搜尋
+opened_y.clear()
+sd = d.YouTubeSearchDialog(pet)
+sd.q.setText("lofi 讀書")
+check(sd.go() and opened_y == ["https://www.youtube.com/results?search_query=lofi%20%E8%AE%80%E6%9B%B8"], f"搜尋網址不對 {opened_y}")
+smd = d.YouTubeSearchDialog(pet, music=True)
+smd.q.setText("jazz")
+smd.go()
+check(opened_y[-1] == "https://music.youtube.com/search?q=jazz", "YouTube Music 搜尋網址不對")
+# 讀書歌單：沒有 Spotify 歌單時，開始專注就打開 YouTube 歌單
+d.save_setting("spotify_focus_playlist", "")
+d.save_setting("youtube_focus_url", "https://www.youtube.com/playlist?list=PLtest")
+pet.music = None
+opened_y.clear()
+pet.start_focus(25)
+check(opened_y == ["https://www.youtube.com/playlist?list=PLtest"] and pet.focus_music_source() == "youtube", f"沒有打開 YouTube 讀書歌單 {opened_y}")
+pet.stop_focus()
+d.save_setting("focus_music_source", "none")
+opened_y.clear()
+pet.start_focus(25)
+check(not opened_y, "選擇不放音樂時不該打開歌單")
+pet.stop_focus()
+d.save_setting("focus_music_source", "auto")
+d.save_setting("youtube_focus_url", "")
+d.open_target = real_open
+# 全螢幕時躲起來，結束後回來；躲起來時不說話
+pet.show()
+pet.bubble.hide()
+check(pet.check_fullscreen(True) and not pet.isVisible(), "全螢幕時沒有躲起來")
+check(not pet.speak("測試"), "躲起來時不該冒泡泡")
+check(not pet.check_fullscreen(False) and pet.isVisible(), "退出全螢幕後沒有回來")
+pet.hide()
+check(not pet.check_fullscreen(True) and not pet.check_fullscreen(False) and not pet.isVisible(),
+      "使用者自己藏起來的寵物不該被叫出來")
+pet.show()
+check(d.fullscreen_app_active() in (True, False), "全螢幕偵測出錯")
+d.save_setting("youtube_channels", [])
+yt.sync = False
+pet.yt_queue, pet.yt_recent = [], []
+pet.bubble.hide()
+if st_yt is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_yt, encoding="utf-8")
+
 # v1.11.0 換場動畫：四種（孵蛋、煙霧變身、傳送門、光束傳送）都能播完並換好角色；隨機時不會連續兩次一樣
 check({"egg", "smoke", "portal", "beam"} <= set(d.TRANSITIONS), f"換場動畫不齊 {list(d.TRANSITIONS)}")
 chars3 = ["gecko", "cat", "tooth"]

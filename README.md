@@ -88,6 +88,24 @@
 | `spotify_api_nowplaying` | 用手機或其他裝置放歌時，寵物也知道在播什麼 |
 | `spotify_weekly_report` | 每週日晚上 8 點後提醒看音樂報告 |
 
+## 連結 YouTube（不用登入）
+- **新影片通知**：右鍵 → YouTube → 追蹤的頻道，貼上頻道首頁網址（例如 `https://www.youtube.com/@頻道名稱`）按「加入」。也可以到 [Google Takeout](https://takeout.google.com) 只勾「YouTube 和 YouTube Music」，下載後匯入裡面的 `subscriptions.csv`（最多 40 個頻道）。每 30 分鐘檢查一次，有新影片寵物會跑來告訴你，點泡泡就打開。
+- **播放控制**：右鍵 → YouTube → 播放／暫停、上一部、下一部（瀏覽器裡的 YouTube、YouTube Music 都可以）。
+- **搜尋**：右鍵 → YouTube → 搜尋 YouTube／YouTube Music。
+- **讀書歌單**：把歌單網址貼到設定檔的 `youtube_focus_url`，開始專注時會幫你打開。
+- **全螢幕自動躲起來**：全螢幕看影片、玩遊戲、放簡報時寵物會躲起來，結束就回來。
+
+新影片是讀 YouTube 官方公開的頻道 RSS，不用登入、不會讀你的觀看紀錄。YouTube 的 RSS 偶爾會暫時出錯，寵物會安靜地等下次再試。
+
+| 設定 | 說明 |
+|---|---|
+| `youtube_enabled` | 新影片通知 |
+| `youtube_channels` | 追蹤的頻道（用右鍵的視窗管理比較方便） |
+| `youtube_check_minutes` | 幾分鐘檢查一次新影片（預設 30，最少 10） |
+| `youtube_focus_url` | 專注時打開的 YouTube／YouTube Music 歌單網址 |
+| `focus_music_source` | 專注音樂用哪個：`auto` / `spotify` / `youtube` / `none` |
+| `hide_on_fullscreen` | 全螢幕時自動躲起來 |
+
 ## 讓 MATLAB／Python 跑完時叫寵物通知你
 把一句話寫進安裝資料夾裡的 `say.txt`，寵物 2 秒內就會在頭上說出來（讀完會自動刪掉檔案）。
 
@@ -113,6 +131,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 - [Open-Meteo](https://open-meteo.com/)（氣溫，不需要帳號）
 - 臺灣證券交易所（每日收盤價）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
+- YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS）
 
 其他功能（電腦忙碌感應、離開座位偵測、say.txt、Spotify 正在播放）都只在你自己的電腦上運作，不會上傳任何資料。
 
