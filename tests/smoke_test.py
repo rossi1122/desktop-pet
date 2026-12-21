@@ -1733,6 +1733,170 @@ else:
     st_file.write_text(st_life, encoding="utf-8")
 pet.reload_adv()
 
+# v1.21.0 寵物日記（每天的次數＋每週長條圖）、便條、say.txt 進階（#action／#seconds）、petsay 小工具
+st_dia = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+say_bk21 = d.SAY_FILE.read_bytes() if d.SAY_FILE.exists() else None
+d.SAY_FILE.unlink(missing_ok=True)
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"; pet.focus = None; pet.game = None
+pet.finish_switch("tooth")
+check(not d.item_pm("diary").isNull() and not d.item_pm("note").isNull(), "缺少日記或便條的圖")
+check(d.S["diary_enabled"] is True and d.S["diary_weekday"] == 6 and d.S["notes_enabled"] is True, "日記、便條的預設設定不對")
+# say.txt 進階：#action 做動作、#seconds 泡泡停幾秒
+check(d.parse_say("#action=shine #seconds=12 模擬 跑完了") == ("模擬 跑完了", {"action": "shine", "seconds": 12.0}),
+      f"say.txt 選項解析不對 {d.parse_say('#action=shine #seconds=12 模擬 跑完了')}")
+check(d.parse_say("#seconds=999 嗨")[1]["seconds"] == 60.0 and d.parse_say("#seconds=0.5 嗨")[1]["seconds"] == 2.0
+      and "seconds" not in d.parse_say("#seconds=abc 嗨")[1] and d.parse_say("普通的一句話") == ("普通的一句話", {})
+      and d.parse_say("") == ("", {}) and d.parse_say("# 不是選項")[0] == "# 不是選項", "say.txt 秒數範圍或一般文字不對")
+d.SAY_FILE.write_text("#action=shine\n#seconds=9\n跑完了！", encoding="utf-8")
+check(pet.check_say() == "跑完了！" and pet.state == "shine" and pet.bubble.text == "跑完了！"
+      and pet.bubble.hide_timer.interval() == 9000, f"#action／#seconds 沒有生效 {pet.state} {pet.bubble.hide_timer.interval()}")
+pet.bubble.hide(); pet.state = "idle"
+d.SAY_FILE.write_text("#action=不存在 好的", encoding="utf-8")
+check(pet.check_say() == "好的" and pet.state == "happy", "不認識的動作就開心跳一下")
+pet.bubble.hide(); pet.state = "idle"
+d.SAY_FILE.write_text("#action=shine", encoding="utf-8")
+check(pet.check_say() is None and not pet.bubble.isVisible(), "只有選項沒有字就不說話")
+# petsay 小工具（Python 版）：寫進指定資料夾的 say.txt，接在後面不蓋掉
+import importlib.util as _ilu, tempfile as _tf, subprocess as _sp
+_spec = _ilu.spec_from_file_location("petsay", ROOT / "tools" / "petsay.py")
+petsay_mod = _ilu.module_from_spec(_spec); _spec.loader.exec_module(petsay_mod)
+with _tf.TemporaryDirectory() as tmp21:
+    p21 = petsay_mod.petsay("訓練  完成", action="shine", seconds=10, folder=tmp21)
+    raw21 = Path(p21).read_text(encoding="utf-8")
+    check(raw21 == "#action=shine\n#seconds=10\n訓練 完成\n" and d.parse_say(raw21) == ("訓練 完成", {"action": "shine", "seconds": 10.0}),
+          f"petsay 寫的格式不對 {raw21!r}")
+    petsay_mod.petsay("第二句", folder=tmp21)
+    check(Path(p21).read_text(encoding="utf-8").endswith("訓練 完成\n第二句\n"), "petsay 不能蓋掉還沒讀的話")
+    Path(p21).unlink()
+    r21 = _sp.run([sys.executable, str(ROOT / "tools" / "petsay.py"), "命令列", "測試", "--action", "happy", "--dir", tmp21],
+                  capture_output=True, timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    check(r21.returncode == 0 and d.parse_say((Path(tmp21) / "say.txt").read_text(encoding="utf-8")) == ("命令列 測試", {"action": "happy"}),
+          f"petsay 命令列不對 {r21.stderr[-300:]!r}")
+check((ROOT / "tools" / "petsay.m").exists() and "say.txt" in (ROOT / "tools" / "petsay.m").read_text(encoding="utf-8"), "缺少 MATLAB 版 petsay.m")
+# 寵物日記：換日把昨天的數字收進日記、只留 60 天、今天的數字即時算
+today21 = d.datetime.date.today()
+iso21 = lambda k: (today21 + d.datetime.timedelta(days=k)).isoformat()
+st21 = {"daily": {"date": iso21(-1), "pet": 3, "game": 2, "bad": "x"}, "water": {"date": iso21(-1), "cups": 5}}
+d.archive_old_day(st21)
+check(st21["diary"][iso21(-1)] == {"pet": 3, "game": 2, "water": 5}, f"換日沒有把昨天收進日記 {st21.get('diary')}")
+st21 = {"daily": {"date": iso21(0), "pet": 4, "eyes": 2}, "water": {"date": iso21(0), "cups": 3},
+        "focus_stats": {iso21(0): {"rounds": 2, "minutes": 50}},
+        "diary": {iso21(-61): {"pet": 9}, iso21(-59): {"pet": 1}, iso21(-1): {"water": 6, "pet": 2}}}
+st_file.write_text(json.dumps(st21, ensure_ascii=False), encoding="utf-8")
+snap21 = d.update_diary()
+di21 = d.load_json(d.STATE_FILE, {})["diary"]
+check(snap21 == {"pet": 4, "eyes": 2, "water": 3, "focus": 50, "rounds": 2} and di21[iso21(0)] == snap21, f"今天的日記不對 {snap21}")
+check(iso21(-61) not in di21 and iso21(-59) in di21 and iso21(-1) in di21, "日記應該只留最近 60 天")
+d.bump_daily("pet")                                      # 同一天不會動到日記
+check(d.load_json(d.STATE_FILE, {})["daily"]["pet"] == 5, "今天的小計數沒有加")
+st21b = d.load_json(d.STATE_FILE, {})
+st21b["daily"] = {"date": iso21(-1), "pet": 7}
+st_file.write_text(json.dumps(st21b, ensure_ascii=False), encoding="utf-8")
+d.bump_daily("pet")
+st21b = d.load_json(d.STATE_FILE, {})
+check(st21b["daily"] == {"date": iso21(0), "pet": 1} and st21b["diary"][iso21(-1)]["pet"] == 7, "換日時 bump_daily 沒有先收進日記")
+st21b["daily"] = {"date": iso21(0), "pet": 4, "eyes": 2}
+st_file.write_text(json.dumps(st21b, ensure_ascii=False), encoding="utf-8")
+rows21 = d.diary_week(today21)
+check([dd for dd, _ in rows21] == d.week_days(today21) and rows21[0][0].weekday() == 0 and len(rows21) == 7
+      and rows21[today21.weekday()][1].get("pet") == 4, "這週的日記日期或數字不對")
+tot21 = d.diary_totals(rows21)
+sum21 = d.diary_summary_text(rows21)
+check(tot21["pet"] >= 4 and "專注 2 輪・50 分鐘" in sum21 and "護眼 2 次" in sum21 and "摸頭" in sum21, f"這週總結不對 {sum21}")
+check(d.diary_summary_text([(today21, {})]) == "這週還沒有紀錄", "沒有紀錄時的文字不對")
+# 日記視窗：三張長條圖、上一週／下一週
+dia21 = d.DiaryDialog(pet); dia21.show(); app.processEvents()
+check(set(dia21.charts) == {"focus", "water", "pet"} and len(dia21.rows) == 7 and not dia21.next_btn.isEnabled()
+      and "這週" in dia21.title.text(), "日記視窗不對")
+ch21 = dia21.charts["pet"]
+ch21.resize(320, 116)
+pr21 = ch21.plot_rect(); col21 = pr21.width() / 7; wd21 = today21.weekday()
+check(ch21.column_at(pr21.x() + col21 * wd21 + 2) == wd21 and ch21.column_at(pr21.x() - 5) is None
+      and ch21.column_at(pr21.right() + 5) is None, "長條圖滑鼠位置對不到那一天")
+check(f"{today21.month}/{today21.day}：摸頭 4 次" in ch21.tip_text(wd21), f"長條圖提示文字不對 {ch21.tip_text(wd21)}")
+rects21 = ch21.bar_rects()
+check(abs(rects21[wd21].height() - pr21.height()) < 0.01 and all(rects21[i].height() == 0 for i in range(7) if ch21.values[i] == 0)
+      and all(r.width() <= 22 and abs(r.bottom() - pr21.bottom()) < 0.01 for r in rects21), "長條圖長條的大小不對")
+check(not dia21.grab().toImage().isNull(), "日記視窗畫不出來")
+dia21.prev_btn.click(); app.processEvents()
+check(dia21.next_btn.isEnabled() and "那一週" in dia21.title.text()
+      and [dd for dd, _ in dia21.rows] == d.week_days(today21 - d.datetime.timedelta(days=7)), "上一週沒有換過去")
+check((dia21.rows[6][1].get("water") == 6) == (wd21 == 0), "上一週週日的喝水數字不對")
+vis21 = [c for c in dia21.findChildren(d.BarChart) if c.isVisible()]
+check(len(vis21) == 3 and set(vis21) == set(dia21.charts.values()), "換週後舊的長條圖還疊在畫面上")
+dia21.next_btn.click(); app.processEvents()
+check(not dia21.next_btn.isEnabled() and dia21.day == today21, "下一週沒有回到這週")
+dia21.close()
+# 每週日傍晚說一次這週的總結
+sun21 = d.week_days(today21)[6]
+at21 = lambda dd, h: d.datetime.datetime.combine(dd, d.datetime.time(h, 0))
+check(pet.check_diary_week(at21(sun21, 16), idle=0) is None and pet.check_diary_week(at21(sun21 - d.datetime.timedelta(days=1), 18), idle=0) is None,
+      "不是週日傍晚不該說")
+check(pet.check_diary_week(at21(sun21, 18), idle=999) is None, "人不在電腦前不該說日記")
+check(pet.check_diary_week(at21(sun21, 18), idle=0) == "diary" and "這週的寵物日記整理好了" in pet.bubble.text
+      and "摸頭" in pet.bubble.text and pet.bubble.on_click is not None, f"週日傍晚沒有說日記 {pet.bubble.text}")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_diary_week(at21(sun21, 20), idle=0) is None, "日記一週只說一次")
+d.save_setting("diary_weekday", 4)
+fri21 = d.week_days(today21 + d.datetime.timedelta(days=7))[4]
+check(pet.check_diary_week(at21(fri21, 18), idle=0) == "diary", "改成週五就要週五說")
+pet.bubble.hide(); pet.state = "idle"
+d.save_setting("diary_weekday", 6)
+d.save_setting("diary_enabled", False)
+check(pet.check_diary_week(at21(sun21 + d.datetime.timedelta(days=14), 18), idle=0) is None, "關掉日記就不該說")
+d.save_setting("diary_enabled", True)
+# 便條：幾分鐘後或指定時間（比現在早就是明天）
+now21 = d.datetime.datetime(2026, 12, 21, 10, 0)
+check(d.note_due(30, now=now21) == d.datetime.datetime(2026, 12, 21, 10, 30)
+      and d.note_due(None, (9, 0), now21) == d.datetime.datetime(2026, 12, 22, 9, 0)
+      and d.note_due(None, (11, 15), now21) == d.datetime.datetime(2026, 12, 21, 11, 15)
+      and d.note_due(None, (10, 0), now21) == d.datetime.datetime(2026, 12, 22, 10, 0), "便條時間算錯")
+nd21 = d.NoteDialog(pet); nd21.show(); app.processEvents()
+check(nd21.add("   ", 10) is None and "寫點什麼" in pet.bubble.text, "空白便條不能貼")
+n1 = nd21.add("寄  報告給老師", 10)
+n2 = nd21.add("很長" * 50, None, (23, 59))
+notes21 = d.pending_notes()
+check(n1 == 1 and n2 == 2 and [n["text"] for n in notes21] == ["寄 報告給老師", ("很長" * 50)[:d.NOTE_MAX]]
+      and abs(notes21[0]["at"] - (time.time() + 600)) < 5, f"便條沒有存好 {notes21}")
+nd21.when.setCurrentIndex(len(d.NOTE_PRESETS) - 1)
+check(nd21.time_edit.isEnabled(), "選指定時間才能改時間")
+nd21.when.setCurrentIndex(0)
+check(not nd21.time_edit.isEnabled(), "選幾分鐘後就不能改時間")
+check(not nd21.grab().toImage().isNull(), "便條視窗畫不出來")
+nd21.remove(n2)
+check([n["id"] for n in d.pending_notes()] == [n1], "撕掉便條失敗")
+nd21.close()
+pet.bubble.hide(); pet.state = "idle"
+# 時間到：人在才拿給你、拿完就刪掉
+check(pet.check_notes(idle=0) is None, "還沒到時間不該拿便條")
+check(pet.check_notes(time.time() + 601, idle=999) is None and len(d.pending_notes()) == 1, "人不在電腦前要等")
+check(pet.check_notes(time.time() + 601, idle=0) == "寄 報告給老師" and "便條來了" in pet.bubble.text
+      and "寄 報告給老師" in pet.bubble.text and pet.fan is not None and d.pending_notes() == [], "到時間沒有拿便條")
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"
+nd21 = d.NoteDialog(pet)
+nd21.add("晚點再看", 1); nd21.close()
+pet.bubble.hide(); pet.state = "idle"
+d.save_setting("notes_enabled", False)
+check(pet.check_notes(time.time() + 120, idle=0) is None, "關掉便條就不該拿")
+d.save_setting("notes_enabled", True)
+# 右鍵選單
+m21_ = d.build_menu(pet); menu21 = [a.text() for a in m21_.actions()]
+check("寵物日記（這週的長條圖）" in menu21 and "寫一張便條（還有 1 張等著）" in menu21, f"選單沒有日記或便條 {menu21}")
+d.save_setting("diary_enabled", False); d.save_setting("notes_enabled", False)
+m21_ = d.build_menu(pet); menu21 = [a.text() for a in m21_.actions()]
+check(not any(t.startswith("寵物日記") or t.startswith("寫一張便條") for t in menu21), "關掉後選單不該有日記和便條")
+d.save_setting("diary_enabled", True); d.save_setting("notes_enabled", True)
+pet.bubble.hide(); pet.fan = None; pet.state = "idle"
+pet.finish_switch("gecko")
+d.SAY_FILE.unlink(missing_ok=True)
+if say_bk21 is not None:
+    d.SAY_FILE.write_bytes(say_bk21)
+if st_dia is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_dia, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

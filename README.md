@@ -57,6 +57,9 @@
 | `countdowns` | 倒數日，例如 `[{"name": "口試", "date": "2027-01-15"}]`（右鍵 → 生活提醒 也可以加） |
 | `morning_line` | 每天第一次見面說一句鼓勵的話 |
 | `sun_react` | 日出日落（Open-Meteo）：大蛇丸天黑後比較有精神，日落時說一聲 |
+| `diary_enabled` | 寵物日記：每天記下喝水、專注、摸頭、護眼…的「次數」（不記內容），右鍵 → 寵物日記 看這週的長條圖 |
+| `diary_weekday` | 每週哪天傍晚（17:00 後）說這週的日記總結（0=週一 … 6=週日，預設週日） |
+| `notes_enabled` | 便條：右鍵 → 寫一張便條，10 分鐘後／指定時間寵物拿給你（人不在電腦前就等你回來） |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
@@ -153,23 +156,37 @@
 | `youtube_save_playlist` | 「存起來」用的播放清單（第一次會自動建立） |
 
 ## 讓 MATLAB／Python 跑完時叫寵物通知你
-把一句話寫進安裝資料夾裡的 `say.txt`，寵物 2 秒內就會在頭上說出來（讀完會自動刪掉檔案）。
+把一句話寫進安裝資料夾裡的 `say.txt`，寵物 2 秒內就會在頭上說出來（讀完會自動刪掉檔案）。最簡單的方法是用 `tools/` 裡的小工具：
 
-MATLAB（放在程式最後面）：
+MATLAB（`tools/petsay.m`，第一次先把 tools 資料夾加進路徑）：
 ```matlab
-fid = fopen('C:\DesktopPet\say.txt', 'w', 'n', 'UTF-8');
-fprintf(fid, '模擬跑完了！');
-fclose(fid);
+addpath('C:\DesktopPet\tools'); savepath      % 只要做一次
+petsay('模擬跑完了！')
+petsay(sprintf('誤差 %.3g', err), 'action', 'shine', 'seconds', 10)
 ```
 
-Python：
+Python（`tools/petsay.py`）：
 ```python
-open(r"C:\DesktopPet\say.txt", "w", encoding="utf-8").write("訓練完成！")
+import sys
+sys.path.insert(0, r"C:\DesktopPet\tools")
+from petsay import petsay
+petsay("訓練完成，準確率 0.93", action="happy")
 ```
 
 命令列（批次檔、排程都可以用）：
 ```
+python C:\DesktopPet\tools\petsay.py "備份完成" --action happy --seconds 10
 python C:\DesktopPet\desktop_pet.py --say "備份完成"
+```
+
+自己寫 `say.txt` 也可以，在文字前面加選項：
+- `#action=shine`：順便做一個動作（`happy`，或角色自己的動作：大蛇丸 `tongue`／`tail_wiggle`／`shed`、小咪 `groom`／`stretch`／`knead`、齒 `brush`／`shine`／`shiver`；不認識的動作就開心跳一下）
+- `#seconds=10`：泡泡停幾秒（2～60）
+
+```
+#action=shine
+#seconds=10
+模擬跑完了！
 ```
 
 ## 會連線的網路服務
@@ -180,7 +197,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 - YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）
 
-其他功能（電腦忙碌感應、離開座位偵測、say.txt、Spotify 正在播放）都只在你自己的電腦上運作，不會上傳任何資料。
+其他功能（電腦忙碌感應、離開座位偵測、say.txt、Spotify 正在播放、寵物日記、便條）都只在你自己的電腦上運作，不會上傳任何資料。
 
 ## 專案結構
 ```
@@ -189,6 +206,7 @@ launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
 sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作，meta.json 記錄動作清單）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
+tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt）
 tests/smoke_test.py    推送前必須通過的自動測試
 jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）
 sprites/accessories/  背包配件圖片與 catalog.json

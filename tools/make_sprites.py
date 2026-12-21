@@ -1944,6 +1944,25 @@ def make_adventure5_items(folder):
     d.ellipse((12, 13, 18, 19), outline=(200, 76, 70, 255))
     d.line([(4, 20), (19, 20)], fill=(226, 218, 200, 255))
     add_outline(im, INK).save(f"{folder}/calendar.png")
+    # 寵物日記：綠色封面的小本子，封面上一個小腳印，旁邊夾一條緞帶
+    im, d = _canvas()
+    d.rectangle((5, 3, 19, 21), fill=(60, 120, 96, 255))
+    d.rectangle((5, 3, 7, 21), fill=(44, 92, 74, 255))                  # 書背
+    d.rectangle((18, 4, 19, 20), fill=(240, 232, 212, 255))             # 書頁
+    d.ellipse((10, 10, 15, 15), fill=(236, 226, 196, 255))              # 腳印的肉球
+    for x, y in ((9, 8), (12, 7), (15, 8)):
+        d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(236, 226, 196, 255))
+    d.polygon([(14, 21), (16, 21), (16, 23), (15, 22), (14, 23)], fill=(200, 76, 70, 255))
+    add_outline(im, INK).save(f"{folder}/diary.png")
+    # 便條：黃色的小紙條，上面幾條字的線，頂端一根紅色圖釘
+    im, d = _canvas()
+    d.polygon([(4, 5), (20, 4), (20, 21), (5, 21)], fill=(250, 222, 110, 255))
+    d.polygon([(15, 21), (20, 16), (20, 21)], fill=(226, 190, 80, 255))     # 折角
+    for y in (10, 13, 16):
+        d.line([(7, y), (17 if y < 16 else 13, y)], fill=(170, 140, 70, 255))
+    d.ellipse((10, 2, 14, 6), fill=(208, 60, 60, 255))
+    d.point((11, 3), fill=(255, 190, 190, 255))
+    add_outline(im, INK).save(f"{folder}/note.png")
 
 
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}

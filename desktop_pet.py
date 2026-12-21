@@ -30,15 +30,18 @@ import py_compile
 import subprocess
 import ssl
 import datetime
+import re
+import html
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate
+from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate, QTime
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
                            QRadialGradient, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
-                               QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit)
+                               QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit,
+                               QComboBox, QTimeEdit, QToolTip)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -191,6 +194,11 @@ DEFAULT_SETTINGS = {
     "_countdowns 說明": "倒數日：例如 [{\"name\": \"口試\", \"date\": \"2027-01-15\"}]，每天第一次見面告訴你還剩幾天；右鍵 → 生活提醒 → 新增／管理倒數日 也可以加",
     "morning_line": True,
     "_morning_line 說明": "每天第一次見面時說一句鼓勵的話（每天一句，都是原創的）",
+    "diary_enabled": True,
+    "diary_weekday": 6,
+    "_diary 說明": "寵物日記：每天記下喝水、專注、摸頭、護眼…的次數（不記內容），每週 diary_weekday（0=週一 … 6=週日）傍晚告訴你這週的總結；右鍵 → 寵物日記 看長條圖",
+    "notes_enabled": True,
+    "_notes 說明": "便條：右鍵 → 寫一張便條，到時間寵物拿給你（人不在電腦前就等你回來）；便條只存在自己電腦的 local_state.json",
     "sun_react": True,
     "_sun_react 說明": "日出日落：天氣一起讀 Open-Meteo 的日出日落時間（同一個網站），天黑後大蛇丸（夜行性）比較活潑、白天比較愛睡；太陽下山時說一聲",
     "cpu_sense": True,
@@ -1876,7 +1884,7 @@ def read_say_file():
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("cp950", errors="replace")
-    return " ".join(text.split())[:200]
+    return text.strip()[:400]
 
 
 # ======================= Spotify（不用登入：讀 Spotify 視窗標題＋多媒體鍵）=======================
@@ -3693,6 +3701,7 @@ def bump_daily(key, n=1):
     today = datetime.date.today().isoformat()
     dd = st.get("daily", {})
     if dd.get("date") != today:
+        archive_old_day(st)                             # 昨天的數字先收進寵物日記
         dd = {"date": today}
     dd[key] = dd.get(key, 0) + n
     st["daily"] = dd
@@ -5238,6 +5247,363 @@ def add_life_menu(menu, pet):
     return lm
 
 
+# ======================= 寵物日記（每天的數字＋每週長條圖）、便條、say.txt 進階 =======================
+# 日記只記「次數」（喝幾杯水、專注幾分鐘、摸幾次頭…），不記任何內容；只存在自己電腦的 local_state.json。
+DIARY_KEYS = [("focus", "專注", "分鐘"), ("water", "喝水", "杯"), ("pet", "摸頭", "次"), ("eyes", "護眼", "次"),
+              ("stand", "起來走走", "次"), ("game", "小遊戲", "次"), ("fish", "釣魚", "條"), ("cook", "料理", "道"),
+              ("gift", "禮物", "個")]
+DIARY_UNITS = {k: (n, u) for k, n, u in DIARY_KEYS}
+# 三張長條圖各自的顏色（在羊皮紙和奶油色底上都檢查過對比與色盲辨識）
+DIARY_CHARTS = [("focus", "#2A8A68"), ("water", "#3D6FC9"), ("pet", "#C9486A")]
+DIARY_DAYS = 60
+WEEKDAY_NAMES = "一二三四五六日"
+NOTE_PRESETS = [("10 分鐘後", 10), ("30 分鐘後", 30), ("1 小時後", 60), ("2 小時後", 120), ("指定時間", None)]
+NOTE_MAX = 60
+SAY_OPTION = re.compile(r"#(action|seconds)=(\S+)")
+
+
+def archive_old_day(st):
+    """換日的時候，把昨天的小計數和喝水收進日記（不然隔天就歸零了）"""
+    today = datetime.date.today().isoformat()
+    di = st.setdefault("diary", {})
+    dd = st.get("daily", {})
+    if dd.get("date") and dd["date"] != today:
+        di.setdefault(dd["date"], {}).update({k: v for k, v in dd.items() if k != "date" and isinstance(v, (int, float))})
+    w = st.get("water", {})
+    if w.get("date") and w["date"] != today:
+        di.setdefault(w["date"], {})["water"] = int(w.get("cups", 0))
+
+
+def diary_snapshot(st, day):
+    """某一天的數字：日記裡存的＋今天還在累加的"""
+    iso = day.isoformat()
+    out = dict(st.get("diary", {}).get(iso, {}))
+    dd = st.get("daily", {})
+    if dd.get("date") == iso:
+        out.update({k: int(v) for k, v in dd.items() if k != "date" and isinstance(v, (int, float))})
+    w = st.get("water", {})
+    if w.get("date") == iso:
+        out["water"] = int(w.get("cups", 0))
+    fs = st.get("focus_stats", {}).get(iso)
+    if fs:
+        out["focus"], out["rounds"] = int(fs.get("minutes", 0)), int(fs.get("rounds", 0))
+    return out
+
+
+def update_diary(day=None):
+    """每分鐘：把今天的數字寫進日記，只留最近 60 天"""
+    st = load_json(STATE_FILE, {})
+    archive_old_day(st)
+    day = day or datetime.date.today()
+    di = st.setdefault("diary", {})
+    snap = diary_snapshot(st, day)
+    if snap:
+        di[day.isoformat()] = snap
+    cutoff = (day - datetime.timedelta(days=DIARY_DAYS)).isoformat()
+    for old in [k for k in di if k < cutoff]:
+        di.pop(old, None)
+    save_json(STATE_FILE, st)
+    return snap
+
+
+def week_days(day=None):
+    day = day or datetime.date.today()
+    monday = day - datetime.timedelta(days=day.weekday())
+    return [monday + datetime.timedelta(days=k) for k in range(7)]
+
+
+def diary_week(day=None):
+    """這一週（週一到週日）每天的數字"""
+    st = load_json(STATE_FILE, {})
+    return [(dd, diary_snapshot(st, dd)) for dd in week_days(day)]
+
+
+def diary_totals(rows):
+    tot = {}
+    for _, snap in rows:
+        for k, v in snap.items():
+            tot[k] = tot.get(k, 0) + int(v)
+    return tot
+
+
+def diary_summary_text(rows):
+    tot = diary_totals(rows)
+    parts = []
+    for k, name, unit in DIARY_KEYS:
+        if not tot.get(k):
+            continue
+        if k == "focus" and tot.get("rounds"):
+            parts.append(f"專注 {tot['rounds']} 輪・{tot[k]} 分鐘")
+        else:
+            parts.append(f"{name} {tot[k]} {unit}")
+    return "、".join(parts) or "這週還沒有紀錄"
+
+
+def parse_say(text):
+    """say.txt 進階：#action=shine 做動作、#seconds=10 泡泡停幾秒，其他的字照常說出來"""
+    opts = {k: v for k, v in SAY_OPTION.findall(text or "")}
+    msg = " ".join(SAY_OPTION.sub(" ", text or "").split())[:200]
+    if "seconds" in opts:
+        try:
+            opts["seconds"] = max(2.0, min(60.0, float(opts["seconds"])))
+        except ValueError:
+            opts.pop("seconds")
+    return msg, opts
+
+
+def note_due(choice_minutes, at_time=None, now=None):
+    """便條什麼時候拿給你：幾分鐘後，或指定時間（比現在早就是明天那個時間）"""
+    now = now or datetime.datetime.now()
+    if choice_minutes:
+        return now + datetime.timedelta(minutes=int(choice_minutes))
+    h, m = at_time
+    due = now.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
+    if due <= now:
+        due += datetime.timedelta(days=1)
+    return due
+
+
+def pending_notes():
+    return sorted(load_json(STATE_FILE, {}).get("notes", []), key=lambda n: n.get("at", 0))
+
+
+class BarChart(QWidget):
+    """一週七天的長條圖（一張圖只放一種數字）：細長條、圓頭、滑鼠移上去看數字"""
+    def __init__(self, key, color, rows, today=None):
+        super().__init__()
+        self.key, self.color = key, QColor(color)
+        self.name, self.unit = DIARY_UNITS[key]
+        self.days = [dd for dd, _ in rows]
+        self.values = [int(snap.get(key, 0)) for _, snap in rows]
+        self.today = today or datetime.date.today()
+        self.setMinimumSize(300, 128)
+        self.setMouseTracking(True)
+
+    def plot_rect(self):
+        top = 26 + 14                                           # 標題下面再留一行給最高那根的數字
+        return QRectF(8, top, self.width() - 16, self.height() - top - 22)
+
+    def bar_rects(self):
+        pr = self.plot_rect()
+        top = max(self.values + [1])
+        col = pr.width() / 7
+        w = min(22.0, col * 0.5)
+        out = []
+        for i, v in enumerate(self.values):
+            h = pr.height() * v / top
+            out.append(QRectF(pr.x() + col * i + (col - w) / 2, pr.bottom() - h, w, h))
+        return out
+
+    def column_at(self, x):
+        pr = self.plot_rect()
+        i = int((x - pr.x()) // (pr.width() / 7))
+        return i if 0 <= i < 7 else None
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        t = theme()
+        ink, soft = QColor(t["text"]), QColor(t["text"])
+        soft.setAlpha(150)
+        f = p.font()
+        f.setPixelSize(13)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(ink)
+        p.drawText(QRectF(8, 0, self.width() - 16, 22), Qt.AlignLeft | Qt.AlignVCenter, f"{self.name}（{self.unit}）")
+        f.setBold(False)
+        p.setFont(f)
+        p.drawText(QRectF(8, 0, self.width() - 16, 22), Qt.AlignRight | Qt.AlignVCenter, f"合計 {sum(self.values)} {self.unit}")
+        pr = self.plot_rect()
+        p.setPen(QPen(QColor(185, 174, 144), 1))
+        p.drawLine(QPointF(pr.left(), pr.bottom() + 0.5), QPointF(pr.right(), pr.bottom() + 0.5))
+        rects = self.bar_rects()
+        best = max(range(7), key=lambda i: self.values[i]) if any(self.values) else None
+        f.setPixelSize(11)
+        p.setFont(f)
+        for i, r in enumerate(rects):
+            if self.values[i] > 0:
+                rad = min(4.0, r.width() / 2, r.height())
+                path = QPainterPath()                               # 上面圓頭、下面平的貼在底線
+                path.moveTo(r.left(), r.bottom())
+                path.lineTo(r.left(), r.top() + rad)
+                path.quadTo(r.left(), r.top(), r.left() + rad, r.top())
+                path.lineTo(r.right() - rad, r.top())
+                path.quadTo(r.right(), r.top(), r.right(), r.top() + rad)
+                path.lineTo(r.right(), r.bottom())
+                path.closeSubpath()
+                p.fillPath(path, self.color)
+            is_today = self.days[i] == self.today
+            if self.values[i] and (i == best or is_today):          # 只標最多的那天和今天
+                p.setPen(ink)
+                p.drawText(QRectF(r.center().x() - 30, r.top() - 15, 60, 14), Qt.AlignCenter, str(self.values[i]))
+            fb = p.font()
+            fb.setBold(is_today)
+            p.setFont(fb)
+            p.setPen(ink if is_today else soft)
+            p.drawText(QRectF(r.center().x() - 20, pr.bottom() + 3, 40, 16), Qt.AlignCenter,
+                       "今天" if is_today else WEEKDAY_NAMES[self.days[i].weekday()])
+            fb.setBold(False)
+            p.setFont(fb)
+        p.end()
+
+    def tip_text(self, i):
+        dd = self.days[i]
+        return f"週{WEEKDAY_NAMES[dd.weekday()]} {dd.month}/{dd.day}：{self.name} {self.values[i]} {self.unit}"
+
+    def mouseMoveEvent(self, e):
+        i = self.column_at(e.position().x())
+        if i is None:
+            QToolTip.hideText()
+            return
+        QToolTip.showText(e.globalPosition().toPoint(), self.tip_text(i), self)
+
+
+class DiaryDialog(MovableCard):
+    """寵物日記：這週每天喝水、專注、摸頭…的長條圖，可以看上一週"""
+    def __init__(self, pet, day=None):
+        super().__init__(None)
+        self.pet = pet
+        self.day = day or datetime.date.today()
+        self.lay = dialog_frame(self, "寵物日記", item_pm("diary", 64), 440)
+        self.title = next(lb for lb in self.findChildren(QLabel) if lb.text() == "寵物日記")
+        self.body = QWidget()
+        self.v = QVBoxLayout(self.body)
+        self.v.setContentsMargins(0, 0, 6, 0)
+        self.v.setSpacing(6)
+        self.lay.addWidget(FitScroll(self.body, 0.62), 1)
+        self.prev_btn = secondary(QPushButton("上一週"))
+        self.prev_btn.clicked.connect(lambda: self.show_week(self.day - datetime.timedelta(days=7)))
+        self.next_btn = secondary(QPushButton("下一週"))
+        self.next_btn.clicked.connect(lambda: self.show_week(self.day + datetime.timedelta(days=7)))
+        close = QPushButton("關閉")
+        close.clicked.connect(self.reject)
+        button_row(self.lay, self.prev_btn, self.next_btn, close)
+        self.show_week(self.day)
+
+    def show_week(self, day):
+        self.day = day
+        update_diary()
+        rows = diary_week(day)
+        days = [dd for dd, _ in rows]
+        this_week = datetime.date.today() in days
+        self.title.setText(f"寵物日記<br><span style='font-size:13px; font-weight:normal;'>"
+                           f"{'這週' if this_week else '那一週'}（{days[0].month}/{days[0].day}～{days[-1].month}/{days[-1].day}）"
+                           "・只記次數，不記內容</span>")
+        self.next_btn.setEnabled(not this_week)
+        while self.v.count():
+            it = self.v.takeAt(0)
+            if it.widget() is not None:
+                it.widget().hide()                      # 先藏起來，不然刪掉前會跟新的疊在一起
+                it.widget().deleteLater()
+        summary = QLabel(diary_summary_text(rows))
+        summary.setWordWrap(True)
+        summary.setStyleSheet("font-size: 13px;")
+        self.v.addWidget(summary)
+        self.charts = {}
+        for key, color in DIARY_CHARTS:
+            ch = BarChart(key, color, rows)
+            self.charts[key] = ch
+            self.v.addWidget(ch)
+        tot = diary_totals(rows)
+        best = max(rows, key=lambda r: r[1].get("focus", 0))
+        if best[1].get("focus"):
+            tip = QLabel(f"這週最專心的一天：週{WEEKDAY_NAMES[best[0].weekday()]}（{best[1]['focus']} 分鐘）")
+            tip.setStyleSheet("color:#6A5A40; font-size: 13px;")
+            self.v.addWidget(tip)
+        self.rows = rows
+        self.totals = tot
+        return rows
+
+
+class NoteDialog(MovableCard):
+    """便條：寫一句話，到時間寵物拿給你（只存在自己電腦）"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, "寫一張便條<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "到時間寵物會把便條拿給你</span>", item_pm("note", 64), 400)
+        self.text_edit = QLineEdit()
+        self.text_edit.setPlaceholderText("例如：記得把報告寄給老師")
+        self.text_edit.setMaxLength(NOTE_MAX)
+        lay.addWidget(self.text_edit)
+        row = QHBoxLayout()
+        self.when = QComboBox()
+        for label, _m in NOTE_PRESETS:
+            self.when.addItem(label)
+        self.time_edit = QTimeEdit()
+        self.time_edit.setDisplayFormat("HH:mm")
+        self.time_edit.setTime(QTime.currentTime().addSecs(3600))
+        self.time_edit.setEnabled(False)
+        self.when.currentIndexChanged.connect(lambda i: self.time_edit.setEnabled(NOTE_PRESETS[i][1] is None))
+        row.addWidget(self.when, 1)
+        row.addWidget(self.time_edit)
+        lay.addLayout(row)
+        self.box = QWidget()
+        self.v = QVBoxLayout(self.box)
+        self.v.setContentsMargins(0, 0, 6, 0)
+        self.v.setSpacing(4)
+        lay.addWidget(FitScroll(self.box, 0.35), 1)
+        add = QPushButton("貼上便條")
+        add.clicked.connect(lambda: self.add(self.text_edit.text(), NOTE_PRESETS[self.when.currentIndex()][1],
+                                             (self.time_edit.time().hour(), self.time_edit.time().minute())))
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, add, close)
+        self.refresh()
+
+    def refresh(self):
+        while self.v.count():
+            it = self.v.takeAt(0)
+            if it.widget() is not None:
+                it.widget().hide()                      # 先藏起來，不然刪掉前會跟新的疊在一起
+                it.widget().deleteLater()
+        notes = pending_notes()
+        if not notes:
+            tip = QLabel("還沒有便條。")
+            tip.setStyleSheet("color:#6A5A40; font-size: 13px;")
+            self.v.addWidget(tip)
+        for n in notes:
+            line = QWidget()
+            h = QHBoxLayout(line)
+            h.setContentsMargins(0, 0, 0, 0)
+            at = datetime.datetime.fromtimestamp(n["at"])
+            day = "今天" if at.date() == datetime.date.today() else f"{at.month}/{at.day}"
+            lab = QLabel(f"<b>{day} {at:%H:%M}</b>　{html.escape(n['text'])}")
+            lab.setTextFormat(Qt.RichText)
+            lab.setWordWrap(True)
+            h.addWidget(lab, 1)
+            rm = secondary(QPushButton("撕掉"))
+            rm.clicked.connect(lambda _=False, nid=n["id"]: self.remove(nid))
+            h.addWidget(rm)
+            self.v.addWidget(line)
+        self.v.addStretch()
+
+    def add(self, text, minutes, at_time=None, now=None):
+        text = " ".join(str(text).split())[:NOTE_MAX]
+        if not text:
+            self.pet.speak("便條要寫點什麼喔！", 3)
+            return None
+        due = note_due(minutes, at_time, now)
+        st = load_json(STATE_FILE, {})
+        notes = st.get("notes", [])
+        nid = max([int(n.get("id", 0)) for n in notes] + [0]) + 1
+        notes.append({"id": nid, "text": text, "at": due.timestamp(), "made": time.time()})
+        st["notes"] = notes
+        save_json(STATE_FILE, st)
+        self.text_edit.clear()
+        self.refresh()
+        self.pet.speak(f"收到！{due:%H:%M} 拿給你", 3)
+        return nid
+
+    def remove(self, nid):
+        st = load_json(STATE_FILE, {})
+        st["notes"] = [n for n in st.get("notes", []) if n.get("id") != nid]
+        save_json(STATE_FILE, st)
+        self.refresh()
+        return True
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -5912,6 +6278,8 @@ class Pet(QWidget):
     def check_chatter(self, now=None):
         """每分鐘呼叫：到時間就提醒喝水，或說一句符合角色個性的話（專注中不打擾）"""
         now = time.time() if now is None else now
+        if S["diary_enabled"]:
+            update_diary()                                       # 每分鐘把今天的次數寫進日記
         if self.hatch or self.bubble.isVisible() or self.focusing():
             return None
         if self.check_quests():
@@ -5924,6 +6292,8 @@ class Pet(QWidget):
             return "morning"
         if self.check_sun():
             return "sun"
+        if self.check_diary_week():
+            return "diary"
         if S["water_enabled"] and now >= self.next_water:
             if idle_seconds() > 5 * 60:                          # 人不在電腦前 → 晚一點再提醒
                 self.next_water = now + 5 * 60
@@ -5955,6 +6325,7 @@ class Pet(QWidget):
         today = datetime.date.today().isoformat()
         w = st.get("water", {})
         if w.get("date") != today:
+            archive_old_day(st)                         # 昨天喝了幾杯先收進寵物日記
             w = {"date": today, "cups": 0}
         w["cups"] += 1
         st["water"] = w
@@ -6008,12 +6379,14 @@ class Pet(QWidget):
         """其他程式寫進 say.txt 的話（例如 MATLAB 跑完模擬）"""
         if not S["say_inbox"] or not SAY_FILE.exists():
             return None
-        text = read_say_file()
+        text, opts = parse_say(read_say_file())
         if not text:
             return None
-        self.set_state("happy", 1.5)
         self.idle_time = 0
-        self.speak(text, seconds=max(8.0, min(25.0, len(text) * 0.35)))
+        act = opts.get("action")
+        if not (act and self.action(act) and self.do_action(act)):   # #action=shine：做那個動作
+            self.set_state("happy", 1.5)                              # 沒寫或不認識的動作：開心跳一下
+        self.speak(text, seconds=opts.get("seconds", max(8.0, min(25.0, len(text) * 0.35))))
         return text
 
     # ---------- Spotify ----------
@@ -6502,8 +6875,9 @@ class Pet(QWidget):
             self.dust -= 1
         if self.eye_rest:                               # 護眼倒數中
             self.tick_eye_rest()
-        if self.frame % (FPS * 10) == 0:                # 每 10 秒：護眼、久坐
+        if self.frame % (FPS * 10) == 0:                # 每 10 秒：護眼、久坐、便條
             self.check_wellness()
+            self.check_notes()
         self.update_notes()
         if self.rewind is not None:                     # 時光倒流中：沿著剛剛的路倒著走回去
             self.tick_rewind()
@@ -6900,6 +7274,52 @@ class Pet(QWidget):
             self.codex_add("fortune")
         self.speak(fortune_text() + ("\n（晶石 +2）" if first else ""), 12)
         return first
+
+    # ---------- 寵物日記、便條 ----------
+    def check_diary_week(self, now=None, idle=None):
+        """每週日傍晚：告訴你這週的日記整理好了（一週一次）"""
+        if not S["diary_enabled"]:
+            return None
+        dt = now or datetime.datetime.now()
+        if dt.weekday() != int(S["diary_weekday"]) % 7 or dt.hour < 17:
+            return None
+        st = load_json(STATE_FILE, {})
+        wk = week_id(dt.date())
+        if st.get("diary_week") == wk:
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 300:
+            return None
+        st["diary_week"] = wk
+        save_json(STATE_FILE, st)
+        rows = diary_week(dt.date())
+        self.speak(f"這週的寵物日記整理好了！\n{diary_summary_text(rows)}\n（點我打開日記）", 20,
+                   on_click=lambda: show_dialog(DiaryDialog(self)))
+        if self.state not in ("drag", "fall"):
+            self.set_state("happy", 1.5)
+        return "diary"
+
+    def check_notes(self, now=None, idle=None):
+        """到時間的便條：人在電腦前才拿給你（不在就等你回來）"""
+        if not S["notes_enabled"] or self.hatch or self.fs_hidden or self.state in ("drag", "fall"):
+            return None
+        now = time.time() if now is None else now
+        st = load_json(STATE_FILE, {})
+        notes = st.get("notes", [])
+        due = [n for n in notes if n.get("at", 0) <= now]
+        if not due:
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 60 or (self.bubble.isVisible() and self.bubble.on_click is not None):
+            return None
+        n = min(due, key=lambda x: x.get("at", 0))
+        st["notes"] = [x for x in notes if x is not n]
+        save_json(STATE_FILE, st)
+        made = datetime.datetime.fromtimestamp(n.get("made", n["at"]))
+        self.bubble.hide()
+        self.fanfare(item_pm("note", 64))
+        self.speak(f"便條來了！（{made:%H:%M} 寫的）\n{n['text']}\n（點我收下）", 60, on_click=lambda: None)
+        return n["text"]
 
     # ---------- 生活陪伴：護眼 20-20-20、久坐提醒、倒數日、日出日落、每日一句 ----------
     def check_wellness(self, now=None, idle=None):
@@ -8856,6 +9276,15 @@ def build_menu(pet: Pet, updater=None, parent=None):
     info2.setEnabled(False)
     fmenu.addAction(info2)
     add_life_menu(menu, pet)
+    if S["diary_enabled"]:
+        dia = QAction("寵物日記（這週的長條圖）", menu)
+        dia.triggered.connect(lambda: show_dialog(DiaryDialog(pet)))
+        menu.addAction(dia)
+    if S["notes_enabled"]:
+        n_notes = len(pending_notes())
+        nt = QAction("寫一張便條" + (f"（還有 {n_notes} 張等著）" if n_notes else "（到時間拿給你）"), menu)
+        nt.triggered.connect(lambda: show_dialog(NoteDialog(pet)))
+        menu.addAction(nt)
 
     bag = QAction("背包（換配件）", menu)
     bag.triggered.connect(lambda: open_backpack(pet))
