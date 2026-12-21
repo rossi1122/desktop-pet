@@ -66,7 +66,7 @@ SPARK = (255, 236, 140, 255)
 
 GROUND = 62
 COLLAR_RECT = (21, 31, 23, 5)
-TOOTH_BAND = (12, 32, 41, 5)     # 齒 is one piece, so the name band wraps around the whole body
+TOOTH_BAND = (8, 32, 49, 5)     # 齒 is one piece, so the name band wraps around the whole body
 ZZZ_PT = (46, 6)
 
 
@@ -150,12 +150,12 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
         top = Y(52)
         if tooth:                                   # two round root-feet
             if kind == "sit":
-                d.ellipse((x - 6 + side, Y(50), x + 6 + side, Y(58)), fill=TW)
+                d.ellipse((x - 8 + side, Y(50), x + 8 + side, Y(58)), fill=TW)
                 return
             foot_y = {"stand": F(61), "lift": F(58), "tuck": Y(58), "dangle": Y(62),
                       "spread": Y(60)}.get(kind, F(61))
             xx = x + (2 * side if kind == "spread" else 0) + (sway * side if kind == "dangle" else 0)
-            d.ellipse((xx - 6, Y(46), xx + 6, foot_y), fill=TW)
+            d.ellipse((xx - 8, Y(46), xx + 8, foot_y), fill=TW)
             return
         if kind == "stand":
             foot_y = F(60)
@@ -196,10 +196,10 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     if tooth:
         # one piece from the cusps down to the roots
         bm = ImageDraw.Draw(bmask)
-        bm.ellipse((11 - b, Y(5), 35, Y(24)), fill=255)            # two soft bumps on top
-        bm.ellipse((29, Y(5), 53 + b, Y(24)), fill=255)
-        bm.rounded_rectangle((11 - b, Y(13), 53 + b, Y(40)), radius=10, fill=255)
-        bm.polygon([(11 - b, Y(36)), (53 + b, Y(36)), (49 + b, Y(52)), (15 - b, Y(52))], fill=255)
+        bm.ellipse((7 - b, Y(5), 35, Y(27)), fill=255)             # two soft bumps on top (chubby!)
+        bm.ellipse((29, Y(5), 57 + b, Y(27)), fill=255)
+        bm.rounded_rectangle((7 - b, Y(13), 57 + b, Y(44)), radius=14, fill=255)
+        bm.ellipse((9 - b, Y(30), 55 + b, Y(55)), fill=255)        # round belly
     else:
         ImageDraw.Draw(bmask).ellipse(body_box, fill=255)
     pat = Image.new("RGBA", (N, N), CB if cat else (TW if tooth else BASE))
@@ -207,7 +207,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     if cat:
         pd.ellipse((21, Y(33), 29, Y(40)), fill=CBL)    # soft shine on black fur
     if tooth:
-        pd.ellipse((44, Y(4), 66, Y(64)), fill=TS)        # light shade down the right side
+        pd.ellipse((48, Y(4), 70, Y(64)), fill=TS)        # light shade down the right side
     # brown bands down both sides with white dotted patches (like the photos)
     if not cat and not tooth:
       pd.rectangle((0, 0, 23, N), fill=BAND)
@@ -412,8 +412,8 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             d.point(wrist, fill=KNITL)
         return h
 
-    arm(14 if tooth else 21, arms[0], -1)
-    anchors["hand"] = list(arm(50 if tooth else 43, arms[1], +1))
+    arm(9 if tooth else 21, arms[0], -1)
+    anchors["hand"] = list(arm(55 if tooth else 43, arms[1], +1))
     anchors["head"] = [32, Y(9)]
     anchors["eyes"] = [32, Y(20) if tooth else Y(19)]
     anchors["head"] = [32, Y(10) if tooth else Y(9)]
