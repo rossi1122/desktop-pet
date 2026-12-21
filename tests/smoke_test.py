@@ -2069,6 +2069,129 @@ else:
 pet.reload_adv()
 pet.refresh_holiday()
 
+# v1.23.0 音樂第二彈：專屬聽歌動作、睡前音樂計時、耳朵休息、換歌／收藏反應、這輪專注聽過的歌（不存檔）
+st_mu = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+keys23 = []
+real_key23 = d.media_key
+d.media_key = lambda k: keys23.append(k) or True
+d.save_setting("spotify_enabled", True); d.save_setting("music_dance", True); d.save_setting("ear_minutes", 60)
+song23 = {"artist": "測試歌手", "title": "測試的歌", "playing": True}
+pet.bubble.hide(); pet.state = "idle"; pet.notes = []; pet.focus = None; pet.game = None; pet.fan = None
+check(set(d.MUSIC_MOVES) == {"gecko", "cat", "tooth"} and set(d.MUSIC_MOVE_NAMES) == set(d.MUSIC_MOVES), "聽歌動作表不完整")
+for c_, aid_ in d.MUSIC_MOVES.items():
+    pet.finish_switch(c_); pet.state = "idle"; pet.notes = []
+    check(pet.action(aid_) is not None and pet.music_move() and pet.state == aid_ and len(pet.notes) >= 2, f"{c_} 的聽歌動作不對")
+    pet.state = "idle"
+pet.finish_switch("cat")
+pet.actions = lambda: []                                 # 先關掉隨機招牌動作，只看聽歌動作
+def _count_moves(n):
+    hit = 0
+    for _ in range(n):
+        pet.state, pet.idle_time = "idle", 0
+        pet.choose_next()
+        hit += pet.state == "knead"
+    return hit
+pet.music = dict(song23)
+check(_count_moves(200) > 0, "聽音樂時不會做專屬動作")
+pet.music = None
+check(_count_moves(200) == 0, "沒聽音樂不該做聽歌動作")
+del pet.actions
+pet.state = "idle"
+# 換歌：轉向那一邊、飄音符；收藏：專屬動作＋愛心
+pet.music = dict(song23); pet.notes = []; pet.direction = -1; keys23.clear()
+check(pet.music_control("next") and pet.direction == 1 and len(pet.notes) >= 2 and keys23 == ["next"], "按下一首沒有反應")
+check(pet.music_control("prev") and pet.direction == -1 and keys23 == ["next", "prev"], "按上一首沒有反應")
+pet.finish_switch("gecko"); pet.state = "idle"; pet.hearts = []; pet.bubble.hide()
+pet.on_spotify_result("like", {"ok": True, "title": "測試的歌"})
+check(pet.state == "tail_wiggle" and len(pet.hearts) >= 3 and "收藏好了" in pet.bubble.text, "收藏後沒有專屬反應")
+pet.state = "idle"; pet.bubble.hide(); pet.hearts = []
+# 睡前音樂計時：最後 1 分鐘說一聲、時間到暫停音樂（確定在播才按）＋晚安
+pet.music = dict(song23); keys23.clear()
+t23 = time.time()
+check(pet.start_sleep_timer(30) and abs(pet.sleep_end - (t23 + 1800)) < 5 and pet.sleep_left() == 30
+      and d.load_json(d.STATE_FILE, {}).get("sleep_timer") == pet.sleep_end and "30 分鐘後" in pet.bubble.text, "睡前計時沒有開始")
+end23 = pet.sleep_end
+check(pet.check_sleep_timer(t23 + 60) is None, "還沒到時間不該有反應")
+check(pet.check_sleep_timer(end23 - 30) == "soon" and "再 1 分鐘" in pet.bubble.text, "最後 1 分鐘沒有說")
+check(pet.check_sleep_timer(end23 - 20) is None, "最後 1 分鐘只說一次")
+pet.bubble.hide()
+check(pet.check_sleep_timer(end23 + 1) == "goodnight" and keys23 == ["playpause"] and pet.music["playing"] is False
+      and "音樂幫你關掉了" in pet.bubble.text and pet.state == "sleep" and pet.sleep_end is None
+      and "sleep_timer" not in d.load_json(d.STATE_FILE, {}), f"時間到沒有關音樂說晚安 {keys23}")
+pet.state = "idle"; pet.bubble.hide(); keys23.clear()
+pet.start_sleep_timer(15); pet.music = None
+check(pet.check_sleep_timer(pet.sleep_end + 1) == "goodnight" and keys23 == [] and "時間到了" in pet.bubble.text,
+      "沒在播音樂時不能按暫停鍵（會變成開始播）")
+pet.state = "idle"; pet.bubble.hide()
+pet.start_sleep_timer(45)
+check(pet.start_sleep_timer(0) is None and pet.sleep_end is None and "sleep_timer" not in d.load_json(d.STATE_FILE, {})
+      and pet.check_sleep_timer() is None, "取消睡前計時失敗")
+# 耳朵休息：連續聽 60 分鐘提醒；暫停超過 3 分鐘重新計時；專注中不打擾
+pet.music = dict(song23); pet.music_since = pet.music_gap_at = None; pet.bubble.hide(); pet.focus = None
+t23 = 1000.0
+check(pet.check_ears(t23) is None and pet.music_since == t23 and pet.check_ears(t23 + 59 * 60) is None, "還沒聽滿 60 分鐘")
+check(pet.check_ears(t23 + 3600) == "ears" and "連續聽 60 分鐘" in pet.bubble.text and pet.music_since == t23 + 3600, "聽太久沒有提醒耳朵休息")
+pet.bubble.hide()
+pet.music = dict(song23, playing=False)
+check(pet.check_ears(t23 + 3700) is None and pet.check_ears(t23 + 3700 + 179) is None and pet.music_since == t23 + 3600, "暫停一下不該重新計時")
+check(pet.check_ears(t23 + 3700 + 180) is None and pet.music_since is None, "暫停 3 分鐘要重新計時")
+pet.music = dict(song23)
+pet.check_ears(t23 + 5000)
+pet.focus = {"mode": "focus", "minutes": 25, "end": time.time() + 600}
+check(pet.check_ears(t23 + 5000 + 3600) is None, "專注中不該提醒耳朵休息")
+pet.focus = None
+check(pet.check_ears(t23 + 5000 + 3601) == "ears", "專注完要補提醒")
+pet.bubble.hide()
+d.save_setting("ear_minutes", 0)
+check(pet.check_ears(t23 + 99999) is None and pet.music_since is None, "關掉耳朵休息就不該提醒")
+d.save_setting("ear_minutes", 60)
+# 這輪專注聽過的歌：專注完說出來，只放記憶體、不寫進檔案
+d.save_setting("focus_gift", False)
+pet.music, pet.last_song = None, None
+pet.start_focus(25)
+for t_ in ("歌一", "歌二", "歌一", "歌三", "歌四"):
+    pet.on_music({"artist": "某人", "title": t_, "playing": True})
+check(pet.focus_songs == ["歌一", "歌二", "歌一", "歌三", "歌四"] and "歌一" not in st_file.read_text(encoding="utf-8"),
+      "專注時聽的歌沒有記在記憶體或被寫進檔案")
+pet.bubble.hide()
+pet.focus["end"] = time.time() - 1
+pet.update_focus()
+check("這輪陪你專注的歌：「歌一」、「歌二」、「歌三」 等 4 首" in pet.bubble.text and pet.focus_songs == []
+      and "歌一" not in st_file.read_text(encoding="utf-8"), f"專注完沒有說這輪的歌 {pet.bubble.text}")
+pet.stop_focus()
+for w in list(d._OPEN_WINDOWS):
+    w.close()
+d.save_setting("focus_gift", True)
+# 右鍵 → 音樂：睡前計時、耳朵休息開關
+pet.music = dict(song23); pet.start_sleep_timer(30)
+m23_ = d.build_menu(pet)
+mu23 = next(a.menu() for a in m23_.actions() if a.text() == "音樂（Spotify）")
+mt23 = [a.text() for a in mu23.actions()]
+check("睡前音樂計時（還有 30 分鐘）" in mt23 and "耳朵休息提醒（連續聽 60 分鐘）" in mt23
+      and "跟著音樂搖擺、飄音符、做專屬的聽歌動作" in mt23, f"音樂選單不對 {mt23}")
+sl23 = next(a.menu() for a in mu23.actions() if a.text().startswith("睡前音樂計時"))
+slt23 = [a.text() for a in sl23.actions()]
+check(len(slt23) == len(d.SLEEP_TIMER_CHOICES) + 1 and "15 分鐘後關音樂、說晚安" in slt23 and "取消計時" in slt23, f"睡前計時選單不對 {slt23}")
+next(a for a in sl23.actions() if a.text() == "取消計時").trigger()
+check(pet.sleep_end is None, "選單取消睡前計時失敗")
+next(a for a in sl23.actions() if a.text().startswith("60 分鐘後")).trigger()
+check(pet.sleep_left() == 60, "選單開始睡前計時失敗")
+pet.start_sleep_timer(0)
+ear23 = next(a for a in mu23.actions() if a.text().startswith("耳朵休息提醒"))
+ear23.trigger()
+check(float(d.S["ear_minutes"]) == 0, "選單關掉耳朵休息沒有存")
+ear23.trigger()
+check(float(d.S["ear_minutes"]) == 60, "選單打開耳朵休息沒有存")
+d.media_key = real_key23
+pet.music, pet.notes, pet.hearts, pet.last_song = None, [], [], None
+pet.bubble.hide(); pet.state = "idle"
+pet.finish_switch("gecko")
+if st_mu is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_mu, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

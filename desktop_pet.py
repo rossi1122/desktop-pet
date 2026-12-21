@@ -220,6 +220,8 @@ DEFAULT_SETTINGS = {
     "spotify_announce": True,
     "_spotify_announce 說明": "換歌時在頭上說出歌名（專注模式中不說）",
     "music_dance": True,
+    "ear_minutes": 60,
+    "_ear 說明": "耳朵休息提醒：連續聽音樂（Spotify）ear_minutes 分鐘就提醒休息一下、音量轉小（暫停超過 3 分鐘重新計時；專注中不打擾）；0 = 關閉",
     "spotify_focus_playlist": "",
     "_spotify_focus_playlist 說明": "專注時要聽的歌單：在 Spotify 對歌單按「分享 → 複製連結」，貼在這裡（https://open.spotify.com/playlist/...）",
     "spotify_focus_open": True,
@@ -1898,6 +1900,13 @@ def read_say_file():
 # 只在記憶體裡看 Spotify 自己的視窗標題，不看其他程式、不存檔、不上傳。
 SPOTIFY_IDLE_TITLES = ("spotify", "advertisement", "spotify free", "spotify premium")
 MEDIA_KEYS = {"playpause": 0xB3, "next": 0xB0, "prev": 0xB1}
+MUSIC_MOVES = {"gecko": "tail_wiggle", "cat": "knead", "tooth": "brush"}   # 聽歌時的專屬動作
+MUSIC_MOVE_NAMES = {"gecko": "跟著節拍甩尾巴", "cat": "前腳踩踩打拍子", "tooth": "拿牙刷當麥克風唱歌"}
+SLEEP_TIMER_CHOICES = (15, 30, 45, 60, 90)
+EAR_PAUSE_RESET = 180                       # 音樂停超過 3 分鐘，耳朵休息提醒就重新計時
+GOODNIGHT_LINES = {"gecko": "晚安～守宮也要鑽進躲避屋睡覺了",
+                   "cat": "晚安喵～我先窩在鍵盤旁邊睡囉",
+                   "tooth": "晚安！睡前有刷牙嗎？"}
 MUSIC_LINES = {"gecko": "這首讓我的尾巴也想跟著擺～",
                "cat": "喵～這首好聽，再放一次？",
                "tooth": "聽音樂好開心，露出白白的牙齒！"}
@@ -5904,6 +5913,12 @@ class Pet(QWidget):
         self.busy_said = 0.0
         self.music = None                          # Spotify：None 沒開／{"playing", "artist", "title"}
         self.last_song = None
+        # 音樂第二彈：睡前音樂計時、耳朵休息、這輪專注聽過的歌（只放記憶體，不存檔）
+        end = load_json(STATE_FILE, {}).get("sleep_timer")
+        self.sleep_end = end if isinstance(end, (int, float)) and end > time.time() else None
+        self.sleep_warned = False
+        self.music_since = self.music_gap_at = None
+        self.focus_songs = []
         self.spotify = SpotifyAPI(self)            # Spotify 帳號連結（Premium）
         self.spotify.result.connect(self.on_spotify_result)
         self.spotify.linked.connect(self.on_spotify_linked)
@@ -6006,6 +6021,7 @@ class Pet(QWidget):
         minutes = float(minutes or S["focus_minutes"])
         self.focus_last_minutes = minutes
         self.focus = {"mode": "focus", "minutes": minutes, "end": time.time() + minutes * 60}
+        self.focus_songs = []
         self.save_focus()
         self.set_state("happy", 1.2)
         self.update_focus()
@@ -6116,6 +6132,11 @@ class Pet(QWidget):
             self.check_gift(force=True)                          # 專注獎勵：掉一個禮物
         if S["focus_self_review"]:
             keep_open(FocusReviewDialog(self, minutes, away, distract))
+        if self.focus_songs:                                     # 這輪陪你的歌（只說出來，不存檔）
+            songs = list(dict.fromkeys(self.focus_songs))
+            more = f" 等 {len(songs)} 首" if len(songs) > 3 else ""
+            self.speak(f"這輪陪你專注的歌：{'、'.join(f'「{t}」' for t in songs[:3])}{more} ♪", 8)
+            self.focus_songs = []
         self.update_focus()
         self.check_quests()
 
@@ -6535,6 +6556,8 @@ class Pet(QWidget):
         if song == self.last_song:                                  # 同一首（包含暫停後繼續播）不重複說
             return None
         self.last_song = song
+        if self.focusing() and info.get("title"):
+            self.focus_songs = (self.focus_songs + [info["title"]])[-20:]   # 只放記憶體，不寫進檔案
         bump_daily("music")
         self.check_quests()
         if S["spotify_announce"] and not self.focusing() and not self.hatch \
@@ -6551,6 +6574,9 @@ class Pet(QWidget):
         return "new_song"
 
     def music_control(self, key):
+        if key in ("next", "prev"):                                     # 換歌：轉向那一邊、飄兩個音符
+            self.direction = 1 if key == "next" else -1
+            self.note_burst(2)
         if self.spotify.is_linked():                                  # 有連結帳號：用 Spotify 官方控制（手機也能控制）
             self.spotify.control(key, self.music_playing())
             if key == "playpause" and self.music:
@@ -6620,7 +6646,12 @@ class Pet(QWidget):
                     self.on_music(out)
         elif tag == "like":
             if out and out.get("ok"):
-                self.set_state("happy", 1.5)
+                if not self.music_move():                              # 收藏：做專屬的聽歌動作＋冒愛心
+                    self.set_state("happy", 1.5)
+                for k in range(3):
+                    side = -1 if k % 2 == 0 else 1
+                    self.hearts.append({"x": side * random.uniform(0.2, 0.3), "y": 0.0, "age": -k * 6,
+                                        "drift": side * random.uniform(0.0, 0.002)})
                 self.speak(f"♥ 收藏好了：「{out['title']}」", seconds=4)
             else:
                 self.speak("收藏失敗：" + ((out or {}).get("why") or "連不到 Spotify"), seconds=5)
@@ -6645,6 +6676,91 @@ class Pet(QWidget):
                 show_dialog(MusicReportDialog(self, out))
             else:
                 self.speak("音樂報告拿不到，等一下再試試", seconds=5)
+
+    # ---------- 音樂第二彈：專屬聽歌動作、睡前計時、耳朵休息 ----------
+    def note_burst(self, n=3):
+        for i in range(n):
+            side = -1 if i % 2 == 0 else 1
+            self.notes.append({"x": side * random.uniform(0.12, 0.34), "y": -0.05 * i, "age": 0,
+                               "ch": random.choice("♪♫"), "drift": side * random.uniform(0.001, 0.003)})
+
+    def music_move(self):
+        """聽歌時的專屬動作：大蛇丸跟著節拍甩尾巴、小咪前腳踩踩打拍子、齒拿牙刷當麥克風唱歌"""
+        aid = MUSIC_MOVES.get(self.character)
+        if not aid or not self.action(aid) or not self.do_action(aid):
+            return False
+        self.note_burst(4 if self.character == "tooth" else 2)
+        return True
+
+    def start_sleep_timer(self, minutes):
+        """睡前音樂計時：幾分鐘後把音樂暫停、說晚安（0 = 取消）"""
+        st = load_json(STATE_FILE, {})
+        if minutes:
+            self.sleep_end = time.time() + float(minutes) * 60
+            st["sleep_timer"] = self.sleep_end
+            self.speak(f"好～{float(minutes):g} 分鐘後幫你把音樂關掉，然後說晚安 🌙", 4)
+        else:
+            self.sleep_end = None
+            st.pop("sleep_timer", None)
+            self.speak("睡前音樂計時取消了", 3)
+        save_json(STATE_FILE, st)
+        self.sleep_warned = False
+        return self.sleep_end
+
+    def sleep_left(self, now=None):
+        if not self.sleep_end:
+            return None
+        return max(0, int((self.sleep_end - (time.time() if now is None else now) + 59) // 60))
+
+    def check_sleep_timer(self, now=None):
+        if not self.sleep_end:
+            return None
+        now = time.time() if now is None else now
+        left = self.sleep_end - now
+        if left > 60:
+            return None
+        if left > 0:
+            if self.sleep_warned:
+                return None
+            self.sleep_warned = True
+            if not (self.hatch or self.fs_hidden):
+                self.speak("再 1 分鐘就幫你關音樂囉～", 4)
+            return "soon"
+        self.sleep_end, self.sleep_warned = None, False
+        st = load_json(STATE_FILE, {})
+        st.pop("sleep_timer", None)
+        save_json(STATE_FILE, st)
+        paused = self.music_playing()
+        if paused:                                          # 只在確定有在播的時候按暫停（不然會變成開始播）
+            self.music_control("playpause")
+        self.speak(("音樂幫你關掉了。" if paused else "時間到了。") + GOODNIGHT_LINES.get(self.character, "晚安～"), 10)
+        if self.state not in ("drag", "fall") and not self.hatch:
+            self.set_state("sleep", 6 if self.meta.get("sleep_is_spin") else 12)
+        return "goodnight"
+
+    def check_ears(self, now=None):
+        """連續聽音樂太久：提醒耳朵休息、音量轉小（暫停 3 分鐘以上重新計時）"""
+        mins = float(S["ear_minutes"])
+        now = time.time() if now is None else now
+        if mins <= 0 or not S["spotify_enabled"]:
+            self.music_since = self.music_gap_at = None
+            return None
+        if not self.music_playing():
+            if self.music_since is not None:
+                self.music_gap_at = self.music_gap_at or now
+                if now - self.music_gap_at >= EAR_PAUSE_RESET:
+                    self.music_since = self.music_gap_at = None
+            return None
+        self.music_gap_at = None
+        if self.music_since is None:
+            self.music_since = now
+            return None
+        if now - self.music_since < mins * 60 or self.focusing() or self.hatch or self.fs_hidden \
+                or self.bubble.isVisible():
+            return None
+        self.music_since = now                              # 再過 ear_minutes 分鐘才會再提醒
+        self.speak(f"已經連續聽 {mins:g} 分鐘的音樂了，讓耳朵休息一下、音量轉小一點喔", 8)
+        return "ears"
 
     def need_link(self):
         if self.spotify.is_linked():
@@ -6954,7 +7070,9 @@ class Pet(QWidget):
         if acts and self.state not in [a["id"] for a in acts] and random.random() < 0.25:
             self.do_action(random.choice(acts)["id"])               # 做一個自己的招牌動作
             return
-        if self.music_playing() and S["music_dance"] and random.random() < 0.2:
+        if self.music_playing() and S["music_dance"] and random.random() < 0.35:
+            if random.random() < 0.6 and self.music_move():          # 專屬的聽歌動作
+                return
             self.set_state("happy", 1.2)                             # 聽到喜歡的歌跳一下
             return
         if self.busy and random.random() < 0.6:
@@ -6996,6 +7114,8 @@ class Pet(QWidget):
             self.check_wellness()
             self.check_notes()
             self.check_network()
+            self.check_sleep_timer()
+            self.check_ears()
         if self.frame % (FPS * 60) == FPS * 5:          # 每分鐘：筆電電量
             self.check_battery()
         if self.fireworks:
@@ -9458,7 +9578,22 @@ def build_menu(pet: Pet, updater=None, parent=None):
             ln.triggered.connect(pet.open_link_dialog)
             mu.addAction(ln)
         mu.addSeparator()
-        for key, label in (("spotify_announce", "換歌時說出歌名"), ("music_dance", "跟著音樂搖擺、飄音符"),
+        sl = mu.addMenu(f"睡前音樂計時（還有 {pet.sleep_left()} 分鐘）" if pet.sleep_end else "睡前音樂計時")
+        for mins in SLEEP_TIMER_CHOICES:
+            qa = QAction(f"{mins} 分鐘後關音樂、說晚安", sl)
+            qa.triggered.connect(lambda _=False, m=mins: pet.start_sleep_timer(m))
+            sl.addAction(qa)
+        if pet.sleep_end:
+            qa = QAction("取消計時", sl)
+            qa.triggered.connect(lambda: pet.start_sleep_timer(0))
+            sl.addAction(qa)
+        em = float(S["ear_minutes"])
+        ear = QAction(f"耳朵休息提醒（連續聽 {em if em > 0 else 60:g} 分鐘）", mu, checkable=True)
+        ear.setChecked(em > 0)
+        ear.triggered.connect(lambda on: save_setting("ear_minutes", 60 if on else 0))
+        mu.addAction(ear)
+        mu.addSeparator()
+        for key, label in (("spotify_announce", "換歌時說出歌名"), ("music_dance", "跟著音樂搖擺、飄音符、做專屬的聽歌動作"),
                            ("spotify_focus_open", "開始專注時打開專注歌單"),
                            ("spotify_pause_on_break", "專注完要休息時暫停音樂")):
             tg = QAction(label, mu, checkable=True)
