@@ -61,7 +61,10 @@ PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "_
 # ======================= 使用者設定（user_settings.json）=======================
 DEFAULT_SETTINGS = {
     "_說明": "這個檔案是你的個人設定，自動更新不會覆蓋它。改完存檔後，對寵物按右鍵 → 重新啟動。",
+    "character": "gecko",
+    "_character 可用值": "gecko(大蛇丸) / cat(小咪)，也可以從右鍵 → 切換角色",
     "collar_text": "大蛇丸",
+    "cat_name": "小咪",
     "size": 192,
     "pixel_art": True,
     "walk_speed": 2,
@@ -115,6 +118,18 @@ PIXEL_ART = bool(S["pixel_art"])
 WALK_SPEED = S["walk_speed"]
 SLEEP_AFTER = S["sleep_after_sec"]
 COLLAR_TEXT = S["collar_text"]
+CHARACTERS = ["gecko", "cat"]
+
+
+def char_name(char):
+    return S["cat_name"] if char == "cat" else S["collar_text"]
+
+
+def save_setting(key, value):
+    data = load_json(SETTINGS_FILE, {})
+    data[key] = value
+    save_json(SETTINGS_FILE, data)
+    S[key] = value
 DEVICE_RULES = [tuple(r) for r in S["device_rules"] if len(r) == 2]
 FPS = 30
 GRAVITY = 1.5
@@ -749,19 +764,38 @@ def load_folder(folder: Path):
     return sprites
 
 
-def load_variants():
+def load_variants(char=None):
+    """讀取一個角色的所有造型：sprites/<角色>/<造型>/；舊版的 sprites/<造型>/ 也支援"""
     variants, meta = {}, {}
-    if not SPRITE_DIR.is_dir():
+    root = SPRITE_DIR / char if char and (SPRITE_DIR / char).is_dir() else SPRITE_DIR
+    if not root.is_dir():
         return variants, meta
-    flat = load_folder(SPRITE_DIR)
+    flat = load_folder(root)
     if flat:
         variants["base"] = flat
-    for sub in sorted(p for p in SPRITE_DIR.iterdir() if p.is_dir()):
+    for sub in sorted(p for p in root.iterdir() if p.is_dir()):
+        if sub.name in CHARACTERS or sub.name == "items":
+            continue
         s = load_folder(sub)
         if s:
             variants[sub.name] = s
-    meta = load_json(SPRITE_DIR / "meta.json", {})
+    meta = load_json(root / "meta.json", {})
     return variants, meta
+
+
+EGG_FRAMES = ["egg_0", "egg_1", "egg_2", "egg_crack_0", "egg_crack_1", "egg_bottom", "egg_top"]
+HATCH_SWITCH = 120          # 第幾格換成新角色（30 FPS → 4 秒）
+HATCH_END = 185
+
+
+def load_egg():
+    mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
+    eggs = {}
+    for name in EGG_FRAMES:
+        pm = QPixmap(str(SPRITE_DIR / "items" / f"{name}.png"))
+        if not pm.isNull():
+            eggs[name] = pm.scaled(SIZE, SIZE, Qt.KeepAspectRatio, mode)
+    return eggs
 
 
 def draw_fallback(p: QPainter, frame: int):
@@ -781,7 +815,18 @@ class Pet(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedSize(SIZE, SIZE)
 
-        self.variants, self.meta = load_variants()
+        self.chars = {}
+        for c in CHARACTERS:
+            v, m = load_variants(c)
+            if v and (SPRITE_DIR / c).is_dir():
+                self.chars[c] = (v, m)
+        if not self.chars:                                 # 舊版圖片結構
+            self.chars["gecko"] = load_variants()
+        want = S.get("character", "gecko")
+        self.character = want if want in self.chars else next(iter(self.chars))
+        self.variants, self.meta = self.chars[self.character]
+        self.eggs = load_egg()
+        self.hatch = None                                  # 孵蛋換場動畫進行中時是 dict
         self.state = "idle"
         self.state_left = FPS * 2
         self.direction = 1
@@ -847,9 +892,24 @@ class Pet(QWidget):
 
     def status_text(self):
         temp = f"{self.temperature:.1f}°C" if self.temperature is not None else "(還沒取得)"
-        return (f"大蛇丸 v{VERSION}\n音訊裝置：{self.device_name or '(偵測不到)'}\n"
+        return (f"{char_name(self.character)}（桌面寵物 v{VERSION}）\n音訊裝置：{self.device_name or '(偵測不到)'}\n"
                 f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）\n"
                 f"{S['weather_city']}氣溫：{temp} → {OUTFIT_NAMES[self.outfit]}")
+
+    # ---------- 切換角色（孵蛋動畫）----------
+    def switch_character(self, char):
+        if char == self.character or char not in self.chars or self.hatch:
+            return
+        self.hatch = {"t": 0, "to": char}
+        self.state = "idle"
+        self.drag_offset = None
+
+    def finish_switch(self, char):
+        self.character = char
+        self.variants, self.meta = self.chars[char]
+        save_setting("character", char)
+        if self.on_status_changed:
+            self.on_status_changed()
 
     # ---------- 衣服 ----------
     def refresh_outfit(self, react=True):
@@ -919,6 +979,20 @@ class Pet(QWidget):
         x, y = self.x(), self.y()
         ground = self.ground_y()
 
+        if self.hatch:                                  # 孵蛋中：停在地上不動
+            self.hatch["t"] += 1
+            t = self.hatch["t"]
+            if t == HATCH_SWITCH:
+                self.finish_switch(self.hatch["to"])
+            if t >= HATCH_END:
+                self.hatch = None
+                self.idle_time = 0
+                self.set_state("happy", 1.5)
+            self.vy = 0
+            self.move(int(x), int(ground))
+            self.update()
+            return
+
         if self.state in ("drag", "sleep"):
             pass
         elif self.state == "fall":
@@ -979,11 +1053,69 @@ class Pet(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
+        if self.hatch and self.eggs:
+            self.paint_hatch(p)
+        else:
+            self.paint_character(p)
+        p.end()
+
+    def paint_egg(self, p, name, dx=0.0, dy=0.0, scale=1.0, opacity=1.0, rot=0.0):
+        pm = self.eggs.get(name)
+        if pm is None or opacity <= 0 or scale <= 0:
+            return
+        w, h = pm.width() * scale, pm.height() * scale
+        p.save()
+        p.setOpacity(max(0.0, min(1.0, opacity)))
+        p.translate(SIZE / 2 + dx, SIZE + dy)           # 以蛋的底部中央為基準
+        p.rotate(rot)
+        p.drawPixmap(QRectF(-w / 2, -h, w, h), pm, QRectF(pm.rect()))
+        p.restore()
+
+    def paint_hatch(self, p):
+        t = self.hatch["t"]
+        if t < 18:                                       # 舊角色淡出，蛋「啵」一聲變出來
+            self.paint_character(p, opacity=1 - t / 18)
+            k = t / 18
+            self.paint_egg(p, "egg_0", scale=min(1.0, k * 1.25) - max(0.0, k - 0.8) * 1.25)
+        elif t < 78:                                     # 左右搖晃
+            name = ["egg_1", "egg_0", "egg_2", "egg_0"][((t - 18) // 5) % 4]
+            self.paint_egg(p, name)
+        elif t < 98:                                     # 出現裂痕
+            self.paint_egg(p, "egg_crack_0", dx=(1 if t % 4 < 2 else -1) * SIZE / 64)
+        elif t < HATCH_SWITCH:
+            self.paint_egg(p, "egg_crack_1", dx=(2 if t % 4 < 2 else -2) * SIZE / 64)
+        else:                                            # 破殼而出！
+            u = t - HATCH_SWITCH
+            rise = max(0.0, 1 - u / 14)
+            self.paint_character(p, oy=SIZE * 0.35 * rise)
+            fade = 1.0 if u < 40 else 1 - (u - 40) / 20
+            self.paint_egg(p, "egg_bottom", opacity=fade)
+            if u < 40:
+                s64 = SIZE / 64
+                self.paint_egg(p, "egg_top", dx=-u * 1.6 * s64, dy=(-u * 2.6 + 0.09 * u * u) * s64,
+                               rot=-u * 9, opacity=1 - u / 40)
+            if u < 30:                                   # 閃亮亮的小星星
+                p.save()
+                p.setOpacity(1 - u / 30)
+                p.setPen(QPen(QColor(255, 214, 90), max(1.0, SIZE / 64)))
+                for k in range(6):
+                    ang = k * math.pi / 3 + 0.4
+                    r = SIZE * (0.18 + u * 0.012)
+                    cx = SIZE / 2 + math.cos(ang) * r
+                    cy = SIZE * 0.55 + math.sin(ang) * r * 0.7
+                    a = SIZE * 0.04
+                    p.drawLine(QPointF(cx - a, cy), QPointF(cx + a, cy))
+                    p.drawLine(QPointF(cx, cy - a), QPointF(cx, cy + a))
+                p.restore()
+
+    def paint_character(self, p, oy=0.0, opacity=1.0):
         frames, st = self.pick_frames()
         if not frames:
             draw_fallback(p, self.frame)
-            p.end()
             return
+        p.save()
+        p.setOpacity(opacity)
+        p.translate(0, oy)
 
         idx = (self.frame // 6) % len(frames)
         pm = frames[idx]
@@ -996,7 +1128,8 @@ class Pet(QWidget):
 
         # 項圈上的名字（翻轉之後才畫，所以文字不會左右顛倒）
         tag = self.meta.get("tag")
-        if COLLAR_TEXT and tag:
+        collar = char_name(self.character)
+        if collar and tag:
             tx, ty, tw, th = tag
             rect = self.sprite_to_screen(pm, tx, ty + dy, tw, th)
             font = QFont()
@@ -1004,12 +1137,12 @@ class Pet(QWidget):
             font.setBold(True)
             size = max(6, int(rect.height() * self.meta.get("tag_font", 0.72)))
             font.setPixelSize(size)
-            while size > 6 and QFontMetrics(font).horizontalAdvance(COLLAR_TEXT) > rect.width() - 2:
+            while size > 6 and QFontMetrics(font).horizontalAdvance(collar) > rect.width() - 2:
                 size -= 1
                 font.setPixelSize(size)
             p.setFont(font)
             p.setPen(QColor(*self.meta["tag_color"]) if "tag_color" in self.meta else COLLAR_TEXT_COLOR)
-            p.drawText(rect, Qt.AlignCenter, COLLAR_TEXT)
+            p.drawText(rect, Qt.AlignCenter, collar)
 
         zzz = self.meta.get("zzz")
         if self.state == "sleep" and zzz:
@@ -1022,10 +1155,12 @@ class Pet(QWidget):
                 p.setFont(font)
                 p.drawText(QPointF(pt.x() + i * 8 * (1 if self.direction > 0 else -1),
                                    pt.y() - phase * 0.4), "z")
-        p.end()
+        p.restore()
 
     # ---------- 滑鼠互動 ----------
     def mousePressEvent(self, e):
+        if self.hatch:
+            return
         if e.button() == Qt.LeftButton:
             gp = e.globalPosition().toPoint()
             self.press_pos = gp
@@ -1083,6 +1218,18 @@ def build_menu(pet: Pet, updater=None, parent=None):
     info = QAction(f"音訊裝置：{pet.device_name or '(偵測不到)'}", acc_menu)
     info.setEnabled(False)
     acc_menu.addAction(info)
+
+    ch_menu = menu.addMenu("切換角色")
+    cg = QActionGroup(ch_menu)
+    for c in CHARACTERS:
+        if c not in pet.chars:
+            continue
+        act = QAction(char_name(c), ch_menu, checkable=True)
+        act.setChecked(pet.character == c)
+        act.setEnabled(pet.hatch is None)
+        act.triggered.connect(lambda _=False, cc=c: pet.switch_character(cc))
+        cg.addAction(act)
+        ch_menu.addAction(act)
 
     out_menu = menu.addMenu("衣服")
     og = QActionGroup(out_menu)
@@ -1179,7 +1326,10 @@ def main():
 
     tray = QSystemTrayIcon(QIcon(pet_icon_pixmap(pet)), app)
     tray.setToolTip(pet.status_text())
-    pet.on_status_changed = lambda: tray.setToolTip(pet.status_text())
+    def on_status():
+        tray.setToolTip(pet.status_text())
+        tray.setIcon(QIcon(pet_icon_pixmap(pet)))
+    pet.on_status_changed = on_status
 
     # 自動更新
     updater = Updater(app)

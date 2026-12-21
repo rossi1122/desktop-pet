@@ -1,6 +1,6 @@
-# 大蛇丸桌面寵物 🦎
+# 大蛇丸 & 小咪 桌面寵物 🦎🐱
 
-一隻以肥尾守宮為原型的原創像素風桌面寵物，會在工作列上走來走去、睡覺、被拖曳、跳跳，
+以使用者養的肥尾守宮「大蛇丸」和賓士貓「小咪」為原型的原創像素風桌面寵物（右鍵可切換，會播放孵蛋換場動畫），會在工作列上走來走去、睡覺、被拖曳、跳跳，
 還會依照你戴的耳機（耳罩式 / 有線）自動換上橘色耳機。
 
 ## 安裝（只需要做一次）
@@ -19,7 +19,9 @@
 
 | 設定 | 說明 |
 |---|---|
-| `collar_text` | 項圈上的名字 |
+| `character` | 目前的角色：`gecko`（大蛇丸）/ `cat`（小咪） |
+| `collar_text` | 大蛇丸項圈上的名字 |
+| `cat_name` | 小咪項圈上的名字 |
 | `size` | 大小（像素），建議 128 / 192 / 256 |
 | `accessory_mode` | `auto` 自動偵測 / `overear` / `wired` / `base` |
 | `device_rules` | 自訂耳機判斷，例如 `[["WH-1000XM5", "overear"], ["Realtek", "wired"]]` |
@@ -41,7 +43,7 @@
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-sprites/            角色圖片（配件 base/overear/wired × 衣服 無/_short/_long、items/寶箱、meta.json）
+sprites/            角色圖片：gecko/、cat/（配件 base/overear/wired × 衣服 無/_short/_long + meta.json）、items/（寶箱、蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tests/smoke_test.py    推送前必須通過的自動測試
 ROADMAP.md          功能清單（每日更新從這裡挑功能）

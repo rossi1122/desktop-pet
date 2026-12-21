@@ -36,10 +36,15 @@ app = QApplication.instance() or QApplication(sys.argv)
 pet = d.Pet()
 pet.show()
 need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
-check(need <= set(pet.variants), f"缺少造型資料夾：{need - set(pet.variants)}")
-for var, sprites in pet.variants.items():
-    for st in ("idle", "walk", "sleep", "drag", "fall", "happy"):
-        check(st in sprites, f"{var} 缺少 {st} 動作圖片")
+for c in ("gecko", "cat"):
+    check(c in pet.chars, f"缺少角色 {c}")
+    variants, meta = pet.chars.get(c, ({}, {}))
+    check(need <= set(variants), f"{c} 缺少造型資料夾：{need - set(variants)}")
+    check("tag" in meta, f"{c} 的 meta.json 缺少項圈位置")
+    for var, sprites in variants.items():
+        for st in ("idle", "walk", "sleep", "drag", "fall", "happy"):
+            check(st in sprites, f"{c}/{var} 缺少 {st} 動作圖片")
+check(set(d.EGG_FRAMES) <= set(pet.eggs), "缺少孵蛋動畫圖片")
 
 for acc in ("base", "overear", "wired"):
     pet.accessory = acc
@@ -54,6 +59,16 @@ for acc in ("base", "overear", "wired"):
         check(not img.isNull(), "畫面截圖失敗")
 
 check(d.classify_device("喇叭 (Realtek(R) Audio)") == "base", "喇叭判斷錯誤")
+
+# 切換角色（孵蛋動畫）
+for target in ("cat", "gecko"):
+    pet.switch_character(target)
+    check(pet.hatch is not None, f"切換到 {target} 時沒有開始孵蛋")
+    for _ in range(d.HATCH_END + 5):
+        pet.tick()
+        pet.repaint()
+    check(pet.character == target and pet.hatch is None, f"切換到 {target} 失敗")
+    check(d.char_name(target) in pet.status_text(), "狀態文字沒有顯示角色名字")
 
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")
