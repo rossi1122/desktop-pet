@@ -106,6 +106,25 @@
 | `focus_music_source` | 專注音樂用哪個：`auto` / `spotify` / `youtube` / `none` |
 | `hide_on_fullscreen` | 全螢幕時自動躲起來 |
 
+### 連結 YouTube 帳號（進階）
+連結後：新影片通知自動用你全部的訂閱、新影片可以直接按讚或存進私人清單「桌面寵物幫我存的」、從自己的播放清單選讀書歌單、看自己頻道的數據。
+
+1. 右鍵 → YouTube → **連結 YouTube 帳號…**，視窗裡有三個按鈕會直接打開對應的 Google Cloud 頁面
+2. ① 建立一個新專案（名稱隨便）
+3. ② 啟用 **YouTube Data API v3**
+4. ③ 設定登入畫面：應用程式名稱隨便、支援電子郵件選自己，**目標對象選「個人」（Personal）**
+   （沒有這個選項就選「外部」，並把自己加成測試使用者；這樣每 7 天要重新連結一次）
+5. 「用戶端」→ 建立用戶端 → 類型選 **電腦版應用程式**（Desktop app），把用戶端 ID 和密碼貼到視窗裡，按「連結」
+6. 瀏覽器打開 Google 登入頁，選你的帳號 → 繼續 → 允許
+
+登入憑證只存在你電腦的 `youtube_token.json`，不會上傳、更新也不會覆蓋；右鍵可以隨時「取消連結」。你的訂閱清單只放在記憶體裡，不會存成檔案。觀看紀錄和稍後觀看 YouTube 官方不開放，所以讀不到。
+
+| 設定 | 說明 |
+|---|---|
+| `youtube_client_id`、`youtube_client_secret` | 連結用的用戶端 ID 和密碼（連結視窗會自動幫你填） |
+| `youtube_use_subscriptions` | 連結後用全部訂閱來通知新影片 |
+| `youtube_save_playlist` | 「存起來」用的播放清單（第一次會自動建立） |
+
 ## 讓 MATLAB／Python 跑完時叫寵物通知你
 把一句話寫進安裝資料夾裡的 `say.txt`，寵物 2 秒內就會在頭上說出來（讀完會自動刪掉檔案）。
 
@@ -131,7 +150,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 - [Open-Meteo](https://open-meteo.com/)（氣溫，不需要帳號）
 - 臺灣證券交易所（每日收盤價）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
-- YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS）
+- YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）
 
 其他功能（電腦忙碌感應、離開座位偵測、say.txt、Spotify 正在播放）都只在你自己的電腦上運作，不會上傳任何資料。
 

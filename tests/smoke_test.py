@@ -36,6 +36,8 @@ from PySide6.QtWidgets import QApplication
 _tok_file_top = d.SPOTIFY_TOKEN_FILE
 _tok_backup_top = _tok_file_top.read_bytes() if _tok_file_top.exists() else None
 _tok_file_top.unlink(missing_ok=True)
+_ytok_top = d.YT_TOKEN_FILE.read_bytes() if d.YT_TOKEN_FILE.exists() else None
+d.YT_TOKEN_FILE.unlink(missing_ok=True)
 app = QApplication.instance() or QApplication(sys.argv)
 
 pet = d.Pet()
@@ -711,6 +713,150 @@ if st_yt is None:
 else:
     st_file.write_text(st_yt, encoding="utf-8")
 
+# v1.13.0 YouTube 帳號連結：Google 登入（PKCE＋127.0.0.1）、自動更新憑證、同步全部訂閱、按讚、存進清單、選讀書歌單、頻道數據
+st_ya = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+import urllib.request as _ur2, urllib.parse as _up2
+ya = pet.ytapi
+ya.token = {}
+check(not ya.is_linked() and pet.yt_need_link() and "連結 YouTube 帳號" in pet.bubble.text, "沒連結時要提醒先連結")
+yroutes, ycalls = {}, []
+def yfake(method, url, data=None, headers=None):
+    ycalls.append((method, url, data, dict(headers or {})))
+    for (m, frag), resp in yroutes.items():
+        if m == method and frag in url:
+            return resp.pop(0) if isinstance(resp, list) else resp
+    return 404, b""
+ya._http = yfake
+yopened = []
+ya.open_url = yopened.append
+YJ = lambda o: json.dumps(o).encode()
+yroutes[("POST", "oauth2.googleapis.com/token")] = (200, YJ({"access_token": "YA1", "refresh_token": "YR1", "expires_in": 3599}))
+ylinked = []
+ya.linked.connect(lambda ok, msg: ylinked.append((ok, msg)))
+yauth = ya.start_login("123-abc.apps.googleusercontent.com", "GOCSPX-secret")
+yq = _up2.parse_qs(_up2.urlparse(yauth).query)
+check(yopened == [yauth] and yauth.startswith("https://accounts.google.com/o/oauth2/v2/auth") and yq["code_challenge_method"] == ["S256"]
+      and yq["scope"] == ["https://www.googleapis.com/auth/youtube"] and yq["redirect_uri"][0].startswith("http://127.0.0.1:")
+      and yq["access_type"] == ["offline"], f"Google 授權網址不對 {yauth}")
+ynp = _ur2.build_opener(_ur2.ProxyHandler({}))
+pg = ynp.open(yq["redirect_uri"][0] + "/?" + _up2.urlencode({"code": "GCODE", "state": yq["state"][0], "scope": "x"}), timeout=5).read()
+t0 = time.time()
+while not ylinked and time.time() - t0 < 5:
+    app.processEvents()
+    time.sleep(0.02)
+check(ylinked and ylinked[0][0] and ya.is_linked() and d.YT_TOKEN_FILE.exists() and "連結成功".encode() in pg, f"連結 YouTube 失敗 {ylinked}")
+yform = _up2.parse_qs([c for c in ycalls if "oauth2.googleapis.com/token" in c[1]][-1][2].decode())
+check(yform.get("grant_type") == ["authorization_code"] and yform.get("code") == ["GCODE"] and "code_verifier" in yform
+      and yform.get("client_secret") == ["GOCSPX-secret"] and yform.get("redirect_uri") == [yq["redirect_uri"][0]], f"換憑證參數不對 {yform}")
+ya.sync = True
+# 憑證過期 → 用 refresh_token 換新的（沒給新的 refresh_token 就沿用舊的）
+ya.token["expires_at"] = 0
+yroutes[("POST", "oauth2.googleapis.com/token")] = (200, YJ({"access_token": "YA2", "expires_in": 3599}))
+yroutes[("GET", "/subscriptions")] = [
+    (200, YJ({"items": [{"snippet": {"title": "訂閱一", "resourceId": {"channelId": "UC" + "1" * 22}}}], "nextPageToken": "P2"})),
+    (200, YJ({"items": [{"snippet": {"title": "訂閱二", "resourceId": {"channelId": "UC" + "2" * 22}}}]}))]
+ycalls.clear()
+pet.yt_subs, pet.yt_subs_synced = [], False
+pet.sync_yt_subs()
+yref = _up2.parse_qs([c for c in ycalls if "oauth2.googleapis.com/token" in c[1]][0][2].decode())
+check(yref.get("grant_type") == ["refresh_token"] and yref.get("refresh_token") == ["YR1"] and ya.token["refresh_token"] == "YR1"
+      and ya.token["access_token"] == "YA2", "YouTube 憑證更新失敗")
+check(pet.yt_subs == [["UC" + "1" * 22, "訂閱一"], ["UC" + "2" * 22, "訂閱二"]] and pet.yt_subs_synced
+      and any("pageToken=P2" in c[1] for c in ycalls), f"同步訂閱失敗 {pet.yt_subs}")
+check(not any("訂閱一" in t for t in [json.dumps(json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}, ensure_ascii=False)]),
+      "訂閱清單不能存進檔案")
+# 自己加的＋全部訂閱，頻道很多時輪流檢查
+d.save_setting("youtube_channels", [[CID, "自己加的"]])
+allc = [c[0] for c in pet.yt_all_channels()]
+check(allc == [CID, "UC" + "1" * 22, "UC" + "2" * 22], f"追蹤頻道合併錯誤 {allc}")
+d.save_setting("youtube_use_subscriptions", False)
+check([c[0] for c in pet.yt_all_channels()] == [CID], "關掉「用全部訂閱」後不該再檢查訂閱頻道")
+d.save_setting("youtube_use_subscriptions", True)
+_maxc = d.YT_MAX_CHANNELS
+d.YT_MAX_CHANNELS = 2
+pet.yt_rotate = 0
+_chk = yt.check
+got = []
+yt.check = lambda ids: got.append(list(ids))
+pet.check_youtube(); pet.check_youtube()
+check(got == [[CID, "UC" + "1" * 22], ["UC" + "2" * 22, CID]], f"頻道沒有輪流檢查 {got}")
+yt.check, d.YT_MAX_CHANNELS = _chk, _maxc
+# 按讚、存進清單（第一次自動建立私人清單，之後沿用）、清單被刪掉會重建
+pet.yt_recent = [{"id": "VID1", "title": "測試影片", "author": "頻道", "published": ""}]
+yroutes[("POST", "/videos/rate")] = (204, b"")
+ycalls.clear()
+pet.yt_like("VID1")
+check(any("/videos/rate" in c[1] and "id=VID1" in c[1] and "rating=like" in c[1] for c in ycalls) and "按讚" in pet.bubble.text,
+      "按讚失敗")
+d.save_setting("youtube_save_playlist", "")
+yroutes[("POST", "/playlists?")] = (200, YJ({"id": "PLNEW"}))
+yroutes[("POST", "/playlistItems")] = (200, YJ({"id": "item"}))
+ycalls.clear()
+pet.yt_save("VID1")
+mk = [c for c in ycalls if c[0] == "POST" and "/playlists?" in c[1]]
+ins = [c for c in ycalls if "/playlistItems" in c[1]]
+check(mk and json.loads(mk[0][2])["status"]["privacyStatus"] == "private"
+      and json.loads(ins[0][2])["snippet"] == {"playlistId": "PLNEW", "resourceId": {"kind": "youtube#video", "videoId": "VID1"}}
+      and d.S["youtube_save_playlist"] == "PLNEW" and "存進" in pet.bubble.text, "存進清單失敗")
+ycalls.clear()
+pet.yt_save("VID1")
+check(not [c for c in ycalls if c[0] == "POST" and "/playlists?" in c[1]], "已經有清單時不該再建立一個")
+yroutes[("POST", "/playlistItems")] = [(404, b""), (200, YJ({"id": "item"}))]
+yroutes[("POST", "/playlists?")] = (200, YJ({"id": "PLAGAIN"}))
+pet.yt_save("VID1")
+check(d.S["youtube_save_playlist"] == "PLAGAIN", "清單被刪掉後沒有重建")
+# 從播放清單選讀書歌單
+yroutes[("GET", "/playlists")] = (200, YJ({"items": [{"id": "PLREAD", "snippet": {"title": "讀書用"}, "contentDetails": {"itemCount": 12}}]}))
+n0 = len(d._OPEN_WINDOWS)
+pet.yt_pick_playlist()
+pdlg = d._OPEN_WINDOWS[-1]
+check(len(d._OPEN_WINDOWS) == n0 + 1 and isinstance(pdlg, d.YouTubePlaylistDialog) and pdlg.buttons, "播放清單視窗沒有出現")
+pdlg.buttons[0].click()
+check(d.S["youtube_focus_url"] == "https://www.youtube.com/playlist?list=PLREAD" and "讀書用" in pet.bubble.text, "選讀書歌單失敗")
+d.save_setting("youtube_focus_url", "")
+# 頻道數據
+yroutes[("GET", "/channels")] = (200, YJ({"items": [{"snippet": {"title": "我的頻道"},
+                                                     "statistics": {"subscriberCount": "1234", "viewCount": "56789", "videoCount": "7"}}]}))
+pet.bubble.hide()
+pet.yt_channel_stats()
+check("1,234" in pet.bubble.text and "56,789" in pet.bubble.text, f"頻道數據不對 {pet.bubble.text}")
+yroutes[("GET", "/channels")] = (200, YJ({"items": []}))
+pet.yt_channel_stats()
+check("還沒有自己的 YouTube 頻道" in pet.bubble.text, "沒有頻道時要說明")
+# 選單、連結視窗
+menu_ = d.build_menu(pet)
+ytm = next(a.menu() for a in menu_.actions() if a.text() == "YouTube")
+ytt = [a.text() for a in ytm.actions()]
+sub_ = next((a.menu() for a in ytm.actions() if a.menu() and "測試影片" in a.text()), None)
+check("取消連結 YouTube 帳號" in ytt and "從我的播放清單選讀書歌單…" in ytt and "用我的全部訂閱來通知" in ytt
+      and sub_ and [a.text() for a in sub_.actions()][1] == "👍 按讚", f"連結後的 YouTube 選單不對 {ytt}")
+ldlg = d.YouTubeLinkDialog(pet)
+ystarted = []
+ya.start_login = lambda cid, sec="": ystarted.append((cid, sec))
+ldlg.cid.setText("not-an-id")
+check(not ldlg.start() and not ystarted, "用戶端 ID 格式錯誤時不能開始連結")
+ldlg.cid.setText("999-x.apps.googleusercontent.com")
+ldlg.secret.setText("GOCSPX-abc")
+check(ldlg.start() and ystarted == [("999-x.apps.googleusercontent.com", "GOCSPX-abc")], "連結按鈕沒有作用")
+ldlg.close()
+del ya.start_login
+pet.unlink_youtube()
+check(not ya.is_linked() and not d.YT_TOKEN_FILE.exists() and not pet.yt_subs, "取消連結沒有清掉")
+menu_ = d.build_menu(pet)
+ytm = next(a.menu() for a in menu_.actions() if a.text() == "YouTube")
+check("連結 YouTube 帳號…" in [a.text() for a in ytm.actions()], "沒連結時選單要有「連結 YouTube 帳號」")
+ya.sync = False
+for k_ in ("youtube_client_id", "youtube_client_secret", "youtube_save_playlist"):
+    d.save_setting(k_, "")
+d.save_setting("youtube_channels", [])
+pet.yt_recent = []
+pet.bubble.hide()
+d.YT_TOKEN_FILE.unlink(missing_ok=True)
+if st_ya is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_ya, encoding="utf-8")
+
 # v1.11.0 換場動畫：四種（孵蛋、煙霧變身、傳送門、光束傳送）都能播完並換好角色；隨機時不會連續兩次一樣
 check({"egg", "smoke", "portal", "beam"} <= set(d.TRANSITIONS), f"換場動畫不齊 {list(d.TRANSITIONS)}")
 chars3 = ["gecko", "cat", "tooth"]
@@ -985,6 +1131,9 @@ if settings_backup is None:
 else:
     sf.write_text(settings_backup, encoding="utf-8")
 
+d.YT_TOKEN_FILE.unlink(missing_ok=True)
+if _ytok_top is not None:
+    d.YT_TOKEN_FILE.write_bytes(_ytok_top)
 d.SPOTIFY_TOKEN_FILE.unlink(missing_ok=True)
 if _tok_backup_top is not None:
     d.SPOTIFY_TOKEN_FILE.write_bytes(_tok_backup_top)

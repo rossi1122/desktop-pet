@@ -9,7 +9,7 @@
 
 標記說明：⭐ 優先做　🔒 需要連到新的網站，要先問過你同意才會做　📦 需要額外安裝套件
 
-目前同意連線的網站：GitHub、Open-Meteo、臺灣證券交易所、Spotify（accounts.spotify.com、api.spotify.com）、YouTube（www.youtube.com 的公開頻道 RSS 和頻道頁）
+目前同意連線的網站：GitHub、Open-Meteo、臺灣證券交易所、Spotify（accounts.spotify.com、api.spotify.com）、YouTube（www.youtube.com 的公開頻道 RSS 和頻道頁；連結帳號後的 accounts.google.com、oauth2.googleapis.com、www.googleapis.com）
 
 ## 待做：功能
 
@@ -51,9 +51,11 @@
 - [ ] 📦 正在播放偵測（YouTube、YouTube Music 都可以）：讀 Windows 的媒體控制資訊（就是按音量鍵跳出來的那個小視窗），像 Spotify 一樣說歌名、飄音符。需要安裝 winrt 套件或用 PowerShell，要在使用者的 Windows 上實際測試
 - [ ] Google Takeout 年度回顧：使用者自己下載 watch-history.json，寵物在電腦上分析最常看的頻道（只顯示，不上傳、不另外存）
 
-🔒 還沒同意、需要 Google 帳號或金鑰的：
-- [ ] 🔒 YouTube Data API 金鑰（不用登入，只要在 Google Cloud 建一個免費金鑰）：RSS 偶爾會出錯時改用官方 API 抓新影片，比較穩
-- [ ] 🔒 Google 帳號連結（OAuth）：自動抓全部訂閱、對影片按讚、加入播放清單。注意：個人用的 App 在「測試」狀態時登入每 7 天就會過期，要重新登入，所以不建議
+連結 YouTube 帳號（使用者 2026-12-21 同意；Google 個人模式 OAuth，每天額度 10,000 單位：按讚、存清單各 50，讀清單、訂閱各 1）：
+- [ ] ⭐ 新影片泡泡上直接有「👍」「💾」小按鈕（不用開右鍵）
+- [ ] 每週日把「桌面寵物幫我存的」清單裡還沒看的影片整理給你
+- [ ] 專注時從讀書歌單隨機挑一部影片打開
+- [ ] 頻道數據每週變化（如果有經營頻道）
 - ✗ 做不到：觀看紀錄、稍後觀看（YouTube API 從 2016 年起就拿不到）；YouTube Music 沒有官方 API
 
 ### B. 天氣、股票、資料
@@ -187,6 +189,7 @@
 - ✗ 大蛇丸爬牆、舔眼睛（肥尾守宮沒有吸盤、有眼皮，不符合真實習性）
 
 ## 已完成
+- [x] v1.13.0 連結 YouTube 帳號（Google 個人模式）：自動用全部訂閱通知新影片、按讚、存進私人清單、從自己的播放清單選讀書歌單、頻道數據
 - [x] v1.12.0 YouTube（不用登入）：追蹤頻道新影片通知（RSS、貼網址或匯入 Takeout）、播放控制、搜尋、讀書歌單、全螢幕自動躲起來
 - [x] v1.11.0 換場動畫：煙霧變身、傳送門、光束傳送（加上原本的孵蛋，每次切換隨機出現）
 - [x] v1.10.1 長視窗可以捲動、每個視窗右上角有 ✕／Esc 關閉

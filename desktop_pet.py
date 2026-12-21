@@ -62,7 +62,7 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 API_URL = f"https://api.github.com/repos/{REPO}"
 ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
-PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json"}
+PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json", "youtube_token.json"}
 
 # ======================= 使用者設定（user_settings.json）=======================
 DEFAULT_SETTINGS = {
@@ -160,6 +160,13 @@ DEFAULT_SETTINGS = {
     "focus_music_source": "auto",
     "_focus_music_source 可用值": "auto(有 Spotify 歌單用 Spotify，否則用 YouTube) / spotify / youtube / none",
     "hide_on_fullscreen": True,
+    "youtube_client_id": "",
+    "youtube_client_secret": "",
+    "_youtube_client 說明": "連結 YouTube 帳號用的用戶端 ID 和密碼，右鍵 → YouTube → 連結 YouTube 帳號 會一步步教你",
+    "youtube_use_subscriptions": True,
+    "_youtube_use_subscriptions 說明": "連結帳號後，用你全部的訂閱頻道來通知新影片（頻道很多時會輪流檢查）",
+    "youtube_save_playlist": "",
+    "_youtube_save_playlist 說明": "新影片「存起來」時放進哪個播放清單（第一次會自動建立一個私人清單「桌面寵物幫我存的」）",
     "_hide_on_fullscreen 說明": "全螢幕看影片、玩遊戲、簡報時寵物自動躲起來，退出全螢幕就回來（只判斷視窗大小，不看內容）",
     "_spotify_weekly_report 說明": "連結帳號後，每週日晚上 8 點後提醒你看「最近常聽的音樂」報告",
     "_spotify_pause_on_break 說明": "true = 專注完一輪要休息時，自動把音樂暫停",
@@ -1581,6 +1588,264 @@ class YouTubeWatcher(QObject):
         self._run(job)
 
 
+# ---------- YouTube 帳號連結（Google 官方登入，個人模式）----------
+# 登入用 Google 的「電腦版應用程式」流程＋PKCE，只在你電腦的 127.0.0.1 接收登入結果；
+# 登入憑證存在 youtube_token.json（只在你的電腦，不會上傳、不會被更新覆蓋），右鍵可以隨時取消連結。
+YT_TOKEN_FILE = APP_DIR / "youtube_token.json"
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+YT_API = "https://www.googleapis.com/youtube/v3"
+YT_SCOPE = "https://www.googleapis.com/auth/youtube"
+GOOGLE_CONSOLE = "https://console.cloud.google.com/"
+YT_API_LIBRARY = "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+GOOGLE_AUTH_PLATFORM = "https://console.cloud.google.com/auth/overview"
+YT_SAVE_TITLE = "桌面寵物幫我存的"
+
+
+class YouTubeAPI(QObject):
+    """YouTube Data API（用你的帳號）。網路請求都在背景執行緒，結果用 signal 送回主畫面。"""
+    result = Signal(str, object)
+    linked = Signal(bool, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.token = load_json(YT_TOKEN_FILE, {})
+        self.lock = threading.Lock()
+        self.sync = False
+        self.open_url = lambda url: __import__("webbrowser").open(url)
+
+    def is_linked(self):
+        return bool(self.token.get("refresh_token") and self.token.get("client_id"))
+
+    def unlink(self):
+        self.token = {}
+        try:
+            YT_TOKEN_FILE.unlink()
+        except OSError:
+            pass
+
+    def _run(self, tag, func):
+        def job():
+            try:
+                out = func()
+            except Exception as err:
+                print(f"[YouTube {tag}] 失敗：", err)
+                out = None
+            self.result.emit(tag, out)
+        if self.sync:
+            job()
+        else:
+            threading.Thread(target=job, daemon=True).start()
+
+    def _http(self, method, url, data=None, headers=None):
+        req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as err:
+            return err.code, err.read()
+
+    def _post_token(self, fields):
+        fields = {k: v for k, v in fields.items() if v}           # 沒有密碼就不送
+        status, raw = self._http("POST", GOOGLE_TOKEN, urllib.parse.urlencode(fields).encode(),
+                                 {"Content-Type": "application/x-www-form-urlencoded"})
+        if status != 200:
+            print("[YouTube] 取得登入憑證失敗：", status, raw[:200])
+            return None
+        return json.loads(raw.decode("utf-8"))
+
+    def _save_token(self, data, client_id, client_secret):
+        tok = dict(self.token)
+        tok.update({"client_id": client_id, "client_secret": client_secret, "access_token": data["access_token"],
+                    "expires_at": time.time() + float(data.get("expires_in", 3600))})
+        if data.get("refresh_token"):
+            tok["refresh_token"] = data["refresh_token"]
+        self.token = tok
+        save_json(YT_TOKEN_FILE, tok)
+
+    def _access_token(self, force=False):
+        with self.lock:
+            if not self.is_linked():
+                return None
+            if force or time.time() > self.token.get("expires_at", 0) - 60:
+                data = self._post_token({"grant_type": "refresh_token", "client_id": self.token["client_id"],
+                                         "client_secret": self.token.get("client_secret", ""),
+                                         "refresh_token": self.token["refresh_token"]})
+                if not data:
+                    return None
+                self._save_token(data, self.token["client_id"], self.token.get("client_secret", ""))
+            return self.token.get("access_token")
+
+    def request(self, method, path, params=None, body=None):
+        url = YT_API + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        for attempt in range(2):
+            tok = self._access_token(force=attempt == 1)
+            if not tok:
+                return 401, None
+            headers = {"Authorization": f"Bearer {tok}"}
+            data = None
+            if body is not None:
+                data = json.dumps(body).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            elif method in ("PUT", "POST"):
+                data = b""
+            status, raw = self._http(method, url, data, headers)
+            if status == 401 and attempt == 0:
+                continue
+            try:
+                return status, (json.loads(raw.decode("utf-8")) if raw else None)
+            except ValueError:
+                return status, None
+        return 401, None
+
+    def start_login(self, client_id, client_secret=""):
+        """開一個只聽 127.0.0.1 的小伺服器接 Google 的登入結果，再用瀏覽器打開 Google 登入頁"""
+        import http.server
+        import secrets
+        client_id, client_secret = client_id.strip(), client_secret.strip()
+        verifier, challenge = pkce_pair()
+        state = secrets.token_urlsafe(16)
+        box = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                u = urllib.parse.urlparse(self.path)
+                q = urllib.parse.parse_qs(u.query)
+                if u.path not in ("/", "/callback"):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                ok = q.get("state", [""])[0] == state and "code" in q
+                if ok:
+                    box["code"] = q["code"][0]
+                else:
+                    box["error"] = q.get("error", ["state 不符"])[0]
+                msg = "連結成功！可以關掉這個分頁，回到桌面寵物了。" if ok else "連結沒有完成，請回到桌面寵物再試一次。"
+                page = (f"<html><head><meta charset='utf-8'><title>桌面寵物</title></head>"
+                        f"<body style='font-family:sans-serif;text-align:center;margin-top:80px'>"
+                        f"<h2>{msg}</h2></body></html>").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)   # Google 電腦版應用程式可以用任何 port
+        redirect = f"http://127.0.0.1:{server.server_address[1]}"
+        server.timeout = 0.5
+
+        def wait():
+            deadline = time.time() + 300
+            try:
+                while time.time() < deadline and not box:
+                    server.handle_request()
+            finally:
+                server.server_close()
+            if "code" not in box:
+                self.linked.emit(False, "連結沒有完成（" + box.get("error", "超過 5 分鐘") + "），可以再試一次")
+                return
+            data = self._post_token({"grant_type": "authorization_code", "code": box["code"], "redirect_uri": redirect,
+                                     "client_id": client_id, "client_secret": client_secret, "code_verifier": verifier})
+            if not data or not data.get("refresh_token"):
+                self.linked.emit(False, "Google 沒有給登入憑證，請確認用戶端 ID／密碼正確，而且已經啟用 YouTube Data API v3")
+                return
+            self._save_token(data, client_id, client_secret)
+            self.linked.emit(True, "YouTube 帳號連結成功！")
+        threading.Thread(target=wait, daemon=True).start()
+        url = GOOGLE_AUTH + "?" + urllib.parse.urlencode({
+            "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": YT_SCOPE,
+            "code_challenge": challenge, "code_challenge_method": "S256", "state": state,
+            "access_type": "offline", "prompt": "consent"})
+        self.open_url(url)
+        return url
+
+    # ----- 功能 -----
+    def subscriptions(self):
+        """你全部的訂閱頻道（只放在記憶體，不存檔）"""
+        def job():
+            out, token = [], None
+            for _ in range(40):                                   # 最多 2000 個
+                params = {"part": "snippet", "mine": "true", "maxResults": 50, "order": "alphabetical"}
+                if token:
+                    params["pageToken"] = token
+                status, data = self.request("GET", "/subscriptions", params=params)
+                if status != 200 or not data:
+                    return out if out else None
+                for it in data.get("items", []):
+                    sn = it.get("snippet", {})
+                    cid = sn.get("resourceId", {}).get("channelId")
+                    if cid:
+                        out.append([cid, sn.get("title", cid)])
+                token = data.get("nextPageToken")
+                if not token:
+                    break
+            return out
+        self._run("subs", job)
+
+    def playlists(self):
+        def job():
+            status, data = self.request("GET", "/playlists", params={"part": "snippet,contentDetails", "mine": "true",
+                                                                     "maxResults": 50})
+            if status != 200 or not data:
+                return None
+            return [{"id": it["id"], "title": it.get("snippet", {}).get("title", ""),
+                     "count": it.get("contentDetails", {}).get("itemCount", 0)} for it in data.get("items", [])]
+        self._run("playlists", job)
+
+    def like(self, video_id):
+        def job():
+            status, _ = self.request("POST", "/videos/rate", params={"id": video_id, "rating": "like"})
+            return {"id": video_id, "ok": status in (200, 204), "status": status}
+        self._run("like", job)
+
+    def save(self, video_id, playlist_id=""):
+        """存進播放清單；還沒有清單就建立一個私人清單「桌面寵物幫我存的」"""
+        def job():
+            pid, created = playlist_id, ""
+            if not pid:
+                st, pl = self.request("POST", "/playlists", params={"part": "snippet,status"},
+                                      body={"snippet": {"title": YT_SAVE_TITLE, "description": "桌面寵物幫你存的影片"},
+                                            "status": {"privacyStatus": "private"}})
+                if st not in (200, 201) or not pl:
+                    return {"id": video_id, "ok": False, "status": st}
+                pid = created = pl["id"]
+            st, _ = self.request("POST", "/playlistItems", params={"part": "snippet"},
+                                 body={"snippet": {"playlistId": pid,
+                                                   "resourceId": {"kind": "youtube#video", "videoId": video_id}}})
+            if st == 404 and not created:                         # 清單被刪掉了 → 重新建一個
+                return dict(self._save_again(video_id), recreated=True)
+            return {"id": video_id, "ok": st in (200, 201), "status": st, "playlist": pid}
+        self._run("save", job)
+
+    def _save_again(self, video_id):
+        st, pl = self.request("POST", "/playlists", params={"part": "snippet,status"},
+                              body={"snippet": {"title": YT_SAVE_TITLE}, "status": {"privacyStatus": "private"}})
+        if st not in (200, 201) or not pl:
+            return {"id": video_id, "ok": False, "status": st}
+        st2, _ = self.request("POST", "/playlistItems", params={"part": "snippet"},
+                              body={"snippet": {"playlistId": pl["id"],
+                                                "resourceId": {"kind": "youtube#video", "videoId": video_id}}})
+        return {"id": video_id, "ok": st2 in (200, 201), "status": st2, "playlist": pl["id"]}
+
+    def channel_stats(self):
+        def job():
+            status, data = self.request("GET", "/channels", params={"part": "snippet,statistics", "mine": "true"})
+            if status != 200 or not data:
+                return None
+            items = data.get("items", [])
+            if not items:
+                return {"has_channel": False}
+            it = items[0]
+            stt = it.get("statistics", {})
+            return {"has_channel": True, "title": it.get("snippet", {}).get("title", ""),
+                    "subs": None if stt.get("hiddenSubscriberCount") else int(stt.get("subscriberCount", 0)),
+                    "views": int(stt.get("viewCount", 0)), "videos": int(stt.get("videoCount", 0))}
+        self._run("stats", job)
+
+
 # ---------- Spotify 帳號連結（Premium，官方 Web API）----------
 # 登入用 PKCE（不需要密碼或 Client Secret），只在你電腦的 127.0.0.1 接收登入結果；
 # 登入憑證存在 spotify_token.json（只在你的電腦，不會上傳、不會被更新覆蓋），右鍵可以隨時取消連結。
@@ -2224,6 +2489,11 @@ class YouTubeChannelsDialog(MovableCard):
         note.setWordWrap(True)
         note.setStyleSheet("font-size: 12px; color:#8A6A5E;")
         lay.addWidget(note)
+        if pet.ytapi.is_linked() and S["youtube_use_subscriptions"]:
+            linked_note = QLabel(f"已連結 YouTube 帳號：你全部 {len(pet.yt_subs)} 個訂閱頻道也會通知（不用加在這裡）。")
+            linked_note.setWordWrap(True)
+            linked_note.setStyleSheet("font-size: 12px; color:#2E7D5B;")
+            lay.insertWidget(1, linked_note)
         pet.yt.resolved.connect(self.on_resolved)
         self.refresh()
 
@@ -2310,6 +2580,103 @@ class YouTubeChannelsDialog(MovableCard):
             msg += f"（超過 {YT_MAX_CHANNELS} 個的部分沒有加入，可以先移除不常看的）"
         self.status.setText(msg)
         return min(len(new), room)
+
+
+class YouTubeLinkDialog(MovableCard):
+    """一步步教你連結 YouTube 帳號（Google 個人模式）"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, "連結 YouTube 帳號<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "用 Google 官方登入，只要做一次（約 10 分鐘）</span>", pet_icon_pixmap(pet), 480)
+        steps = QLabel(
+            "<ol style='margin-left:-20px;'>"
+            "<li>按「① 建立專案」，登入你看 YouTube 的 Google 帳號，左上角專案選單 → <b>新增專案</b>"
+            "（名稱隨便，例如 desktop-pet）→ 建立，並切換到這個專案。</li>"
+            "<li>按「② 啟用 API」→ 確認是 <b>YouTube Data API v3</b> → 按 <b>啟用</b>（Enable）。</li>"
+            "<li>按「③ 登入畫面」→ <b>開始</b>（Get started）：應用程式名稱隨便填、支援電子郵件選自己；"
+            "<b>目標對象選「個人」（Personal）</b>，其他照預設，最後按建立。<br>"
+            "<span style='color:#8A6A5E;'>沒有「個人」選項的話選「外部」，再到「目標對象」把自己加成測試使用者"
+            "（這樣每 7 天要重新連結一次）。</span></li>"
+            "<li>左邊選 <b>用戶端</b>（Clients）→ <b>建立用戶端</b> → 應用程式類型選 <b>電腦版應用程式</b>"
+            "（Desktop app）→ 建立，把<b>用戶端 ID</b> 和<b>用戶端密碼</b>貼到下面。</li>"
+            "<li>按「連結」，瀏覽器會打開 Google 登入頁，選你的帳號 → 繼續 → <b>允許</b>。</li></ol>"
+            "<span style='font-size:12px; color:#8A6A5E;'>登入憑證只存在你的電腦（youtube_token.json），"
+            "不會上傳；隨時可以在右鍵選單取消連結。觀看紀錄和稍後觀看 YouTube 官方不開放，所以讀不到。</span>")
+        steps.setTextFormat(Qt.RichText)
+        steps.setWordWrap(True)
+        lay.addWidget(FitScroll(steps, 0.45), 1)
+        b1 = secondary(QPushButton("① 建立專案"))
+        b1.clicked.connect(lambda: open_target(GOOGLE_CONSOLE))
+        b2 = secondary(QPushButton("② 啟用 API"))
+        b2.clicked.connect(lambda: open_target(YT_API_LIBRARY))
+        b3 = secondary(QPushButton("③ 登入畫面"))
+        b3.clicked.connect(lambda: open_target(GOOGLE_AUTH_PLATFORM))
+        button_row(lay, b1, b2, b3)
+        self.cid = QLineEdit(str(S.get("youtube_client_id", "")))
+        self.cid.setPlaceholderText("用戶端 ID（….apps.googleusercontent.com）")
+        self.secret = QLineEdit(str(S.get("youtube_client_secret", "")))
+        self.secret.setPlaceholderText("用戶端密碼（GOCSPX-…）")
+        self.secret.setEchoMode(QLineEdit.Password)
+        lay.addWidget(self.cid)
+        lay.addWidget(self.secret)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("font-size: 13px; color:#5A3A2E;")
+        lay.addWidget(self.status)
+        go = QPushButton("連結")
+        go.clicked.connect(self.start)
+        close = QPushButton("關閉")
+        close.clicked.connect(self.reject)
+        button_row(lay, go, close)
+        pet.ytapi.linked.connect(self.on_linked)
+
+    def start(self):
+        cid, secret = self.cid.text().strip(), self.secret.text().strip()
+        if not cid.endswith(".apps.googleusercontent.com"):
+            self.status.setText("用戶端 ID 應該是 ….apps.googleusercontent.com 結尾，再複製一次看看")
+            return False
+        save_setting("youtube_client_id", cid)
+        save_setting("youtube_client_secret", secret)
+        self.pet.ytapi.start_login(cid, secret)
+        self.status.setText("瀏覽器打開了，請選你的帳號並按「允許」…（如果看到「Google 尚未驗證」，按「繼續」）")
+        return True
+
+    def on_linked(self, ok, msg):
+        try:
+            self.status.setText(msg)
+        except RuntimeError:
+            pass
+
+
+class YouTubePlaylistDialog(MovableCard):
+    """從你自己的播放清單選一個當讀書歌單"""
+    def __init__(self, pet, lists):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, "選一個讀書歌單<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "開始專注時會幫你打開</span>", pet_icon_pixmap(pet), 400)
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 6, 0)
+        v.setSpacing(6)
+        if not lists:
+            v.addWidget(QLabel("你的帳號裡還沒有播放清單"))
+        self.buttons = []
+        for pl in lists:
+            b = secondary(QPushButton(f"{pl['title']}（{pl['count']} 部）"))
+            b.clicked.connect(lambda _=False, x=pl: self.pick(x))
+            v.addWidget(b)
+            self.buttons.append(b)
+        lay.addWidget(FitScroll(box, 0.5), 1)
+        close = QPushButton("關閉")
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+
+    def pick(self, pl):
+        save_setting("youtube_focus_url", f"https://www.youtube.com/playlist?list={pl['id']}")
+        self.pet.speak(f"讀書歌單設定好了：「{pl['title']}」 ♪", seconds=5)
+        self.accept()
 
 
 class YouTubeSearchDialog(MovableCard):
@@ -2725,6 +3092,10 @@ class Pet(QWidget):
         self.yt.feeds.connect(self.on_yt_feeds)
         self.yt_queue, self.yt_recent = [], []
         self.fs_hidden = False                     # 全螢幕時自動躲起來
+        self.ytapi = YouTubeAPI(self)              # YouTube 帳號連結
+        self.ytapi.result.connect(self.on_ytapi_result)
+        self.ytapi.linked.connect(self.on_ytapi_linked)
+        self.yt_subs, self.yt_subs_synced, self.yt_rotate = [], False, 0
         self.notes = []                            # 跟著音樂飄的音符
         saved = load_json(STATE_FILE, {}).get("focus")
         if saved and saved.get("end", 0) > time.time() and saved.get("mode") in ("focus", "break"):
@@ -3447,9 +3818,27 @@ class Pet(QWidget):
     def yt_channels(self):
         return [c for c in S.get("youtube_channels") or [] if isinstance(c, (list, tuple)) and c]
 
+    def yt_all_channels(self):
+        """要檢查新影片的頻道：自己加的＋（連結帳號後）全部訂閱"""
+        out, have = [], set()
+        subs = self.yt_subs if (self.ytapi.is_linked() and S["youtube_use_subscriptions"]) else []
+        for c in list(self.yt_channels()) + list(subs):
+            if c[0] not in have:
+                have.add(c[0])
+                out.append(list(c))
+        return out
+
     def check_youtube(self):
-        if S["youtube_enabled"] and self.yt_channels():
-            self.yt.check([c[0] for c in self.yt_channels()])
+        """每次最多檢查 YT_MAX_CHANNELS 個頻道，頻道很多時輪流檢查"""
+        chans = self.yt_all_channels()
+        if not (S["youtube_enabled"] and chans):
+            return []
+        n = len(chans)
+        start = self.yt_rotate % n
+        batch = [chans[(start + k) % n][0] for k in range(min(n, YT_MAX_CHANNELS))]
+        self.yt_rotate = (start + len(batch)) % n
+        self.yt.check(batch)
+        return batch
 
     def on_yt_feeds(self, feeds):
         """比對每個頻道最新的影片；第一次看到的頻道只記下來，不通知（不然會一次跳一大堆）"""
@@ -3466,8 +3855,10 @@ class Pet(QWidget):
             new = [v for v in info["videos"] if v["id"] not in seen[cid]]
             seen[cid] = ([v["id"] for v in new] + seen[cid])[:30]
             new_all += new[:3]                                   # 一個頻道一次最多報 3 部
-        for cid in [c for c in seen if c not in {c_[0] for c_ in self.yt_channels()}]:
-            seen.pop(cid, None)                                  # 不追蹤的頻道就不留紀錄
+        if self.yt_subs_synced or not self.ytapi.is_linked():
+            keep = {c_[0] for c_ in self.yt_all_channels()}
+            for cid in [c for c in seen if c not in keep]:
+                seen.pop(cid, None)                              # 不追蹤的頻道就不留紀錄
         save_json(STATE_FILE, st)
         new_all.sort(key=lambda v: v.get("published", ""))
         self.yt_queue += new_all
@@ -3482,13 +3873,92 @@ class Pet(QWidget):
         v = self.yt_queue.pop(0)
         self.set_state("happy", 1.5)
         more = f"\n（還有 {len(self.yt_queue)} 部新影片）" if self.yt_queue else ""
-        self.speak(f"📺 {v['author']} 有新影片！\n{v['title']}\n（點我打開）{more}", seconds=25,
+        hint = "（點我打開；右鍵 → YouTube 可以按讚、存起來）" if self.ytapi.is_linked() else "（點我打開）"
+        self.speak(f"📺 {v['author']} 有新影片！\n{v['title']}\n{hint}{more}", seconds=25,
                    on_click=lambda vid=v["id"]: self.open_video(vid))
         return True
 
     def open_video(self, vid):
         open_target(YT_WATCH.format(vid))
         QTimer.singleShot(1500, self.show_next_video)
+
+    # ----- YouTube 帳號 -----
+    def yt_need_link(self):
+        if self.ytapi.is_linked():
+            return False
+        self.speak("要先連結 YouTube 帳號：右鍵 → YouTube → 連結 YouTube 帳號", seconds=6)
+        return True
+
+    def sync_yt_subs(self):
+        if self.ytapi.is_linked():
+            self.ytapi.subscriptions()
+
+    def yt_like(self, vid):
+        if not self.yt_need_link():
+            self.ytapi.like(vid)
+
+    def yt_save(self, vid):
+        if not self.yt_need_link():
+            self.ytapi.save(vid, str(S.get("youtube_save_playlist") or ""))
+
+    def yt_pick_playlist(self):
+        if not self.yt_need_link():
+            self.ytapi.playlists()
+
+    def yt_channel_stats(self):
+        if not self.yt_need_link():
+            self.ytapi.channel_stats()
+
+    def unlink_youtube(self):
+        self.ytapi.unlink()
+        self.yt_subs, self.yt_subs_synced = [], False
+        self.speak("已經取消連結 YouTube 帳號，登入憑證也刪掉了", seconds=5)
+
+    def on_ytapi_linked(self, ok, msg):
+        self.speak(msg, seconds=6)
+        if ok:
+            self.set_state("happy", 2)
+            self.sync_yt_subs()
+        if self.on_status_changed:
+            self.on_status_changed()
+
+    def title_of(self, vid):
+        v = next((x for x in self.yt_recent if x["id"] == vid), None)
+        return f"「{v['title']}」" if v else "這部影片"
+
+    def on_ytapi_result(self, tag, out):
+        if tag == "subs":
+            if out is not None:
+                self.yt_subs, self.yt_subs_synced = out, True
+                if out and S["youtube_use_subscriptions"]:
+                    QTimer.singleShot(3000, self.check_youtube)
+        elif tag == "like":
+            if out and out.get("ok"):
+                self.set_state("happy", 1.5)
+                self.speak(f"👍 幫你對{self.title_of(out['id'])}按讚了！", seconds=4)
+            else:
+                self.speak("按讚失敗，等一下再試試", seconds=4)
+        elif tag == "save":
+            if out and out.get("ok"):
+                if out.get("playlist") and out["playlist"] != S.get("youtube_save_playlist"):
+                    save_setting("youtube_save_playlist", out["playlist"])
+                self.set_state("happy", 1.5)
+                self.speak(f"💾 {self.title_of(out['id'])}存進「{YT_SAVE_TITLE}」了", seconds=5)
+            else:
+                self.speak("存不進去，等一下再試試", seconds=4)
+        elif tag == "playlists":
+            if out is None:
+                self.speak("讀不到你的播放清單，等一下再試試", seconds=4)
+            else:
+                show_dialog(YouTubePlaylistDialog(self, out))
+        elif tag == "stats":
+            if not out:
+                self.speak("讀不到頻道數據，等一下再試試", seconds=4)
+            elif not out.get("has_channel"):
+                self.speak("這個帳號還沒有自己的 YouTube 頻道喔", seconds=5)
+            else:
+                subs = "隱藏" if out["subs"] is None else f"{out['subs']:,}"
+                self.speak(f"📊 {out['title']}\n訂閱 {subs}・觀看 {out['views']:,}・影片 {out['videos']}", seconds=10)
 
     def check_fullscreen(self, active=None):
         """全螢幕看影片、遊戲、簡報時躲起來，結束後回來"""
@@ -4164,17 +4634,30 @@ def build_menu(pet: Pet, updater=None, parent=None):
             tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
             mu.addAction(tg)
     yt = menu.addMenu("YouTube")
+    linked = pet.ytapi.is_linked()
     if pet.yt_recent:
-        head = QAction("📺 最近的新影片（點一下打開）", yt)
+        head = QAction("📺 最近的新影片" + ("" if linked else "（點一下打開）"), yt)
         head.setEnabled(False)
         yt.addAction(head)
         for v in pet.yt_recent[:8]:
             title = v["title"] if len(v["title"]) <= 28 else v["title"][:27] + "…"
-            qa = QAction(f"{v['author']}：{title}", yt)
-            qa.triggered.connect(lambda _=False, vid=v["id"]: open_target(YT_WATCH.format(vid)))
-            yt.addAction(qa)
+            label = f"{v['author']}：{title}"
+            if linked:                                       # 連結帳號後：打開／按讚／存起來
+                vm = yt.addMenu(label)
+                for t_, f_ in (("打開", lambda _=False, vid=v["id"]: open_target(YT_WATCH.format(vid))),
+                               ("👍 按讚", lambda _=False, vid=v["id"]: pet.yt_like(vid)),
+                               (f"💾 存進「{YT_SAVE_TITLE}」", lambda _=False, vid=v["id"]: pet.yt_save(vid))):
+                    qa = QAction(t_, vm)
+                    qa.triggered.connect(f_)
+                    vm.addAction(qa)
+            else:
+                qa = QAction(label, yt)
+                qa.triggered.connect(lambda _=False, vid=v["id"]: open_target(YT_WATCH.format(vid)))
+                yt.addAction(qa)
         yt.addSeparator()
-    chans = QAction(f"追蹤的頻道（{len(pet.yt_channels())} 個）…", yt)
+    n_ch = len(pet.yt_all_channels())
+    chans = QAction(f"追蹤的頻道（{n_ch} 個" + ("，含全部訂閱" if linked and S["youtube_use_subscriptions"] else "")
+                    + "）…", yt)
     chans.triggered.connect(lambda: show_dialog(YouTubeChannelsDialog(pet)))
     yt.addAction(chans)
     yt.addSeparator()
@@ -4198,7 +4681,25 @@ def build_menu(pet: Pet, updater=None, parent=None):
         fy.triggered.connect(lambda: os.startfile(str(SETTINGS_FILE)) if hasattr(os, "startfile") else None)
     yt.addAction(fy)
     yt.addSeparator()
-    for key, label in (("youtube_enabled", "新影片通知"), ("hide_on_fullscreen", "全螢幕時自動躲起來")):
+    if linked:
+        for label, func in (("從我的播放清單選讀書歌單…", pet.yt_pick_playlist),
+                            ("我的頻道數據", pet.yt_channel_stats),
+                            ("重新同步訂閱", pet.sync_yt_subs)):
+            qa = QAction(label, yt)
+            qa.triggered.connect(func)
+            yt.addAction(qa)
+        un = QAction("取消連結 YouTube 帳號", yt)
+        un.triggered.connect(pet.unlink_youtube)
+        yt.addAction(un)
+    else:
+        ln = QAction("連結 YouTube 帳號…", yt)
+        ln.triggered.connect(lambda: show_dialog(YouTubeLinkDialog(pet)))
+        yt.addAction(ln)
+    yt.addSeparator()
+    for key, label in (("youtube_enabled", "新影片通知"), ("youtube_use_subscriptions", "用我的全部訂閱來通知"),
+                       ("hide_on_fullscreen", "全螢幕時自動躲起來")):
+        if key == "youtube_use_subscriptions" and not linked:
+            continue
         tg = QAction(label, yt, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
@@ -4483,6 +4984,10 @@ def main():
         fs_timer.timeout.connect(pet.check_fullscreen)
         fs_timer.start(1500)
     if os.environ.get("DESKTOPPET_NO_TIMERS") != "1" and os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
+        QTimer.singleShot(12000, pet.sync_yt_subs)    # 連結帳號後同步全部訂閱（每 12 小時）
+        sub_timer = QTimer(app)
+        sub_timer.timeout.connect(pet.sync_yt_subs)
+        sub_timer.start(12 * 3600 * 1000)
         QTimer.singleShot(20000, pet.check_youtube)   # YouTube 新影片（預設每 30 分鐘）
         yt_timer = QTimer(app)
         yt_timer.timeout.connect(pet.check_youtube)
