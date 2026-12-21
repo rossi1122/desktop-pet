@@ -140,6 +140,18 @@ if st_backup is None:
 else:
     st_file.write_text(st_backup, encoding="utf-8")
 
+# 從選單打開的視窗不能一打開就被回收（v1.3.5 的背包打不開問題）
+import gc
+d.open_backpack(pet)
+d.show_dialog(d.DailyWordsDialog(pet, d.words_for_day()))
+app.processEvents(); gc.collect(); app.processEvents()
+alive = {type(w).__name__ for w in app.topLevelWidgets() if w.isVisible()}
+check({"BackpackDialog", "DailyWordsDialog"} <= alive, f"選單打開的視窗被回收了：{alive}")
+for w in list(d._OPEN_WINDOWS):
+    w.accept()
+app.processEvents()
+check(not d._OPEN_WINDOWS, "關掉的視窗沒有釋放")
+
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")
 check(d.outfit_for_temp(19.9, 20) == "long", "19.9 度要穿長袖")

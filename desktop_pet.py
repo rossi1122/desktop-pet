@@ -671,8 +671,7 @@ class Chest(DropBox):
     def on_open(self):
         dlg = StockDialog(self.data, pet_icon_pixmap(self.pet))
         dlg.finished.connect(lambda _: self.finish())
-        dlg.show()
-        self._dlg = dlg
+        self._dlg = keep_open(dlg)
 
     def finish(self):
         st = load_json(STATE_FILE, {})
@@ -691,8 +690,7 @@ class GiftBox(DropBox):
     def on_open(self):
         dlg = GiftDialog(self.pet, self.item_id)
         dlg.finished.connect(lambda _: self.finish())
-        dlg.show()
-        self._dlg = dlg
+        self._dlg = keep_open(dlg)
 
     def finish(self):
         self.pet.collect_gift(self.item_id)
@@ -781,6 +779,25 @@ class StockDialog(QDialog):
     def mouseMoveEvent(self, e):
         if getattr(self, "_drag", None) is not None and e.buttons() & Qt.LeftButton:
             self.move(e.globalPosition().toPoint() - self._drag)
+
+
+# ======================= 視窗保存 =======================
+_OPEN_WINDOWS = []
+
+
+def keep_open(dlg):
+    """沒有 parent 的視窗如果沒有人保存，Python 會馬上把它回收掉（視窗閃一下就不見）。
+    放進這個清單，等使用者關掉視窗才移除。"""
+    _OPEN_WINDOWS.append(dlg)
+
+    def release(*_):
+        if dlg in _OPEN_WINDOWS:
+            _OPEN_WINDOWS.remove(dlg)
+    dlg.finished.connect(release)
+    dlg.show()
+    dlg.raise_()
+    dlg.activateWindow()
+    return dlg
 
 
 # ======================= 配件與背包 =======================
@@ -1049,9 +1066,7 @@ class WeeklyReviewDialog(MovableCard):
 
     def start_quiz(self):
         self.accept()
-        dlg = QuizDialog(self.pet, self.words)
-        dlg.show()
-        QApplication.instance().setProperty("quiz_dialog", dlg)
+        keep_open(QuizDialog(self.pet, self.words))
 
 
 def make_quiz(words, bank, n):
@@ -1165,9 +1180,7 @@ class QuizDialog(MovableCard):
         hist.append({"date": datetime.date.today().isoformat(), "score": self.score, "total": len(self.qs)})
         st["quiz_history"] = hist[-52:]
         save_json(STATE_FILE, st)
-        dlg = QuizResultDialog(self.pet, self.score, len(self.qs), self.wrong)
-        dlg.show()
-        QApplication.instance().setProperty("quiz_result", dlg)
+        keep_open(QuizResultDialog(self.pet, self.score, len(self.qs), self.wrong))
         self.pet.set_state("happy", 2)
         self.accept()
 
@@ -1417,7 +1430,8 @@ class Pet(QWidget):
             if not locked:
                 return
             if "next_gift_at" not in st:
-                st["next_gift_at"] = now + float(S["gift_interval_minutes"]) * 60
+                first = not st.get("inventory")
+                st["next_gift_at"] = now + (60 if first else float(S["gift_interval_minutes"]) * 60)
                 save_json(STATE_FILE, st)
             if now < st["next_gift_at"] and not force:
                 return
@@ -1451,9 +1465,7 @@ class Pet(QWidget):
                 and today.weekday() != int(S["jlpt_quiz_weekday"]) and words_for_week(last_week_day)):
             st["jlpt_quiz_week"] = lw_id
             save_json(STATE_FILE, st)
-            dlg = WeeklyReviewDialog(self, words_for_week(last_week_day), "上週單字複習（補考）")
-            dlg.show()
-            app.setProperty("jlpt_week_dialog", dlg)
+            keep_open(WeeklyReviewDialog(self, words_for_week(last_week_day), "上週單字複習（補考）"))
             return
         if (force or (S["jlpt_daily_popup"] and datetime.datetime.now().hour >= 6)) and st.get("jlpt_shown") != today.isoformat():
             st["jlpt_shown"] = today.isoformat()
@@ -1461,8 +1473,7 @@ class Pet(QWidget):
             dlg = DailyWordsDialog(self, words_for_day(today))
             if today.weekday() == int(S["jlpt_quiz_weekday"]):
                 dlg.finished.connect(lambda _: self.show_week_review(mark=True))
-            dlg.show()
-            app.setProperty("jlpt_daily_dialog", dlg)
+            keep_open(dlg)
 
     def show_week_review(self, mark=False):
         today = datetime.date.today()
@@ -1470,9 +1481,7 @@ class Pet(QWidget):
             st = load_json(STATE_FILE, {})
             st["jlpt_quiz_week"] = today.strftime("%G-W%V")
             save_json(STATE_FILE, st)
-        dlg = WeeklyReviewDialog(self, words_for_week(today))
-        dlg.show()
-        QApplication.instance().setProperty("jlpt_week_dialog", dlg)
+        keep_open(WeeklyReviewDialog(self, words_for_week(today)))
 
     # ---------- 衣服 ----------
     def refresh_outfit(self, react=True):
@@ -1889,8 +1898,7 @@ def build_menu(pet: Pet, updater=None, parent=None):
 
 
 def show_dialog(dlg):
-    dlg.show()
-    QApplication.instance().setProperty("last_dialog", dlg)
+    keep_open(dlg)
 
 
 def open_backpack(pet):
@@ -2002,8 +2010,7 @@ def main():
         def show_changes():
             dlg = ChangelogDialog(pend[0], pend[1], pet_icon_pixmap(pet))
             dlg.finished.connect(lambda _: mark_seen())
-            dlg.show()
-            app.setProperty("changelog_dialog", dlg)
+            keep_open(dlg)
             pet.set_state("happy", 2)
         QTimer.singleShot(800, show_changes)
 
