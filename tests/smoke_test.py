@@ -73,6 +73,15 @@ for target in ("cat", "tooth", "gecko"):
     check(pet.character == target and pet.hatch is None, f"切換到 {target} 失敗")
     check(d.char_name(target) in pet.status_text(), "狀態文字沒有顯示角色名字")
 
+# 齒不睡覺，改成原地轉圈，而且轉完會自己停
+pet.finish_switch("tooth")
+check(pet.meta.get("sleep_is_spin") and len(pet.variants["base"]["sleep"]) == 8, "齒的轉圈動畫不對")
+pet.set_state("sleep", 1)
+for _ in range(60):
+    pet.tick()
+check(pet.state != "sleep", "齒轉圈停不下來")
+pet.finish_switch("gecko")
+
 # 背包與禮物
 st_file = d.STATE_FILE
 st_backup = st_file.read_text(encoding="utf-8") if st_file.exists() else None

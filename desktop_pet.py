@@ -1528,7 +1528,9 @@ class Pet(QWidget):
             self.direction = random.choice([-1, 1])
 
     def choose_next(self):
-        if self.idle_time > SLEEP_AFTER * FPS and random.random() < 0.5:
+        if self.meta.get("sleep_is_spin") and random.random() < 0.2:
+            self.set_state("sleep", random.uniform(2, 4))          # 齒：原地轉圈圈
+        elif self.idle_time > SLEEP_AFTER * FPS and random.random() < 0.5:
             self.set_state("sleep")
         elif self.state == "idle" and random.random() < 0.6:
             self.set_state("walk", random.uniform(2, 6))
@@ -1556,7 +1558,7 @@ class Pet(QWidget):
             self.update()
             return
 
-        if self.state in ("drag", "sleep"):
+        if self.state == "drag" or (self.state == "sleep" and not self.meta.get("sleep_is_spin")):
             pass
         elif self.state == "fall":
             self.vy += GRAVITY
@@ -1690,7 +1692,8 @@ class Pet(QWidget):
         p.setRenderHint(QPainter.TextAntialiasing)
 
         # 項圈上的名字（翻轉之後才畫，所以文字不會左右顛倒）
-        tag = self.meta.get("tag")
+        key = f"{st}_{idx}"
+        tag = self.meta.get("tag_frames", {}).get(key, self.meta.get("tag"))
         collar = char_name(self.character)
         if collar and tag:
             tx, ty, tw, th = tag
@@ -1782,7 +1785,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
     menu = QMenu(parent)
     for text, func in (("跳一下", lambda: pet.set_state("happy", 1.5)),
                        ("追滑鼠", lambda: pet.set_state("chase", 8)),
-                       ("去睡覺", lambda: pet.set_state("sleep"))):
+                       ("轉圈圈" if pet.meta.get("sleep_is_spin") else "去睡覺",
+                        lambda: pet.set_state("sleep", 4) if pet.meta.get("sleep_is_spin") else pet.set_state("sleep"))):
         act = QAction(text, menu)
         act.triggered.connect(func)
         menu.addAction(act)
