@@ -49,18 +49,27 @@ def restore_backup():
     return True
 
 
+RAPID_SEC = 20          # 執行不到這麼久就又要求重開，才算「連續快速重開」
+MAX_RAPID = 5           # 連續快速重開超過這個次數才放棄（避免無限迴圈）
+
+
 def main():
     env = dict(os.environ, DESKTOPPET_LAUNCHER="1")
     python = sys.executable                # 用 pythonw 啟動時這裡就是 pythonw.exe
     rolled_back = False
-    restarts = 0
+    rapid = 0
     while True:
         start = time.time()
         code = subprocess.call([python, str(MAIN)], cwd=str(APP), env=env)
-        if code == RESTART_CODE and restarts < 5:
-            restarts += 1
-            continue
-        if code != 0 and time.time() - start < 20 and not rolled_back:
+        ran = time.time() - start
+        if code == RESTART_CODE:
+            # 正常使用一段時間後的更新或手動重新啟動不會累積次數，
+            # 只有一啟動就馬上又要求重開（可能出問題了）才會累積
+            rapid = rapid + 1 if ran < RAPID_SEC else 0
+            if rapid <= MAX_RAPID:
+                continue
+            break
+        if code != 0 and ran < RAPID_SEC and not rolled_back:
             rolled_back = True
             if restore_backup():
                 continue

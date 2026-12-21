@@ -324,7 +324,8 @@ def restart_app():
     if os.environ.get("DESKTOPPET_LAUNCHER") == "1":
         QApplication.exit(RESTART_CODE)
     else:
-        subprocess.Popen([sys.executable, str(APP_DIR / "desktop_pet.py")], cwd=str(APP_DIR))
+        env = dict(os.environ, DESKTOPPET_RESTARTED="1")      # 新的程式會等舊的完全關掉
+        subprocess.Popen([sys.executable, str(APP_DIR / "desktop_pet.py")], cwd=str(APP_DIR), env=env)
         QApplication.exit(0)
 
 
@@ -1942,7 +1943,8 @@ def main():
 
     # 只允許同時執行一隻
     lock = QLockFile(QDir.tempPath() + "/desktop_pet_orochimaru.lock")
-    if not lock.tryLock(100):
+    wait = 8000 if os.environ.get("DESKTOPPET_RESTARTED") == "1" else 300
+    if not lock.tryLock(wait):
         print("大蛇丸已經在執行中了")
         return 0
 
