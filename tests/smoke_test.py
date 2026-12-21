@@ -713,6 +713,106 @@ if st_yt is None:
 else:
     st_file.write_text(st_yt, encoding="utf-8")
 
+# v1.15.0 冒險風：介面風格、獲得寶物演出、滑翔翼、冒險日誌（每日任務）、晶石商店
+st_adv = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+check(d.S["ui_theme"] == "adventure" and d.adventure() and d.theme()["inner"], "預設要是冒險風")
+check(not d.gem_pixmap(32).isNull() and d.gem_pixmap(32).width() == 32, "晶石圖示畫不出來")
+for th in ("adventure", "classic"):
+    d.save_setting("ui_theme", th)
+    cd_ = d.ChangelogDialog("t", [("1.0.0", ["a"])], d.pet_icon_pixmap(pet))
+    cd_.show(); app.processEvents()
+    check(not cd_.grab().toImage().isNull() and isinstance(cd_.findChild(d.CardFrame), d.CardFrame), f"{th} 風格的視窗畫不出來")
+    cd_.close()
+    pet.speak("測試", on_click=lambda: None); pet.bubble.repaint()
+    pet.start_focus(25); pet.update_focus(); pet.badge.repaint()
+    check(pet.badge.progress() is not None and 0.9 < pet.badge.progress() <= 1.0, "專注圓環的進度不對")
+    pet.stop_focus(); pet.bubble.hide()
+d.save_setting("ui_theme", "adventure")
+# 獲得寶物：舉起來 → 1.5 秒後對話框 → 結束
+pet.finish_switch("cat")
+pet.bubble.hide()
+it_ = pet.acc_items[next(iter(pet.acc_items))]
+check(pet.fanfare(it_["pm"], "獲得了「測試」！") and pet.state == "cheer", "獲得寶物時沒有舉起來")
+frames_, st_ = pet.pick_frames()
+check(st_ == "cheer", "沒有舉手的圖片")
+for t_ in range(70):
+    pet.tick()
+    if t_ in (5, 20, 46):
+        pet.repaint()
+    if t_ == 46:
+        check(pet.bubble.isVisible() and "獲得了「測試」" in pet.bubble.text, "舉起寶物後沒有出現對話框")
+check(pet.fan is None, "獲得寶物的演出沒有結束")
+pet.bubble.hide()
+# 滑翔翼：從高處放開會撐開，落下比較慢、會往前飄，落地有塵土
+geo_ = pet.screen_geo()
+pet.move(geo_.center().x(), geo_.top() + 10)
+pet.press_pos, pet.drag_offset = pet.pos(), d.QPointF(0, 0).toPoint()
+pet.state = "drag"
+pet.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+check(pet.glide_ok and pet.state == "fall", "從高處放開沒有準備滑翔")
+seen_glide, ticks, x0 = False, 0, pet.x()
+while pet.state == "fall" and ticks < 2000:
+    pet.tick(); ticks += 1
+    if pet.gliding and not seen_glide:
+        seen_glide = True
+        pet.repaint()
+check(seen_glide and ticks > 40 and pet.dust > 0 and not pet.gliding, f"滑翔翼沒有作用（{ticks} 格）")
+pet.repaint()
+pet.move(geo_.center().x(), pet.ground_y() - 5)
+pet.press_pos, pet.drag_offset = pet.pos(), d.QPointF(0, 0).toPoint()
+pet.state = "drag"
+pet.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+check(not pet.glide_ok, "很低的地方放開不該撐滑翔翼")
+for _ in range(40):
+    pet.tick()
+# 冒險日誌：每天固定 3 個任務、完成給晶石（只給一次）、全部完成加碼、商店買配件
+ids_ = d.daily_quest_ids(d.datetime.date(2026, 12, 21))
+check(len(set(ids_)) == 3 and ids_ == d.daily_quest_ids(d.datetime.date(2026, 12, 21)) and set(ids_) <= set(d.QUESTS),
+      "每日任務抽得不對")
+check(len({tuple(d.daily_quest_ids(d.datetime.date(2026, 12, k))) for k in range(1, 29)}) > 3, "每天的任務都一樣")
+today_ = d.datetime.date.today()
+st0 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+for k_ in ("quests", "gems", "daily", "water", "jlpt_shown", "inventory", "equipped", "pending_gift"):
+    st0.pop(k_, None)
+st0.setdefault("focus_stats", {}).pop(today_.isoformat(), None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+check(pet.check_quests(announce=False) == [] and d.gems() == 0, "還沒做任何事就完成任務了")
+st0 = json.loads(st_file.read_text(encoding="utf-8"))
+st0["water"] = {"date": today_.isoformat(), "cups": 4}
+st0["daily"] = {"date": today_.isoformat(), "pet": 5, "gift": 1}
+st0["jlpt_shown"] = today_.isoformat()
+st0.setdefault("focus_stats", {})[today_.isoformat()] = {"rounds": 2, "minutes": 50}
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.bubble.hide()
+newly_ = pet.check_quests()
+check(set(newly_) == set(ids_ if today_ == d.datetime.date(2026, 12, 21) else d.daily_quest_ids()) | {"bonus"}
+      and d.gems() == 3 * d.QUEST_REWARD + d.QUEST_BONUS and pet.fan is not None, f"任務完成給的晶石不對 {newly_} {d.gems()}")
+check(pet.check_quests() == [] and d.gems() == 3 * d.QUEST_REWARD + d.QUEST_BONUS, "同一個任務不該給兩次晶石")
+pet.fan = None
+d.bump_daily("pet", 2)
+check(d.quest_progress("pet") == 7, "今天的摸頭次數沒有累加")
+locked_ = pet.locked_items()
+check(locked_ and pet.buy_item(locked_[0]) and locked_[0] in pet.inventory() and d.gems() == 40 - d.SHOP_PRICE,
+      "晶石商店買不到配件")
+check(not pet.buy_item(locked_[1]), "晶石不夠時不能買")
+qd_ = d.QuestDialog(pet); qd_.show(); app.processEvents()
+check(len(qd_.rows) == 3 and all(done for _, done in qd_.rows) and "晶石" in qd_.gem_label.text(), "冒險日誌視窗內容不對")
+qd_.close()
+sd_ = d.ShopDialog(pet); sd_.show(); app.processEvents()
+check(sd_.buttons and not any(b.isEnabled() for b in sd_.buttons.values()), "晶石不夠時商店按鈕要不能按")
+sd_.close()
+menu_ = d.build_menu(pet)
+mt_ = [a.text() for a in menu_.actions()]
+setm = next(a.menu() for a in menu_.actions() if a.text() == "設定")
+check(any(t.startswith("冒險日誌") for t in mt_) and any(a.text() == "介面風格" for a in setm.actions()), f"選單缺少冒險日誌或介面風格 {mt_}")
+pet.fan = None
+pet.bubble.hide()
+pet.state = "idle"
+if st_adv is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_adv, encoding="utf-8")
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

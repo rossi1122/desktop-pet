@@ -115,6 +115,11 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         legs = "stand" if i in (0, 3) else "tuck"
         eyes = "happy"
         mouth = "tongue" if i == 2 else "smile"
+    elif state == "cheer":           # 拿到寶物：兩手高舉、開心（冒險風「獲得道具」）
+        arms = ("up", "up")
+        eyes = "happy"
+        mouth = "tongue" if i == 1 else "smile"
+        dy = [0, -1][i]
     # ----- 角色專屬動作（依照真實習性設計）-----
     elif state == "tongue":          # 大蛇丸：肥尾守宮有眼皮、不舔眼睛，但會吐舌頭舔嘴唇、用舌頭探索
         mouth = ["smile", "lick1", "lick2", "smile"][i]
@@ -1187,7 +1192,7 @@ def make_egg(folder):
     outline(top).save(f"{folder}/egg_top.png")
 
 
-FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4}
+FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}
 
 # 角色專屬動作：(id, 選單名稱, 格數, 每格停幾個 tick(30 FPS), 只播一次)
 ACTIONS = {

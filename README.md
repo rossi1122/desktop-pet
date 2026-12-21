@@ -34,6 +34,9 @@
 | `focus_self_review` | 每輪結束是否問「這輪專心嗎？」 |
 | `focus_watch_apps`、`focus_distract_words` | 是否偵測分心網站／程式（預設關閉）、要偵測的關鍵字（只比對視窗標題，不記錄） |
 | `transition_mode` | 切換角色的換場動畫：`random` 每次隨機 / `egg` 孵蛋 / `smoke` 煙霧變身 / `portal` 傳送門 / `beam` 光束傳送 |
+| `ui_theme` | 介面風格：`adventure` 冒險風（預設）/ `classic` 原本的奶油橘 |
+| `glider_enabled` | 從高處放開時撐滑翔翼 |
+| `quests_enabled` | 冒險日誌（每日任務＋晶石） |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
