@@ -24,7 +24,9 @@
 | `cat_name` | 小咪項圈上的名字 |
 | `tooth_name` | 齒項圈上的名字 |
 | `gift_enabled`、`gift_interval_minutes` | 是否掉禮物、幾分鐘掉一個（預設 30） |
-| `jlpt_enabled`、`jlpt_daily_popup` | 日語單字功能、每天是否自動跳出 |
+| `jlpt_enabled`、`jlpt_daily_popup` | 日語單字功能、每天是否掉「單字扭蛋」 |
+| `jlpt_drop_time` | 單字扭蛋幾點掉下來（預設 `"09:00"`） |
+| `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
 | `size` | 大小（像素），建議 128 / 192 / 256 |
@@ -48,7 +50,7 @@
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-sprites/            角色圖片：gecko/、cat/（配件 base/overear/wired × 衣服 無/_short/_long + meta.json）、items/（寶箱、蛋）
+sprites/            角色圖片（items/ 另有寶箱、蛋、禮物盒、單字扭蛋）：gecko/、cat/（配件 base/overear/wired × 衣服 無/_short/_long + meta.json）、items/（寶箱、蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tests/smoke_test.py    推送前必須通過的自動測試
 jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）

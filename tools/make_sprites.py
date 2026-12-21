@@ -634,6 +634,43 @@ def add_outline(img, color, size=None):
     return res
 
 
+def make_capsule(folder):
+    """Original 'word capsule' (32x32) that drops at 9:00 with today's Japanese words.
+    Pastel-blue lid, cream base, a little sakura sticker; opens to show a paper slip."""
+    os.makedirs(folder, exist_ok=True)
+    LID, LIDD, LIDL = (140, 196, 242, 255), (104, 160, 214, 255), (214, 236, 255, 255)
+    BASE_, BASED = (252, 244, 226, 255), (226, 212, 186, 255)
+    SAK, SAKD = (255, 176, 200, 255), (236, 120, 156, 255)
+    PAPER, INK = (255, 255, 250, 255), (90, 80, 110, 255)
+    for kind in ("closed", "open"):
+        g = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        d = ImageDraw.Draw(g)
+        # bottom half
+        d.chord((5, 6, 27, 28), 0, 180, fill=BASE_)
+        d.arc((7, 8, 25, 26), 30, 150, fill=BASED)
+        if kind == "closed":
+            d.chord((5, 6, 27, 28), 180, 360, fill=LID)
+            d.arc((8, 9, 24, 25), 200, 260, fill=LIDL, width=2)        # shine
+            d.line([(5, 17), (27, 17)], fill=LIDD)                       # seam
+            # sakura sticker
+            import math as _m
+            for k in range(5):
+                a = -_m.pi / 2 + k * 2 * _m.pi / 5
+                x, y = 20 + 2.6 * _m.cos(a), 11 + 2.6 * _m.sin(a)
+                d.ellipse((x - 1.6, y - 1.6, x + 1.6, y + 1.6), fill=SAK)
+            d.point((20, 11), fill=SAKD)
+        else:
+            # lid popped up and tilted, paper slip coming out
+            d.polygon([(9, 2), (13, 12), (19, 12), (16, 2)], fill=PAPER)
+            d.line([(12, 5), (15, 5)], fill=INK); d.line([(12, 8), (16, 8)], fill=INK)
+            d.chord((1, -4, 21, 14), 170, 350, fill=LID)
+            d.line([(1, 6), (21, 2)], fill=LIDD)
+            d.line([(5, 17), (27, 17)], fill=BASED)
+            for x, y in ((24, 6), (27, 11), (22, 2), (6, 14)):
+                d.point((x, y), fill=SPARK)
+        add_outline(g, (70, 70, 96, 255)).save(f"{folder}/capsule_{kind}.png")
+
+
 def make_gift(folder):
     """Original wrapped present (32x32) that drops every 30 minutes."""
     os.makedirs(folder, exist_ok=True)
@@ -1005,4 +1042,5 @@ if __name__ == "__main__":
     make_chest(f"{out}/items")
     make_egg(f"{out}/items")
     make_gift(f"{out}/items")
+    make_capsule(f"{out}/items")
     make_accessories(f"{out}/accessories")

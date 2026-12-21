@@ -70,6 +70,10 @@ DEFAULT_SETTINGS = {
     "gift_interval_minutes": 30,
     "jlpt_enabled": True,
     "jlpt_daily_popup": True,
+    "_jlpt_daily_popup 說明": "每天早上掉下「單字扭蛋」，點開看今天的 3 個單字",
+    "jlpt_drop_time": "09:00",
+    "stock_drop_time": "13:40",
+    "_stock_drop_time 說明": "台股收盤（13:30）後幾點掉下寶箱，預設收盤後 10 分鐘",
     "jlpt_quiz_weekday": 6,
     "_jlpt_quiz_weekday 說明": "每週哪一天出複習和考卷：0=週一 … 6=週日",
     "jlpt_quiz_questions": 10,
@@ -505,7 +509,44 @@ def fetch_stock(code, name):
     return None
 
 
+MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ch}&json=1&delay=0"
+
+
+def parse_mis(js, names):
+    """解析證交所即時行情（收盤後就是當天收盤價）。z=成交價、y=昨收、d=日期"""
+    items, date = [], None
+    for m in js.get("msgArray", []):
+        code = m.get("c")
+        try:
+            close = float(m.get("z"))
+            prev = float(m.get("y"))
+        except (TypeError, ValueError):
+            return None                              # 有一檔沒有成交價 → 改用盤後資料
+        change = close - prev
+        items.append({"code": code, "name": names.get(code) or m.get("n", code), "date": m.get("d"),
+                      "close": close, "change": change, "pct": change / prev * 100 if prev else 0.0})
+        date = m.get("d")
+    if not items or len(items) != len(names):
+        return None
+    return {"date": date, "items": items}
+
+
+def fetch_mis():
+    names = {c: n for c, n in S["stocks"]}
+    ch = "%7C".join(f"tse_{c}.tw" for c in names)
+    req = urllib.request.Request(MIS_URL.format(ch=ch), headers={
+        "User-Agent": "Mozilla/5.0 desktop-pet", "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
+    with urllib.request.urlopen(req, timeout=15, context=twse_context()) as r:
+        return parse_mis(json.loads(r.read().decode("utf-8")), names)
+
+
 def fetch_stocks():
+    try:
+        data = fetch_mis()
+        if data and data["date"] == datetime.datetime.now(TW_TZ).strftime("%Y%m%d"):
+            return data
+    except Exception as err:
+        print("[台股] 即時行情失敗，改用盤後資料：", err)
     result = []
     for code, name in S["stocks"]:
         info = fetch_stock(code, name)
@@ -517,15 +558,20 @@ def fetch_stocks():
     return {"date": max(x["date"] for x in result), "items": result}
 
 
-def stock_check_due(cached_date):
-    """要不要現在查收盤價：還沒有今天的資料，而且已經過了 13:40（收盤後）"""
-    now = datetime.datetime.now(TW_TZ)
-    today = now.strftime("%Y%m%d")
-    if cached_date == today:
+def hhmm(text, default):
+    try:
+        h, m = (int(x) for x in str(text).split(":"))
+        return h * 60 + m
+    except ValueError:
+        return default
+
+
+def stock_check_due(cached_date, now=None):
+    """交易日（週一～五）過了掉寶箱時間（預設 13:40），而且還沒拿到今天的收盤價"""
+    now = now or datetime.datetime.now(TW_TZ)
+    if now.weekday() >= 5 or cached_date == now.strftime("%Y%m%d"):
         return False
-    if now.weekday() >= 5:                          # 週末只在沒有任何資料時查一次
-        return cached_date is None
-    return now.hour * 60 + now.minute >= 13 * 60 + 40 or cached_date is None
+    return now.hour * 60 + now.minute >= hhmm(S["stock_drop_time"], 13 * 60 + 40)
 
 
 class InfoFetcher(QObject):
@@ -562,6 +608,9 @@ class InfoFetcher(QObject):
         cached = load_json(STATE_FILE, {}).get("stock_data")
         if not force and not stock_check_due(cached and cached.get("date")):
             return
+        if not force and time.time() - getattr(self, "last_stock_try", 0) < 5 * 60:
+            return                                   # 還沒拿到今天的資料時，每 5 分鐘再試一次
+        self.last_stock_try = time.time()
 
         def job():
             data = fetch_stocks()
@@ -580,7 +629,7 @@ CHEST_DIR = SPRITE_DIR / "items"
 
 class DropBox(QWidget):
     """從天上掉下來的盒子（寶箱、禮物）：落地 → 偶爾抖一下 → 點一下打開"""
-    def __init__(self, pet, kind, tooltip, side=1):
+    def __init__(self, pet, kind, tooltip, side=1, x=None):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -605,7 +654,8 @@ class DropBox(QWidget):
             side = -1
         if side < 0 and pet.x() - self.cs - 20 <= geo.left():
             side = 1
-        x = pet.x() + SIZE + 10 if side > 0 else pet.x() - self.cs - 10
+        if x is None:
+            x = pet.x() + SIZE + 10 if side > 0 else pet.x() - self.cs - 10
         self.move(int(x), geo.top() - self.cs)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -626,7 +676,8 @@ class DropBox(QWidget):
                     self.bounced = True
                 else:
                     self.vy, self.landed = 0, True
-                    self.pet.set_state("happy", 1.5)
+                    if abs(self.x() - self.pet.x()) < SIZE * 3:
+                        self.pet.set_state("happy", 1.5)
             self.move(self.x(), int(y))
         self.update()
 
@@ -680,6 +731,33 @@ class Chest(DropBox):
         save_json(STATE_FILE, st)
         self.remove()
         self.pet.chest = None
+
+
+class WordCapsule(DropBox):
+    """每天早上掉在桌面隨機位置的單字扭蛋，點開看今天的 3 個日語單字"""
+    def __init__(self, pet):
+        geo = pet.screen_geo()
+        size = 32 * max(2, min(3, round(SIZE / 64) + 1))
+        for _ in range(20):                          # 隨機位置，但不要壓在寵物身上
+            x = random.randint(geo.left() + 10, max(geo.left() + 11, geo.right() - size - 10))
+            if abs(x - pet.x()) > SIZE + size:
+                break
+        super().__init__(pet, "capsule", "今天的日語單字扭蛋，點我打開！", x=x)
+
+    def on_open(self):
+        today = datetime.date.today()
+        st = load_json(STATE_FILE, {})
+        st["jlpt_shown"] = today.isoformat()
+        save_json(STATE_FILE, st)
+        dlg = DailyWordsDialog(self.pet, words_for_day(today))
+        if today.weekday() == int(S["jlpt_quiz_weekday"]):
+            dlg.finished.connect(lambda _: self.pet.show_week_review(mark=True))
+        dlg.finished.connect(lambda _: self.finish())
+        self._dlg = keep_open(dlg)
+
+    def finish(self):
+        self.remove()
+        self.pet.capsule = None
 
 
 class GiftBox(DropBox):
@@ -1296,6 +1374,7 @@ class Pet(QWidget):
         self.eggs = load_egg()
         self.acc_items = load_accessories()
         self.gift = None
+        self.capsule = None
         self.hatch = None                                  # 孵蛋換場動畫進行中時是 dict
         self.state = "idle"
         self.state_left = FPS * 2
@@ -1468,13 +1547,12 @@ class Pet(QWidget):
             save_json(STATE_FILE, st)
             keep_open(WeeklyReviewDialog(self, words_for_week(last_week_day), "上週單字複習（補考）"))
             return
-        if (force or (S["jlpt_daily_popup"] and datetime.datetime.now().hour >= 6)) and st.get("jlpt_shown") != today.isoformat():
-            st["jlpt_shown"] = today.isoformat()
-            save_json(STATE_FILE, st)
-            dlg = DailyWordsDialog(self, words_for_day(today))
-            if today.weekday() == int(S["jlpt_quiz_weekday"]):
-                dlg.finished.connect(lambda _: self.show_week_review(mark=True))
-            keep_open(dlg)
+        now = datetime.datetime.now()
+        due = now.hour * 60 + now.minute >= hhmm(S["jlpt_drop_time"], 9 * 60)
+        if ((force or (S["jlpt_daily_popup"] and due)) and st.get("jlpt_shown") != today.isoformat()
+                and self.capsule is None and not self.hatch):
+            self.capsule = WordCapsule(self)              # 一天一顆；還沒打開就重開電腦會再掉一次
+            self.capsule.show()
 
     def show_week_review(self, mark=False):
         today = datetime.date.today()
@@ -1516,7 +1594,8 @@ class Pet(QWidget):
         if not S["stock_chest"] and not force:
             return
         opened = load_json(STATE_FILE, {}).get("chest_opened_date") or ""
-        if (data["date"] > opened or force) and self.chest is None:
+        today = datetime.datetime.now(TW_TZ).strftime("%Y%m%d")
+        if (force or (data["date"] == today and data["date"] > opened)) and self.chest is None:
             self.chest = Chest(self, data)
             self.chest.show()
 
@@ -1988,12 +2067,12 @@ def main():
             w_timer.start(int(float(S["weather_check_minutes"]) * 60 * 1000))
         if S["stock_chest"]:
             cached = load_json(STATE_FILE, {}).get("stock_data")
-            if cached:                                   # 有還沒打開的寶箱 → 開機就掉下來
+            if cached:                                   # 今天的寶箱還沒打開 → 開機就掉下來
                 QTimer.singleShot(4000, lambda: pet.on_stocks(cached))
             QTimer.singleShot(8000, fetcher.check_stocks)
             s_timer = QTimer(app)
             s_timer.timeout.connect(fetcher.check_stocks)
-            s_timer.start(20 * 60 * 1000)
+            s_timer.start(60 * 1000)
 
     # 每 30 分鐘的禮物、每天的日語單字
     if os.environ.get("DESKTOPPET_NO_TIMERS") != "1":
@@ -2004,7 +2083,7 @@ def main():
         QTimer.singleShot(6000, pet.check_jlpt)
         j_timer = QTimer(app)
         j_timer.timeout.connect(pet.check_jlpt)
-        j_timer.start(10 * 60 * 1000)
+        j_timer.start(60 * 1000)
 
     # 更新完第一次啟動 → 跳出更新內容
     pend = pending_changes()

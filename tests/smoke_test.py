@@ -152,6 +152,55 @@ for w in list(d._OPEN_WINDOWS):
 app.processEvents()
 check(not d._OPEN_WINDOWS, "關掉的視窗沒有釋放")
 
+# 單字扭蛋（每天 9:00，一天一顆）與台股寶箱時間（交易日 13:40 之後）
+import datetime as _dt
+st_backup2 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st = d.load_json(st_file, {}); st.pop("jlpt_shown", None); d.save_json(st_file, st)
+d.S["jlpt_drop_time"] = "00:00"
+pet.check_jlpt()
+check(pet.capsule is not None, "單字扭蛋沒有掉下來")
+cap = pet.capsule
+pet.check_jlpt()
+check(pet.capsule is cap, "同一天不應該掉第二顆扭蛋")
+for _ in range(200):
+    cap.tick()
+check(cap.landed, "扭蛋沒有落地")
+cap.opened = True; cap.on_open()
+check(d.load_json(st_file, {}).get("jlpt_shown") == _dt.date.today().isoformat(), "打開扭蛋後沒有記錄今天已看過")
+for w in list(d._OPEN_WINDOWS):
+    w.accept()
+app.processEvents()
+check(pet.capsule is None, "扭蛋打開後沒有消失")
+pet.check_jlpt()
+check(pet.capsule is None, "今天已經打開過，不應該再掉扭蛋")
+d.S["jlpt_drop_time"] = "23:59"
+st = d.load_json(st_file, {}); st.pop("jlpt_shown", None); d.save_json(st_file, st)
+if _dt.datetime.now().strftime("%H:%M") < "23:59":
+    pet.check_jlpt()
+    check(pet.capsule is None, "還沒到掉落時間就掉扭蛋了")
+d.S["jlpt_drop_time"] = "09:00"
+
+tz = d.TW_TZ
+mon = _dt.datetime(2026, 12, 21, 13, 39, tzinfo=tz)
+check(not d.stock_check_due(None, mon), "13:39 還不該掉寶箱")
+check(d.stock_check_due(None, mon.replace(minute=40)), "13:40 應該要查收盤價")
+check(not d.stock_check_due("20261221", mon.replace(minute=45)), "今天已經有資料就不用再查")
+check(not d.stock_check_due(None, _dt.datetime(2026, 12, 26, 14, 0, tzinfo=tz)), "週末不掉寶箱")
+mis = {"msgArray": [{"c": "0050", "n": "元大台灣50", "z": "190.50", "y": "191.75", "d": "20261221"},
+                    {"c": "2330", "n": "台積電", "z": "1090.0000", "y": "1080.0000", "d": "20261221"}]}
+pm_ = d.parse_mis(mis, {"0050": "元大台灣50", "2330": "台積電"})
+check(pm_ and pm_["date"] == "20261221" and abs(pm_["items"][0]["change"] + 1.25) < 1e-9
+      and abs(pm_["items"][1]["change"] - 10) < 1e-9, f"即時行情解析錯誤 {pm_}")
+mis["msgArray"][0]["z"] = "-"
+check(d.parse_mis(mis, {"0050": "a", "2330": "b"}) is None, "沒有成交價時應該改用盤後資料")
+old_day = {"date": "20200101", "items": []}
+pet.on_stocks(old_day)
+check(pet.chest is None, "舊的收盤資料不應該掉寶箱")
+if st_backup2 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup2, encoding="utf-8")
+
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")
 check(d.outfit_for_temp(19.9, 20) == "long", "19.9 度要穿長袖")
