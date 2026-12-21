@@ -219,6 +219,40 @@ pet.badge.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButto
 check(pet.focus["mode"] == "focus", "點牌子沒有開始下一輪")
 pet.stop_focus()
 check(pet.focus is None and not pet.badge.isVisible(), "停止專注失敗")
+
+# 專注監督：離開座位會暫停、回來會繼續；分心網站（開啟時）會被記一次；結束時自評
+real_idle, real_title = d.idle_seconds, d.foreground_title
+pet.start_focus(25)
+end0 = pet.focus["end"]
+d.idle_seconds = lambda: 400.0                        # 6 分多鐘沒動
+pet.update_focus()
+check(pet.focus.get("away_since") and "你還在嗎" in pet.badge.text and pet.focus.get("away") == 1, "離開座位沒有偵測到")
+pet.focus["away_since"] -= 120                         # 假裝又離開了 2 分鐘
+d.idle_seconds = lambda: 0.0
+pet.update_focus()
+check(not pet.focus.get("away_since") and pet.focus["end"] > end0 + 100, "回來後倒數沒有延長（離開的時間不該算專注）")
+d.S["focus_watch_apps"] = True
+d.foreground_title = lambda: "Funny cats - YouTube - Google Chrome"
+pet.update_focus(); pet.update_focus()
+check(pet.focus.get("distract") == 1 and "分心" in pet.badge.text, "分心網站沒有偵測到（或同一次被重複記）")
+d.foreground_title = lambda: "thesis.docx - Word"
+pet.update_focus()
+check(pet.focus.get("distracted") is False and "專注中" in pet.badge.text, "切回工作後沒有恢復")
+d.S["focus_watch_apps"] = False
+before_w = len(d._OPEN_WINDOWS)
+pet.focus["end"] = time.time() - 1
+pet.update_focus()
+reviews = [w for w in d._OPEN_WINDOWS if type(w).__name__ == "FocusReviewDialog"]
+check(reviews, "專注結束沒有跳出自評")
+reviews[0].rate("great")
+fs = d.focus_stats()
+check(fs.get("away", 0) >= 1 and fs.get("distract", 0) >= 1 and fs.get("self", {}).get("great") == 1, f"監督統計沒有記錄 {fs}")
+d.idle_seconds, d.foreground_title = real_idle, real_title
+pet.stop_focus()
+for w in list(d._OPEN_WINDOWS):
+    w.accept()
+if pet.gift is not None:
+    pet.gift.remove(); pet.gift = None
 if pet.gift is not None:
     pet.gift.remove(); pet.gift = None
 if st_backup3 is None:

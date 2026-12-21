@@ -76,6 +76,13 @@ DEFAULT_SETTINGS = {
     "focus_long_minutes": 50,
     "break_minutes": 5,
     "focus_gift": True,
+    "focus_idle_minutes": 5,
+    "_focus_idle_minutes 說明": "專注時超過這麼久沒動滑鼠或鍵盤，就算「離開座位」，倒數會暫停（0 = 關閉）",
+    "focus_self_review": True,
+    "focus_watch_apps": False,
+    "_focus_watch_apps 說明": "true = 專注時切到下面這些網站／程式會提醒你（只看目前視窗標題，不記錄、不上傳）",
+    "focus_distract_words": ["youtube", "facebook", "instagram", "threads", "netflix", "twitch",
+                             "dcard", "ptt", "巴哈姆特", "steam", "discord"],
     "_focus 說明": "番茄鐘：右鍵 → 專注模式。專注完一輪會掉一個禮物（focus_gift），接著休息 break_minutes 分鐘",
     "stock_drop_time": "13:40",
     "_stock_drop_time 說明": "台股收盤（13:30）後幾點掉下寶箱，預設收盤後 10 分鐘",
@@ -928,6 +935,45 @@ class FocusBadge(QWidget):
             self.pet.start_focus(self.pet.focus_last_minutes)
 
 
+def idle_seconds():
+    """多久沒有動滑鼠或鍵盤（秒）。只知道「多久」，不知道內容。非 Windows 回傳 0。"""
+    if sys.platform != "win32":
+        return 0.0
+    try:
+        import ctypes
+
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+        info = LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(LASTINPUTINFO)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return 0.0
+        return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0
+    except Exception:
+        return 0.0
+
+
+def foreground_title():
+    """目前最前面視窗的標題（只在記憶體裡比對，不存檔）。非 Windows 回傳空字串。"""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        n = user32.GetWindowTextLengthW(hwnd)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value
+    except Exception:
+        return ""
+
+
+def is_distracting(title):
+    t = (title or "").lower()
+    return any(w.lower() in t for w in S["focus_distract_words"] if w)
+
+
 def focus_stats(day=None):
     day = (day or datetime.date.today()).isoformat()
     return load_json(STATE_FILE, {}).get("focus_stats", {}).get(day, {"rounds": 0, "minutes": 0})
@@ -1102,6 +1148,35 @@ class BackpackDialog(MovableCard):
         for slot in list(self.pet.equipped()):
             self.pet.unequip(slot)
         self.refresh()
+
+
+class FocusReviewDialog(MovableCard):
+    """每輪結束的自評：這輪專心嗎？"""
+    RATINGS = [("great", "很專心"), ("ok", "普通"), ("meh", "有點分心")]
+
+    def __init__(self, pet, minutes, away, distract):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, f"專注完成！這輪專心嗎？<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"這輪專注 {round(minutes)} 分鐘・離開座位 {away} 次・分心 {distract} 次</span>",
+                           pet_icon_pixmap(pet), 380)
+        btns = []
+        for key, label in self.RATINGS:
+            b = QPushButton(label) if key == "great" else secondary(QPushButton(label))
+            b.clicked.connect(lambda _=False, k=key: self.rate(k))
+            btns.append(b)
+        button_row(lay, *btns)
+
+    def rate(self, key):
+        st = load_json(STATE_FILE, {})
+        day = datetime.date.today().isoformat()
+        stats = st.setdefault("focus_stats", {}).setdefault(day, {"rounds": 0, "minutes": 0})
+        stats.setdefault("self", {}).setdefault(key, 0)
+        stats["self"][key] += 1
+        save_json(STATE_FILE, st)
+        if key == "great":
+            self.pet.set_state("happy", 2)
+        self.accept()
 
 
 # ======================= JLPT 日語單字 =======================
@@ -1561,12 +1636,44 @@ class Pet(QWidget):
             if self.badge.isVisible():
                 self.badge.hide()
             return
-        left = f["end"] - time.time()
+        now = time.time()
+        left = f["end"] - now
         if f["mode"] == "focus":
+            # ---- 監督 1：離開座位（太久沒動滑鼠鍵盤 → 暫停倒數）----
+            limit = float(S["focus_idle_minutes"]) * 60
+            idle = idle_seconds() if limit > 0 else 0.0
+            if f.get("away_since"):
+                if idle < 5:                                   # 回來了
+                    f["end"] += now - f.pop("away_since")
+                    self.save_focus()
+                    self.set_state("happy", 1.2)
+                    left = f["end"] - now
+                else:
+                    self.badge.set(f"暫停中：你還在嗎？ {mmss(left)}", QColor(150, 150, 165))
+                    self.place_badge()
+                    return
+            elif limit > 0 and idle >= limit:
+                f["away_since"] = now - idle                    # 從最後一次操作開始暫停
+                f["away"] = f.get("away", 0) + 1
+                self.save_focus()
+                self.say(f"{char_name(self.character)}：你還在嗎？",
+                         "專注時好一陣子沒看到你動了，倒數先暫停，回來動一下滑鼠就會繼續。")
+                self.update_focus()
+                return
             if left <= 0:
                 self.finish_focus_round()
                 return
-            self.badge.set(f"專注中 {mmss(left)}", QColor(240, 128, 36))
+            # ---- 監督 2：分心網站／程式（預設關閉）----
+            if S["focus_watch_apps"] and is_distracting(foreground_title()):
+                if not f.get("distracted"):
+                    f["distracted"] = True
+                    f["distract"] = f.get("distract", 0) + 1
+                    self.save_focus()
+                    self.say(f"{char_name(self.character)}：抓到了！", "專注中喔～先把這個視窗關掉，回來工作吧！")
+                self.badge.set(f"分心了！回來專注 {mmss(left)}", QColor(214, 70, 80))
+            else:
+                f["distracted"] = False
+                self.badge.set(f"專注中 {mmss(left)}", QColor(240, 128, 36))
         elif f["mode"] == "break":
             if left <= 0:
                 self.focus = {"mode": "done", "end": time.time() + 10 * 60}
@@ -1581,6 +1688,9 @@ class Pet(QWidget):
                 self.stop_focus()
                 return
             self.badge.set("再來一輪？點我", QColor(110, 130, 220), clickable=True)
+        self.place_badge()
+
+    def place_badge(self):
         if not self.hatch:
             self.badge.follow()
             if not self.badge.isVisible():
@@ -1590,11 +1700,14 @@ class Pet(QWidget):
 
     def finish_focus_round(self):
         minutes = self.focus.get("minutes", S["focus_minutes"])
+        away, distract = self.focus.get("away", 0), self.focus.get("distract", 0)
         st = load_json(STATE_FILE, {})
         day = datetime.date.today().isoformat()
         stats = st.setdefault("focus_stats", {}).setdefault(day, {"rounds": 0, "minutes": 0})
         stats["rounds"] += 1
         stats["minutes"] += round(minutes)
+        stats["away"] = stats.get("away", 0) + away
+        stats["distract"] = stats.get("distract", 0) + distract
         for old in sorted(st["focus_stats"])[:-60]:              # 只留最近 60 天
             st["focus_stats"].pop(old, None)
         save_json(STATE_FILE, st)
@@ -1606,6 +1719,8 @@ class Pet(QWidget):
                  f"今天第 {stats['rounds']} 輪，共 {stats['minutes']} 分鐘。起來動一動，休息 {round(brk)} 分鐘吧！")
         if S["focus_gift"] and S["gift_enabled"] and self.locked_items():
             self.check_gift(force=True)                          # 專注獎勵：掉一個禮物
+        if S["focus_self_review"]:
+            keep_open(FocusReviewDialog(self, minutes, away, distract))
         self.update_focus()
 
     # ---------- 背包與配件 ----------
@@ -2072,10 +2187,18 @@ def build_menu(pet: Pet, updater=None, parent=None):
     stop.triggered.connect(pet.stop_focus)
     fmenu.addAction(stop)
     fmenu.addSeparator()
+    watch = QAction("偵測分心網站／程式", fmenu, checkable=True)
+    watch.setChecked(bool(S["focus_watch_apps"]))
+    watch.triggered.connect(lambda on: save_setting("focus_watch_apps", bool(on)))
+    fmenu.addAction(watch)
+    fmenu.addSeparator()
     fs = focus_stats()
     info = QAction(f"今天完成 {fs['rounds']} 輪，共 {fs['minutes']} 分鐘", fmenu)
     info.setEnabled(False)
     fmenu.addAction(info)
+    info2 = QAction(f"今天離開座位 {fs.get('away', 0)} 次、分心 {fs.get('distract', 0)} 次", fmenu)
+    info2.setEnabled(False)
+    fmenu.addAction(info2)
 
     bag = QAction("背包（換配件）", menu)
     bag.triggered.connect(lambda: open_backpack(pet))
