@@ -260,20 +260,20 @@ if st_backup3 is None:
 else:
     st_file.write_text(st_backup3, encoding="utf-8")
 
-# 摸頭互動：頭上左右來回摸 → 開心、冒愛心、親密度 +1；摸肚子不算
+# 摸頭互動：頭上左右來回摸 → 開心、冒愛心、親密度 +1；摸肚子不算（滑鼠座標是視窗座標，要加上頭頂留白 TOP）
 st_backup4 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 pet.finish_switch("cat")
 a0 = pet.affection()
 pet.state = "idle"
 xs = [20, 60, 20, 60, 20, 60]
 for k, x in enumerate(xs):
-    pet.handle_rub(x * d.SIZE / 80, d.SIZE * 0.2, now=100 + k * 0.1)
+    pet.handle_rub(x * d.SIZE / 80, d.TOP + d.SIZE * 0.2, now=100 + k * 0.1)
 check(pet.affection() == a0 + 1 and pet.hearts and pet.state == "happy", "摸頭沒有反應")
 for k, x in enumerate(xs):
-    pet.handle_rub(x * d.SIZE / 80, d.SIZE * 0.2, now=100.6 + k * 0.05)
+    pet.handle_rub(x * d.SIZE / 80, d.TOP + d.SIZE * 0.2, now=100.6 + k * 0.05)
 check(pet.affection() == a0 + 1, "冷卻時間內不應該重複加親密度")
 for k, x in enumerate(xs):
-    pet.handle_rub(x * d.SIZE / 80, d.SIZE * 0.8, now=200 + k * 0.1)
+    pet.handle_rub(x * d.SIZE / 80, d.TOP + d.SIZE * 0.8, now=200 + k * 0.1)
 check(pet.affection() == a0 + 1, "摸肚子不應該算摸頭")
 for _ in range(60):
     pet.tick(); pet.repaint()
@@ -283,6 +283,26 @@ if st_backup4 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_backup4, encoding="utf-8")
+
+# 頭頂要有預留空間，帽子才不會被切掉：每個角色戴最高的帽子跳起來，最上面一排像素都要是透明的
+st_backup5 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+for c in ("gecko", "cat", "tooth"):
+    pet.finish_switch(c)
+    for a in pet.acc_items:
+        pet.collect_gift(a)
+    pet.equip("party_hat")
+    pet.state, pet.direction = "happy", 1
+    for f in range(0, 24, 6):
+        pet.frame = f
+        img = pet.grab().toImage()
+        top_row_used = any(img.pixelColor(x, 0).alpha() > 0 for x in range(img.width()))
+        check(not top_row_used, f"{c} 戴帽子跳起來時被切到了")
+    pet.unequip("head")
+pet.finish_switch("gecko")
+if st_backup5 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup5, encoding="utf-8")
 
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")

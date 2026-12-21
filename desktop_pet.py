@@ -146,6 +146,7 @@ PIXEL_ART = bool(S["pixel_art"])
 WALK_SPEED = S["walk_speed"]
 SLEEP_AFTER = S["sleep_after_sec"]
 COLLAR_TEXT = S["collar_text"]
+TOP = round(SIZE * 24 / 64)        # 頭頂上方預留的透明空間，帽子、氣球才不會被切掉
 CHARACTERS = ["gecko", "cat", "tooth"]
 
 
@@ -942,7 +943,7 @@ class FocusBadge(QWidget):
         self.update()
 
     def follow(self):
-        self.move(int(self.pet.x() + SIZE / 2 - self.width() / 2), int(self.pet.y() - self.height() - 2))
+        self.move(int(self.pet.x() + SIZE / 2 - self.width() / 2), int(self.pet.y() + TOP - self.height() - 2))
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -1518,7 +1519,7 @@ class Pet(QWidget):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setFixedSize(SIZE, SIZE)
+        self.setFixedSize(SIZE, SIZE + TOP)
 
         self.chars = {}
         for c in CHARACTERS:
@@ -1764,7 +1765,8 @@ class Pet(QWidget):
         if not S["petting_enabled"] or self.hatch or self.state in ("drag", "fall"):
             return
         now = time.monotonic() if now is None else now
-        on_head = y < SIZE * 0.5
+        y -= TOP                                   # 換成角色本身的座標
+        on_head = 0 <= y < SIZE * 0.5
         self.setCursor(Qt.OpenHandCursor if on_head else Qt.ArrowCursor)
         r = self.rub
         if not on_head:
@@ -1990,7 +1992,7 @@ class Pet(QWidget):
         return scr.availableGeometry()
 
     def ground_y(self):
-        return self.screen_geo().bottom() - SIZE + 1
+        return self.screen_geo().bottom() - SIZE - TOP + 1
 
     # ---------- 狀態機 ----------
     def set_state(self, state, seconds=None):
@@ -2099,6 +2101,7 @@ class Pet(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
+        p.translate(0, TOP)                        # 角色畫在下面，上面留空給帽子
         if self.hatch and self.eggs:
             self.paint_hatch(p)
         else:
