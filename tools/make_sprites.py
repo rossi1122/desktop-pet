@@ -2,7 +2,8 @@
 Pixel-art desktop pets, front-facing, standing upright (64x64). Original designs based on the user's own pets:
   gecko  大蛇丸 — fat-tailed gecko (pink-lavender, brown bands, ringed fat tail)
   cat    小咪   — black-and-white tuxedo cat (yellow-green eyes, white muzzle/chest/paws)
-  tooth  齒     — original one-piece molar character (two round cusps on top, root legs, sparkle, teal band)
+  tooth  齒     — the user's own tooth character: one rounded piece, two round root-feet, big black eyes looking up,
+                   small smile (big open mouth when happy), round arm nubs; teal name band
 Tail sticks out to the left; the program mirrors the sprite when walking left.
 Output: sprites/<species>/<accessory>[_<outfit>]/*.png, sprites/<species>/meta.json, sprites/items/*
     python tools/make_sprites.py sprites
@@ -65,7 +66,7 @@ SPARK = (255, 236, 140, 255)
 
 GROUND = 62
 COLLAR_RECT = (21, 31, 23, 5)
-TOOTH_BAND = (12, 31, 41, 5)     # 齒 is one piece, so the name band wraps around the whole body
+TOOTH_BAND = (12, 32, 41, 5)     # 齒 is one piece, so the name band wraps around the whole body
 ZZZ_PT = (46, 6)
 
 
@@ -147,15 +148,14 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
 
     def leg(x, kind, side):
         top = Y(52)
-        if tooth:                                   # roots as little legs
+        if tooth:                                   # two round root-feet
             if kind == "sit":
-                d.ellipse((x - 3 + side * 2, Y(52), x + 3 + side * 2, Y(58)), fill=TW)
+                d.ellipse((x - 6 + side, Y(50), x + 6 + side, Y(58)), fill=TW)
                 return
-            foot_y = {"stand": F(61), "lift": F(59), "tuck": Y(58), "dangle": Y(61),
-                      "spread": Y(59)}.get(kind, F(61))
-            xx = x + (3 * side if kind == "spread" else 0) + (sway * side if kind == "dangle" else 0)
-            d.polygon([(x - 4, top), (x + 4, top), (xx + 2, foot_y - 2), (xx, foot_y), (xx - 2, foot_y - 2)], fill=TW)
-            d.line([(x + 3, top + 1), (xx + 1, foot_y - 2)], fill=TS)
+            foot_y = {"stand": F(61), "lift": F(58), "tuck": Y(58), "dangle": Y(62),
+                      "spread": Y(60)}.get(kind, F(61))
+            xx = x + (2 * side if kind == "spread" else 0) + (sway * side if kind == "dangle" else 0)
+            d.ellipse((xx - 6, Y(46), xx + 6, foot_y), fill=TW)
             return
         if kind == "stand":
             foot_y = F(60)
@@ -196,9 +196,10 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     if tooth:
         # one piece from the cusps down to the roots
         bm = ImageDraw.Draw(bmask)
-        bm.rounded_rectangle((12 - b, Y(9), 52 + b, Y(55)), radius=12, fill=255)
-        bm.ellipse((13 - b, Y(4), 33, Y(18)), fill=255)
-        bm.ellipse((31, Y(4), 51 + b, Y(18)), fill=255)
+        bm.ellipse((11 - b, Y(5), 35, Y(24)), fill=255)            # two soft bumps on top
+        bm.ellipse((29, Y(5), 53 + b, Y(24)), fill=255)
+        bm.rounded_rectangle((11 - b, Y(13), 53 + b, Y(40)), radius=10, fill=255)
+        bm.polygon([(11 - b, Y(36)), (53 + b, Y(36)), (49 + b, Y(52)), (15 - b, Y(52))], fill=255)
     else:
         ImageDraw.Draw(bmask).ellipse(body_box, fill=255)
     pat = Image.new("RGBA", (N, N), CB if cat else (TW if tooth else BASE))
@@ -206,9 +207,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     if cat:
         pd.ellipse((21, Y(33), 29, Y(40)), fill=CBL)    # soft shine on black fur
     if tooth:
-        pd.ellipse((41, Y(2), 64, Y(64)), fill=TS)        # soft shade down the right side
-        pd.line([(32, Y(7)), (32, Y(11))], fill=TS)       # groove between the cusps
-        pd.ellipse((17, Y(7), 24, Y(11)), fill=TSH)       # shine on the left cusp
+        pd.ellipse((44, Y(4), 66, Y(64)), fill=TS)        # light shade down the right side
     # brown bands down both sides with white dotted patches (like the photos)
     if not cat and not tooth:
       pd.rectangle((0, 0, 23, N), fill=BAND)
@@ -221,7 +220,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
     im.paste(pat, (0, 0), bmask)
     d = ImageDraw.Draw(im)
     if tooth:
-        d.ellipse((16, Y(38), 20, Y(46)), fill=TSH)          # shine
+        pass
     elif cat:
         d.ellipse((24, Y(33), 40, Y(56)), fill=CW)           # white chest & belly
         d.line([(27, Y(50)), (37, Y(50))], fill=CWS)
@@ -256,13 +255,14 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
 
     if tooth:
         # ---------- face (the body is already drawn as one piece) ----------
-        for ex in (24, 40):
+        for ex in (26, 38):
             ey = Y(20)
-            if eyes == "open":
-                d.ellipse((ex - 2, ey - 3, ex + 2, ey + 3), fill=TEYE)
-                d.point([(ex - 1, ey - 2), (ex - 1, ey - 1)], fill=WHITE)
+            if eyes == "open":                                   # big black eyes looking up
+                d.ellipse((ex - 3, ey - 4, ex + 3, ey + 4), fill=TEYE)
+                d.rectangle((ex - 1, ey - 3, ex + 1, ey - 2), fill=WHITE)
+                d.point((ex + 1, ey + 2), fill=(120, 130, 150, 255))
             elif eyes == "blink":
-                d.line([(ex - 2, ey), (ex + 2, ey)], fill=TEYE)
+                d.line([(ex - 3, ey), (ex + 3, ey)], fill=TEYE)
             elif eyes == "closed":
                 d.line([(ex - 3, ey + 1), (ex + 3, ey + 1)], fill=TEYE)
                 d.point([(ex - 3, ey), (ex + 3, ey)], fill=TEYE)
@@ -272,15 +272,14 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             elif eyes == "happy":
                 d.point([(ex - 3, ey + 1), (ex - 2, ey), (ex - 1, ey - 1), (ex, ey - 1),
                          (ex + 1, ey - 1), (ex + 2, ey), (ex + 3, ey + 1)], fill=TEYE)
-        d.rectangle((18, Y(24), 21, Y(25)), fill=BLUSH)
-        d.rectangle((43, Y(24), 46, Y(25)), fill=BLUSH)
-        my = Y(26)
-        if mouth in ("smile", "tongue"):
+        my = Y(27)
+        if eyes == "happy" or mouth == "tongue":                 # big open smile with pink inside
+            d.polygon([(25, my - 1), (39, my - 1), (36, my + 4), (32, my + 6), (28, my + 4)], fill=TEYE)
+            d.polygon([(27, my + 1), (37, my + 1), (35, my + 4), (32, my + 5), (29, my + 4)], fill=(240, 150, 180, 255))
+        elif mouth == "smile":
             d.line([(29, my), (30, my + 1), (34, my + 1), (35, my)], fill=TEYE)
-            if mouth == "tongue":
-                d.rectangle((31, my + 2, 33, my + 2), fill=PINKM)
         else:
-            d.ellipse((31, my - 1, 33, my + 2), fill=TEYE)
+            d.ellipse((30, my - 1, 34, my + 3), fill=TEYE)
     elif cat:
         # ---------- head (tuxedo cat) ----------
         for ear, inner in (([(14, Y(16)), (17, Y(3)), (28, Y(9))], [(17, Y(13)), (18, Y(6)), (24, Y(10))]),
@@ -399,7 +398,7 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             e, h = (sx + 4 * side, Y(35)), (sx + 6 * side + sway * side, Y(30))
         elif kind == "wave":
             e, h = (sx + 4 * side, Y(35)), (sx + (6 + i % 2) * side, Y(29))
-        outlined_line(d, [s, e, h], CB if cat else (TW if tooth else FOOT), 3)
+        outlined_line(d, [s, e, h], CB if cat else (TW if tooth else FOOT), 4 if tooth else 3)
         hx, hy = h
         if cat:
             d.ellipse((hx - 1, hy - 1, hx + 1, hy + 1), fill=CW)            # white paw
@@ -413,10 +412,11 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
             d.point(wrist, fill=KNITL)
         return h
 
-    arm(13 if tooth else 21, arms[0], -1)
-    anchors["hand"] = list(arm(51 if tooth else 43, arms[1], +1))
+    arm(14 if tooth else 21, arms[0], -1)
+    anchors["hand"] = list(arm(50 if tooth else 43, arms[1], +1))
     anchors["head"] = [32, Y(9)]
     anchors["eyes"] = [32, Y(20) if tooth else Y(19)]
+    anchors["head"] = [32, Y(10) if tooth else Y(9)]
     anchors["neck"] = [32, Y(35)]
 
     # ---------- accessories ----------
@@ -460,12 +460,6 @@ def gecko(state, i, acc, outfit="none", species="gecko"):
                     if 0 <= xx < N and 0 <= yy < N and src[xx, yy][3] > 0:
                         rp[x, y] = OUT_CAT if cat else (TOUT if tooth else OUT)
                         break
-    if tooth:                                       # little sparkle: a clean, shiny tooth
-        sd = ImageDraw.Draw(res)
-        sx, sy = 53, Y(7)
-        tw_ = 1 if (state == "idle" and i % 2) else 0
-        sd.line([(sx - 2 - tw_, sy), (sx + 2 + tw_, sy)], fill=SPARK)
-        sd.line([(sx, sy - 2 - tw_), (sx, sy + 2 + tw_)], fill=SPARK)
     if cat:
         wd = ImageDraw.Draw(res)
         for y0, y1 in ((Y(26), Y(25)), (Y(28), Y(29))):
