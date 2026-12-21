@@ -265,12 +265,23 @@ def gecko(state, i, acc, outfit="none"):
 
     # ---------- accessories ----------
     if acc == "overear":
-        d.arc((10, Y(0), 54, Y(36)), 180, 360, fill=HP, width=3)       # headband over the head
-        d.rectangle((30, Y(0), 34, Y(1)), fill=HPA)
-        for x0 in (8, 49):                                               # ear cups on both sides
-            d.rounded_rectangle((x0, Y(14), x0 + 7, Y(27)), radius=3, fill=HP)
-            d.rounded_rectangle((x0 + 1, Y(15), x0 + 6, Y(26)), radius=2, fill=HPC)
-            d.rectangle((x0 + 2, Y(17), x0 + 5, Y(24)), fill=HPA)
+        CUSH = (246, 232, 214, 255)      # cream padding
+        METAL = (196, 200, 210, 255)
+        HPD = (196, 96, 24, 255)         # darker orange
+        # headband: orange shell with cream padding underneath
+        d.arc((10, Y(0), 54, Y(36)), 180, 360, fill=HP, width=3)
+        d.arc((12, Y(3), 52, Y(36)), 200, 340, fill=CUSH, width=1)
+        d.point([(31, Y(0)), (32, Y(0)), (33, Y(0))], fill=HPA)          # highlight
+        for x0, side in ((7, -1), (48, 1)):
+            cx = x0 + 4
+            d.rectangle((cx - 1, Y(13), cx + 1, Y(15)), fill=METAL)     # small metal slider
+            d.ellipse((x0, Y(14), x0 + 9, Y(28)), fill=HP)             # round, thick ear cup
+            d.ellipse((x0 + 1, Y(15), x0 + 8, Y(27)), fill=HP)
+            d.arc((x0 + 1, Y(15), x0 + 8, Y(27)), 100, 250, fill=HPA)   # shine
+            d.ellipse((x0 + 3, Y(18), x0 + 6, Y(23)), fill=HPD)         # center emblem (plain dot)
+            d.point((x0 + 4, Y(19)), fill=HPA)
+            inner = x0 + 9 if side < 0 else x0 - 1                      # cushion toward the head
+            d.line([(inner, Y(16)), (inner, Y(26))], fill=CUSH, width=2)
     elif acc == "wired":
         for bx in (12, 51):                                              # earbuds
             d.rectangle((bx - 1, Y(21), bx + 1, Y(23)), fill=CABLE)
