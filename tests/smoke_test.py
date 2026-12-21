@@ -42,8 +42,13 @@ for c in ("gecko", "cat", "tooth"):
     variants, meta = pet.chars.get(c, ({}, {}))
     check(need <= set(variants), f"{c} 缺少造型資料夾：{need - set(variants)}")
     check("tag" in meta, f"{c} 的 meta.json 缺少項圈位置")
-    check(all(k in a for a in meta.get("anchors", {}).values() for k in ("head", "eyes", "neck", "hand"))
-          and meta.get("anchors"), f"{c} 的 meta.json 缺少配件位置 anchors")
+    anc = meta.get("anchors", {})
+    def need_keys(key):                      # 齒轉圈時轉到背面看不到臉，可以沒有 eyes
+        if meta.get("sleep_is_spin") and key.startswith("sleep_"):
+            return ("head", "neck", "hand")
+        return ("head", "eyes", "neck", "hand")
+    check(anc and all(k in a for key, a in anc.items() for k in need_keys(key)),
+          f"{c} 的 meta.json 缺少配件位置 anchors")
     for var, sprites in variants.items():
         for st in ("idle", "walk", "sleep", "drag", "fall", "happy"):
             check(st in sprites, f"{c}/{var} 缺少 {st} 動作圖片")
