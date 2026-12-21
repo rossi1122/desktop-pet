@@ -86,8 +86,11 @@ for target in ("cat", "tooth", "gecko"):
 pet.finish_switch("tooth")
 check(pet.meta.get("sleep_is_spin") and len(pet.variants["base"]["sleep"]) >= 8, "齒的轉圈動畫不對")
 pet.set_state("sleep", 1)
+_rand = d.random.random
+d.random.random = lambda: 0.99                     # 不要剛好又隨機選到轉圈（不然測試會偶爾失敗）
 for _ in range(60):
     pet.tick()
+d.random.random = _rand
 check(pet.state != "sleep", "齒轉圈停不下來")
 pet.finish_switch("gecko")
 
@@ -591,6 +594,55 @@ if st_backup6 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_backup6, encoding="utf-8")
+
+# v1.10.1 更新紀錄太長時：可以捲動看到最下面、「確認」和右上角 ✕ 一定看得到、按 ✕ 或 Esc 都能關
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QEvent, QPoint
+scr_h = app.primaryScreen().availableGeometry().height()
+def fully_visible(w, dlg):
+    pos = w.mapTo(dlg, QPoint(0, 0))
+    return w.isVisible() and pos.y() >= 0 and pos.y() + w.height() <= dlg.height()
+n0 = len(d._OPEN_WINDOWS)
+d.show_full_changelog(pet)
+check(len(d._OPEN_WINDOWS) == n0 + 1, "更新紀錄要用不會卡住寵物的視窗打開")
+cl = d._OPEN_WINDOWS[-1]
+app.processEvents()
+ok_btn = next(b for b in cl.findChildren(d.QPushButton) if b.text() == "確認")
+check(cl.height() <= scr_h and fully_visible(ok_btn, cl) and fully_visible(cl.close_button, cl),
+      f"更新紀錄的按鈕被切掉了 {cl.height()} / {scr_h}")
+check(cl.scroll.verticalScrollBar().maximum() > 0, "更新紀錄很長時要可以捲動")
+cl.scroll.verticalScrollBar().setValue(cl.scroll.verticalScrollBar().maximum())
+check(cl.scroll.verticalScrollBar().value() > 0, "捲不到最下面")
+cl.close_button.click()
+app.processEvents()
+check(cl not in d._OPEN_WINDOWS and not cl.isVisible(), "按 ✕ 關不掉更新紀錄")
+d.show_full_changelog(pet)
+cl = d._OPEN_WINDOWS[-1]
+app.sendEvent(cl, QKeyEvent(QEvent.KeyPress, d.Qt.Key_Escape, d.Qt.NoModifier))
+app.processEvents()
+check(cl not in d._OPEN_WINDOWS, "按 Esc 關不掉更新紀錄")
+# 背包裝滿很多配件時也不能超出螢幕；每個卡片視窗都有 ✕
+st_bp = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+for a in pet.acc_items:
+    pet.collect_gift(a)
+bp = d.BackpackDialog(pet)
+bp.show()
+app.processEvents()
+close_btn = next(b for b in bp.findChildren(d.QPushButton) if b.text() == "關閉")
+check(bp.height() <= scr_h and fully_visible(close_btn, bp) and fully_visible(bp.close_button, bp), "背包視窗太高，按鈕被切掉了")
+bp.close()
+for dlg_ in (d.WeeklyReviewDialog(pet, d.jlpt_words()[:40]), d.QuizResultDialog(pet, 1, 40, d.jlpt_words()[:40]),
+             d.StockDialog(data), d.MusicReportDialog(pet, {"artists": ["A"] * 5, "tracks": [], "recent": []})):
+    dlg_.show()
+    app.processEvents()
+    check(hasattr(dlg_, "close_button") and fully_visible(dlg_.close_button, dlg_) and dlg_.height() <= scr_h,
+          f"{type(dlg_).__name__} 沒有 ✕ 或超出螢幕")
+    dlg_.close_button.click()
+    check(not dlg_.isVisible(), f"{type(dlg_).__name__} 按 ✕ 關不掉")
+if st_bp is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_bp, encoding="utf-8")
 
 # v1.10.0 Spotify 帳號連結（Premium）：PKCE 登入、自動更新憑證、收藏、加進歌單、直接播放、官方控制、音樂報告
 import urllib.request as _ur, urllib.parse as _up

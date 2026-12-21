@@ -30,11 +30,12 @@ import ssl
 import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir
+from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
-                               QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit)
+                               QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
+                               QScrollArea, QFrame)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -433,27 +434,7 @@ class ChangelogDialog(QDialog):
     def __init__(self, title, versions, icon_pm=None):
         super().__init__(None)
         self.setWindowTitle("大蛇丸更新通知")
-        self.setWindowFlags(Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setMinimumWidth(380)
-
-        card = QWidget(self)
-        card.setObjectName("card")
-        card.setStyleSheet("""
-            #card { background: #FFF8F2; border: 3px solid #5A3A2E; border-radius: 16px; }
-            QLabel { color: #4A2E26; }
-            QPushButton { background: #F08024; color: white; border: none; border-radius: 10px;
-                          padding: 8px 28px; font-size: 15px; font-weight: bold; }
-            QPushButton:hover { background: #FF9640; }
-        """)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(card)
-
-        lay = QVBoxLayout(card)
-        lay.setContentsMargins(22, 18, 22, 18)
-        lay.setSpacing(10)
-
+        lay = card_widget(self, 420)
         head = QHBoxLayout()
         if icon_pm is not None:
             ic = QLabel()
@@ -474,7 +455,8 @@ class ChangelogDialog(QDialog):
         body.setTextFormat(Qt.RichText)
         body.setWordWrap(True)
         body.setStyleSheet("font-size: 14px;")
-        lay.addWidget(body)
+        self.scroll = FitScroll(body)                 # 內容太長就捲動，「確認」按鈕永遠在下面看得到
+        lay.addWidget(self.scroll, 1)
 
         btn = QPushButton("確認")
         btn.clicked.connect(self.accept)
@@ -486,9 +468,7 @@ class ChangelogDialog(QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
-        scr = QApplication.primaryScreen().availableGeometry()
-        self.adjustSize()
-        self.move(scr.center().x() - self.width() // 2, scr.center().y() - self.height() // 2)
+        place_center(self)
 
     # 無邊框視窗也可以拖著移動
     def mousePressEvent(self, e):
@@ -872,6 +852,80 @@ class GiftBox(DropBox):
         self.pet.gift = None
 
 
+class FitScroll(QScrollArea):
+    """內容太長時才出現捲軸；最高只佔螢幕的一部分，所以下面的按鈕永遠看得到"""
+    def __init__(self, content, max_ratio=0.62):
+        super().__init__()
+        self.max_ratio = max_ratio
+        self.setWidget(content)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.viewport().setAutoFillBackground(False)
+        content.setAutoFillBackground(False)
+        self.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { width: 10px; background: transparent; margin: 2px 0; }"
+            "QScrollBar::handle:vertical { background: #E2C9B8; border-radius: 5px; min-height: 30px; }"
+            "QScrollBar::handle:vertical:hover { background: #D4A98E; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }")
+
+    def max_height(self):
+        scr = (self.screen() or QApplication.primaryScreen()).availableGeometry()
+        return max(160, int(scr.height() * self.max_ratio))
+
+    def sizeHint(self):
+        hint = self.widget().sizeHint()
+        h, maxh = hint.height(), self.max_height()
+        bar = self.verticalScrollBar().sizeHint().width() + 4 if h > maxh else 0
+        return QSize(hint.width() + bar, min(h, maxh) + 2)
+
+    def minimumSizeHint(self):
+        return QSize(super().minimumSizeHint().width(), min(self.sizeHint().height(), 120))
+
+
+class _CornerKeeper(QObject):
+    """讓右上角的 ✕ 一直貼在卡片的右上角"""
+    def __init__(self, btn, card):
+        super().__init__(card)
+        self.btn = btn
+        card.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Resize:
+            self.btn.move(obj.width() - self.btn.width() - 9, 9)
+            self.btn.raise_()
+        return False
+
+
+def add_close_button(dialog, card):
+    """每個卡片視窗右上角都有 ✕（也可以按 Esc 關掉）"""
+    btn = QPushButton("✕", card)
+    btn.setObjectName("closeX")
+    btn.setFixedSize(28, 28)
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setToolTip("關閉（Esc）")
+    btn.setStyleSheet("QPushButton#closeX { background: transparent; color: #8A6A5E; border: none; border-radius: 14px;"
+                      " padding: 0; font-size: 15px; font-weight: bold; }"
+                      "QPushButton#closeX:hover { background: #F3E2D6; color: #5A3A2E; }")
+    btn.clicked.connect(dialog.reject)
+    _CornerKeeper(btn, card)
+    dialog.close_button = btn
+    return btn
+
+
+def place_center(dlg):
+    """放在螢幕正中間；比螢幕還高時縮到螢幕高度，上面的標題和 ✕ 一定看得到"""
+    scr = (dlg.screen() or QApplication.primaryScreen()).availableGeometry()
+    dlg.adjustSize()
+    if dlg.height() > scr.height():
+        dlg.resize(dlg.width(), scr.height())
+    x = scr.center().x() - dlg.width() // 2
+    y = max(scr.top(), scr.center().y() - dlg.height() // 2)
+    dlg.move(x, y)
+
+
 def card_widget(dialog, min_width=380):
     dialog.setWindowFlags(Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
     dialog.setAttribute(Qt.WA_TranslucentBackground)
@@ -889,8 +943,9 @@ def card_widget(dialog, min_width=380):
     outer.setContentsMargins(0, 0, 0, 0)
     outer.addWidget(card)
     lay = QVBoxLayout(card)
-    lay.setContentsMargins(22, 18, 22, 18)
+    lay.setContentsMargins(22, 18, 34, 18)                  # 右邊多留一點給 ✕
     lay.setSpacing(10)
+    add_close_button(dialog, card)
     return lay
 
 
@@ -1695,9 +1750,7 @@ class MovableCard(QDialog):
     """置中、可以拖曳的卡片視窗"""
     def showEvent(self, e):
         super().showEvent(e)
-        scr = QApplication.primaryScreen().availableGeometry()
-        self.adjustSize()
-        self.move(scr.center().x() - self.width() // 2, scr.center().y() - self.height() // 2)
+        place_center(self)
 
     def mousePressEvent(self, e):
         self._drag = e.globalPosition().toPoint() - self.pos()
@@ -1762,6 +1815,11 @@ class BackpackDialog(MovableCard):
                            f"{'，' + pet.next_gift_text() if pet.next_gift_text() else ''}</span>",
                            pet_icon_pixmap(pet), 420)
         self.buttons = {}
+        outer_lay = lay
+        box = QWidget()                                  # 配件越收越多 → 放進可以捲動的區域
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 6, 0)
+        lay.setSpacing(8)
         if not inv:
             empty = QLabel("背包還是空的～每 30 分鐘會掉下一個禮物盒，點開就能拿到新配件！")
             empty.setWordWrap(True)
@@ -1794,6 +1852,8 @@ class BackpackDialog(MovableCard):
                     grid.setSpacing(6)
             grid.addStretch()
             lay.addLayout(grid)
+        outer_lay.addWidget(FitScroll(box, 0.55), 1)
+        lay = outer_lay
         self.refresh()
         off = secondary(QPushButton("全部卸下"))
         off.clicked.connect(self.clear)
@@ -2001,7 +2061,7 @@ class MusicReportDialog(MovableCard):
         body.setTextFormat(Qt.RichText)
         body.setWordWrap(True)
         body.setStyleSheet("font-size: 14px;")
-        lay.addWidget(body)
+        lay.addWidget(FitScroll(body), 1)
         ok = QPushButton("好聽！")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
@@ -2037,7 +2097,7 @@ class WeeklyReviewDialog(MovableCard):
                        f"<td style='padding:3px 0;'>{w['meaning']}</td></tr>" for w in words)
         body = QLabel(f"<table>{rows}</table>" if words else "這週還沒有學到單字喔！")
         body.setTextFormat(Qt.RichText)
-        lay.addWidget(body)
+        lay.addWidget(FitScroll(body), 1)
         later = secondary(QPushButton("晚點再考"))
         later.clicked.connect(self.reject)
         go = QPushButton("開始考試")
@@ -2182,7 +2242,7 @@ class QuizResultDialog(MovableCard):
             body = QLabel("<b>要再複習的單字：</b>" + "".join(word_block(w, 20) for w in uniq))
             body.setTextFormat(Qt.RichText)
             body.setWordWrap(True)
-            lay.addWidget(body)
+            lay.addWidget(FitScroll(body), 1)
         ok = QPushButton("完成")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
@@ -3635,9 +3695,8 @@ def pet_icon_pixmap(pet: Pet):
 
 def show_full_changelog(pet: Pet):
     changes = LOCAL.get("changes", {})
-    vers = sorted(changes.items(), key=lambda x: parse_ver(x[0]), reverse=True)[:8]
-    dlg = ChangelogDialog(f"大蛇丸更新紀錄（目前 v{VERSION}）", vers, pet_icon_pixmap(pet))
-    dlg.exec()
+    vers = sorted(changes.items(), key=lambda x: parse_ver(x[0]), reverse=True)
+    keep_open(ChangelogDialog(f"大蛇丸更新紀錄（目前 v{VERSION}）", vers, pet_icon_pixmap(pet)))
 
 
 # ======================= 主程式 =======================
