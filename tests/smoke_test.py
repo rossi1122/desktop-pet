@@ -597,9 +597,13 @@ else:
 
 # v1.11.0 換場動畫：四種（孵蛋、煙霧變身、傳送門、光束傳送）都能播完並換好角色；隨機時不會連續兩次一樣
 check({"egg", "smoke", "portal", "beam"} <= set(d.TRANSITIONS), f"換場動畫不齊 {list(d.TRANSITIONS)}")
-targets = ["cat", "tooth", "gecko", "cat"]
-for i, kind in enumerate(["egg", "smoke", "portal", "beam"]):
-    pet.finish_switch(["gecko", "cat", "tooth", "gecko"][i])
+chars3 = ["gecko", "cat", "tooth"]
+targets = []
+for i, kind in enumerate(d.TRANSITIONS):                 # 之後新增的換場動畫也會自動被測到
+    check(d.TRANSITIONS[kind]["switch"] < d.TRANSITIONS[kind]["end"] <= d.HATCH_END
+          and hasattr(pet, "paint_trans_" + kind) or kind == "egg", f"{kind} 的設定或畫法不完整")
+    pet.finish_switch(chars3[i % 3])
+    targets.append(chars3[(i + 1) % 3])
     d.save_setting("transition_mode", kind)
     pet.switch_character(targets[i])
     check(pet.hatch and pet.hatch["kind"] == kind, f"沒有用指定的換場動畫 {kind}")
