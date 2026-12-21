@@ -361,14 +361,33 @@ class Updater(QObject):
             self.busy = False
 
 
+def restart_command():
+    """重新啟動要執行的指令：優先開一個「全新的」launcher（用硬碟上最新版的 launcher.pyw），
+    這樣舊的 launcher 就算有 bug 也會跟著結束，不會一直留在背景。"""
+    launcher = APP_DIR / "launcher.pyw"
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    exe = str(pyw) if pyw.exists() else sys.executable
+    if launcher.exists():
+        return [exe, str(launcher)]
+    return [sys.executable, str(APP_DIR / "desktop_pet.py")]
+
+
 def restart_app():
-    """更新完重新啟動：透過 launcher 執行時交給 launcher，否則自己重開。"""
-    if os.environ.get("DESKTOPPET_LAUNCHER") == "1":
-        QApplication.exit(RESTART_CODE)
-    else:
-        env = dict(os.environ, DESKTOPPET_RESTARTED="1")      # 新的程式會等舊的完全關掉
-        subprocess.Popen([sys.executable, str(APP_DIR / "desktop_pet.py")], cwd=str(APP_DIR), env=env)
-        QApplication.exit(0)
+    """更新完或手動重新啟動：開一個新的 launcher → 自己用代碼 0 結束（舊 launcher 看到 0 也會結束）。
+    新的寵物會等舊的完全關掉（DESKTOPPET_RESTARTED 讓它多等幾秒拿單一執行的鎖）。"""
+    env = dict(os.environ, DESKTOPPET_RESTARTED="1")
+    env.pop("DESKTOPPET_LAUNCHER", None)
+    flags = 0
+    if sys.platform == "win32":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0x8) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+    try:
+        subprocess.Popen(restart_command(), cwd=str(APP_DIR), env=env, creationflags=flags)
+    except OSError as err:                                   # 開不了新的就退回舊方法
+        print("[重新啟動] 開新的 launcher 失敗：", err)
+        if os.environ.get("DESKTOPPET_LAUNCHER") == "1":
+            QApplication.exit(RESTART_CODE)
+            return
+    QApplication.exit(0)
 
 
 # ======================= 更新內容視窗 =======================

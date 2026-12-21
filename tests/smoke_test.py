@@ -304,6 +304,16 @@ if st_backup5 is None:
 else:
     st_file.write_text(st_backup5, encoding="utf-8")
 
+# 重新啟動一定要開「新的」launcher，並以代碼 0 結束（舊 launcher 不會一直留著）
+_calls, _exits = [], []
+_real_popen, _real_exit = d.subprocess.Popen, d.QApplication.exit
+d.subprocess.Popen = lambda cmd, **k: _calls.append((cmd, k.get("env", {})))
+d.QApplication.exit = lambda code=0: _exits.append(code)
+d.restart_app()
+d.subprocess.Popen, d.QApplication.exit = _real_popen, _real_exit
+check(_calls and _calls[0][0][-1].endswith("launcher.pyw") and _calls[0][1].get("DESKTOPPET_RESTARTED") == "1"
+      and _exits == [0], f"重新啟動的方式不對 {_calls} {_exits}")
+
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")
 check(d.outfit_for_temp(19.9, 20) == "long", "19.9 度要穿長袖")
