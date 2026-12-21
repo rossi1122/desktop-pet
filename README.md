@@ -29,6 +29,7 @@
 | `focus_minutes`、`focus_long_minutes` | 專注模式的兩種長度（預設 25、50 分鐘） |
 | `break_minutes` | 專注完休息幾分鐘（預設 5） |
 | `focus_gift` | 專注完是否掉禮物獎勵 |
+| `petting_enabled` | 是否開啟摸頭互動（頭上來回摸會冒愛心、增加親密度） |
 | `focus_idle_minutes` | 專注時幾分鐘沒動滑鼠鍵盤算「離開座位」並暫停倒數（預設 5，0 = 關閉） |
 | `focus_self_review` | 每輪結束是否問「這輪專心嗎？」 |
 | `focus_watch_apps`、`focus_distract_words` | 是否偵測分心網站／程式（預設關閉）、要偵測的關鍵字（只比對視窗標題，不記錄） |

@@ -76,6 +76,8 @@ DEFAULT_SETTINGS = {
     "focus_long_minutes": 50,
     "break_minutes": 5,
     "focus_gift": True,
+    "petting_enabled": True,
+    "_petting 說明": "滑鼠在寵物頭上來回摸，牠會開心冒愛心並增加親密度",
     "focus_idle_minutes": 5,
     "_focus_idle_minutes 說明": "專注時超過這麼久沒動滑鼠或鍵盤，就算「離開座位」，倒數會暫停（0 = 關閉）",
     "focus_self_review": True,
@@ -1509,6 +1511,10 @@ class Pet(QWidget):
         self.acc_items = load_accessories()
         self.gift = None
         self.capsule = None
+        # 摸頭互動
+        self.setMouseTracking(True)
+        self.rub = {"last_x": None, "dir": 0, "flips": [], "cool": 0.0}
+        self.hearts = []
         self.hatch = None                                  # 孵蛋換場動畫進行中時是 dict
         self.state = "idle"
         self.state_left = FPS * 2
@@ -1587,7 +1593,8 @@ class Pet(QWidget):
         temp = f"{self.temperature:.1f}°C" if self.temperature is not None else "(還沒取得)"
         return (f"{char_name(self.character)}（桌面寵物 v{VERSION}）\n音訊裝置：{self.device_name or '(偵測不到)'}\n"
                 f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）\n"
-                f"{S['weather_city']}氣溫：{temp} → {OUTFIT_NAMES[self.outfit]}")
+                f"{S['weather_city']}氣溫：{temp} → {OUTFIT_NAMES[self.outfit]}\n"
+                f"親密度 ♥ {self.affection()}")
 
     # ---------- 切換角色（孵蛋動畫）----------
     def switch_character(self, char):
@@ -1722,6 +1729,98 @@ class Pet(QWidget):
         if S["focus_self_review"]:
             keep_open(FocusReviewDialog(self, minutes, away, distract))
         self.update_focus()
+
+    # ---------- 摸頭互動 ----------
+    AFFECTION_MILESTONES = (10, 30, 60, 100, 200, 300, 500, 1000)
+
+    def affection(self, char=None):
+        return load_json(STATE_FILE, {}).get("affection", {}).get(char or self.character, 0)
+
+    def handle_rub(self, x, y, now=None):
+        """滑鼠在頭上左右來回移動（不用按鍵）＝ 摸頭"""
+        if not S["petting_enabled"] or self.hatch or self.state in ("drag", "fall"):
+            return
+        now = time.monotonic() if now is None else now
+        on_head = y < SIZE * 0.5
+        self.setCursor(Qt.OpenHandCursor if on_head else Qt.ArrowCursor)
+        r = self.rub
+        if not on_head:
+            r["last_x"], r["dir"] = None, 0
+            return
+        if r["last_x"] is None:
+            r["last_x"] = x
+            return
+        dx = x - r["last_x"]
+        if abs(dx) < 3:
+            return
+        r["last_x"] = x
+        d_ = 1 if dx > 0 else -1
+        if r["dir"] and d_ != r["dir"]:
+            r["flips"].append(now)
+        r["dir"] = d_
+        r["flips"] = [t for t in r["flips"] if now - t < 1.6]
+        if len(r["flips"]) >= 4 and now >= r["cool"]:
+            r["flips"].clear()
+            r["cool"] = now + 1.0
+            self.petted()
+
+    def petted(self):
+        self.idle_time = 0
+        if self.state != "sleep" or not self.meta.get("sleep_is_spin"):
+            self.set_state("happy", 1.4)
+        for k in range(3):
+            side = -1 if k % 2 == 0 else 1                       # 從頭的兩側冒出來
+            self.hearts.append({"x": side * random.uniform(0.22, 0.32), "y": 0.0, "age": -k * 7,
+                                "drift": side * random.uniform(0.0, 0.002)})
+        st = load_json(STATE_FILE, {})
+        aff = st.setdefault("affection", {})
+        aff[self.character] = aff.get(self.character, 0) + 1
+        n = aff[self.character]
+        save_json(STATE_FILE, st)
+        if n in self.AFFECTION_MILESTONES:
+            self.say(f"{char_name(self.character)}更喜歡你了！", f"親密度達到 {n}，送你一個禮物～")
+            if S["gift_enabled"] and self.locked_items():
+                self.check_gift(force=True)
+        if self.on_status_changed:
+            self.on_status_changed()
+
+    def leaveEvent(self, e):
+        self.rub["last_x"], self.rub["dir"] = None, 0
+        self.setCursor(Qt.ArrowCursor)
+        super().leaveEvent(e)
+
+    def paint_hearts(self, p):
+        if not self.hearts:
+            return
+        px = max(1.0, SIZE / 64 * 1.5)                 # 一格像素的大小
+        pattern = ["01100110", "11111111", "11111111", "01111110", "00111100", "00011000"]
+        anchors = self.meta.get("anchors", {})
+        head = next(iter(anchors.values()), {}).get("head", [32, 9]) if anchors else [32, 9]
+        hx, hy = SIZE * head[0] / 64, SIZE * head[1] / 64
+        p.save()
+        p.setPen(Qt.NoPen)
+        for h in self.hearts:
+            if h["age"] < 0:
+                continue
+            a = max(0.0, 1 - h["age"] / 45)
+            p.setOpacity(a)
+            cx = min(SIZE - 8 * px, max(0.0, hx + h["x"] * SIZE - 4 * px))
+            cy = max(0.0, hy + 0.14 * SIZE - h["y"] * SIZE - 6 * px)
+            for r_, row in enumerate(pattern):
+                for c_, ch in enumerate(row):
+                    if ch == "1":
+                        hl = (r_ == 1 and c_ in (1, 2))
+                        p.setBrush(QColor(255, 210, 225) if hl else QColor(240, 90, 130))
+                        p.drawRect(QRectF(cx + c_ * px, cy + r_ * px, px, px))
+        p.restore()
+
+    def update_hearts(self):
+        for h in self.hearts:
+            h["age"] += 1
+            if h["age"] > 0:
+                h["y"] += 0.004
+                h["x"] += h["drift"]
+        self.hearts = [h for h in self.hearts if h["age"] < 45]
 
     # ---------- 背包與配件 ----------
     def inventory(self):
@@ -1897,6 +1996,8 @@ class Pet(QWidget):
         self.idle_time += 1
         if self.frame % 10 == 0:
             self.update_focus()
+        if self.hearts:
+            self.update_hearts()
         geo = self.screen_geo()
         x, y = self.x(), self.y()
         ground = self.ground_y()
@@ -1979,6 +2080,7 @@ class Pet(QWidget):
             self.paint_hatch(p)
         else:
             self.paint_character(p)
+            self.paint_hearts(p)
         p.end()
 
     def paint_egg(self, p, name, dx=0.0, dy=0.0, scale=1.0, opacity=1.0, rot=0.0):
@@ -2113,7 +2215,10 @@ class Pet(QWidget):
             self.idle_time = 0
 
     def mouseMoveEvent(self, e):
-        if self.drag_offset is None or not (e.buttons() & Qt.LeftButton):
+        if not (e.buttons() & Qt.LeftButton):
+            self.handle_rub(e.position().x(), e.position().y())
+            return
+        if self.drag_offset is None:
             return
         gp = e.globalPosition().toPoint()
         if self.state != "drag" and (gp - self.press_pos).manhattanLength() > 5:
@@ -2165,6 +2270,9 @@ def build_menu(pet: Pet, updater=None, parent=None):
     info.setEnabled(False)
     acc_menu.addAction(info)
 
+    aff = QAction(f"親密度 ♥ {pet.affection()}（在頭上來回摸摸可以增加）", menu)
+    aff.setEnabled(False)
+    menu.addAction(aff)
     ch_menu = menu.addMenu("切換角色")
     cg = QActionGroup(ch_menu)
     for c in CHARACTERS:
