@@ -840,6 +840,13 @@ ldlg.secret.setText("GOCSPX-abc")
 check(ldlg.start() and ystarted == [("999-x.apps.googleusercontent.com", "GOCSPX-abc")], "連結按鈕沒有作用")
 ldlg.close()
 del ya.start_login
+# 7 天到期（invalid_grant）→ 自動變成未連結，並提醒重新連結（用戶端 ID 還留著，直接按連結就好）
+ya.token.update({"refresh_token": "YR1", "expires_at": 0})
+yroutes[("POST", "oauth2.googleapis.com/token")] = (400, YJ({"error": "invalid_grant", "error_description": "Token has been expired"}))
+pet.bubble.hide()
+st_, _ = ya.request("GET", "/channels")
+check(st_ == 401 and not ya.is_linked() and "過期" in pet.bubble.text and ya.token.get("client_id"), "連結過期時沒有提醒重新連結")
+ya.token.update({"refresh_token": "YR1", "expires_at": time.time() + 3600})
 pet.unlink_youtube()
 check(not ya.is_linked() and not d.YT_TOKEN_FILE.exists() and not pet.yt_subs, "取消連結沒有清掉")
 menu_ = d.build_menu(pet)

@@ -1612,6 +1612,7 @@ class YouTubeAPI(QObject):
         self.token = load_json(YT_TOKEN_FILE, {})
         self.lock = threading.Lock()
         self.sync = False
+        self.last_error = ""
         self.open_url = lambda url: __import__("webbrowser").open(url)
 
     def is_linked(self):
@@ -1651,6 +1652,10 @@ class YouTubeAPI(QObject):
                                  {"Content-Type": "application/x-www-form-urlencoded"})
         if status != 200:
             print("[YouTube] 取得登入憑證失敗：", status, raw[:200])
+            try:
+                self.last_error = json.loads(raw.decode("utf-8")).get("error", "")
+            except (ValueError, AttributeError):
+                self.last_error = ""
             return None
         return json.loads(raw.decode("utf-8"))
 
@@ -1668,10 +1673,16 @@ class YouTubeAPI(QObject):
             if not self.is_linked():
                 return None
             if force or time.time() > self.token.get("expires_at", 0) - 60:
+                self.last_error = ""
                 data = self._post_token({"grant_type": "refresh_token", "client_id": self.token["client_id"],
                                          "client_secret": self.token.get("client_secret", ""),
                                          "refresh_token": self.token["refresh_token"]})
                 if not data:
+                    if self.last_error == "invalid_grant":            # 測試模式 7 天到期、或在 Google 帳號取消了授權
+                        self.token.pop("refresh_token", None)
+                        save_json(YT_TOKEN_FILE, self.token)
+                        self.linked.emit(False, "YouTube 連結過期了（Google「測試」模式每 7 天會過期）。"
+                                                "右鍵 → YouTube → 連結 YouTube 帳號，直接按「連結」就好")
                     return None
                 self._save_token(data, self.token["client_id"], self.token.get("client_secret", ""))
             return self.token.get("access_token")
@@ -2595,9 +2606,9 @@ class YouTubeLinkDialog(MovableCard):
             "（名稱隨便，例如 desktop-pet）→ 建立，並切換到這個專案。</li>"
             "<li>按「② 啟用 API」→ 確認是 <b>YouTube Data API v3</b> → 按 <b>啟用</b>（Enable）。</li>"
             "<li>按「③ 登入畫面」→ <b>開始</b>（Get started）：應用程式名稱隨便填、支援電子郵件選自己；"
-            "<b>目標對象選「個人」（Personal）</b>，其他照預設，最後按建立。<br>"
-            "<span style='color:#8A6A5E;'>沒有「個人」選項的話選「外部」，再到「目標對象」把自己加成測試使用者"
-            "（這樣每 7 天要重新連結一次）。</span></li>"
+            "<b>目標對象</b>有「個人」就選個人；只有「內部／外部」的話選<b>外部</b>，"
+            "建立後到左邊「目標對象」→ 測試使用者 → <b>新增使用者</b>，加入你看 YouTube 的 Gmail。<br>"
+            "<span style='color:#8A6A5E;'>選外部時每 7 天要重新連結一次（寵物會提醒你，按一下就好）。</span></li>"
             "<li>左邊選 <b>用戶端</b>（Clients）→ <b>建立用戶端</b> → 應用程式類型選 <b>電腦版應用程式</b>"
             "（Desktop app）→ 建立，把<b>用戶端 ID</b> 和<b>用戶端密碼</b>貼到下面。</li>"
             "<li>按「連結」，瀏覽器會打開 Google 登入頁，選你的帳號 → 繼續 → <b>允許</b>。</li></ol>"
