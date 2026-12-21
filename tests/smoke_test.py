@@ -32,6 +32,10 @@ if sf.exists():
 
 import desktop_pet as d
 from PySide6.QtWidgets import QApplication
+# 測試時不能用到真的 Spotify 登入憑證（不然會真的連到 Spotify）
+_tok_file_top = d.SPOTIFY_TOKEN_FILE
+_tok_backup_top = _tok_file_top.read_bytes() if _tok_file_top.exists() else None
+_tok_file_top.unlink(missing_ok=True)
 app = QApplication.instance() or QApplication(sys.argv)
 
 pet = d.Pet()
@@ -588,11 +592,198 @@ if st_backup6 is None:
 else:
     st_file.write_text(st_backup6, encoding="utf-8")
 
+# v1.10.0 Spotify 帳號連結（Premium）：PKCE 登入、自動更新憑證、收藏、加進歌單、直接播放、官方控制、音樂報告
+import urllib.request as _ur, urllib.parse as _up
+tok_file = d.SPOTIFY_TOKEN_FILE
+tok_file.unlink(missing_ok=True)
+check(d.pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      "PKCE code_challenge 算錯了（RFC 7636 範例）")
+ver_, chal_ = d.pkce_pair()
+check(43 <= len(ver_) <= 128 and all(c.isalnum() or c in "-_.~" for c in ver_) and d.pkce_challenge(ver_) == chal_,
+      "PKCE code_verifier 格式不對")
+
+api = pet.spotify
+api.token = {}
+check(not api.is_linked() and pet.need_link() and "連結 Spotify 帳號" in pet.bubble.text, "沒連結時要提醒先連結")
+routes, http_calls = {}, []
+def fake_http(method, url, data=None, headers=None):
+    http_calls.append((method, url, data, dict(headers or {})))
+    for (m, frag), resp in routes.items():
+        if m == method and frag in url:
+            return resp.pop(0) if isinstance(resp, list) else resp
+    return 404, b""
+api._http = fake_http
+opened_urls = []
+api.open_url = opened_urls.append
+J = lambda o: json.dumps(o).encode()
+routes[("POST", "/api/token")] = (200, J({"access_token": "AT1", "refresh_token": "RT1", "expires_in": 3600}))
+
+# 登入：瀏覽器打開授權頁 → Spotify 把 code 送回 127.0.0.1 → 換到憑證並存檔
+linked_msgs = []
+api.linked.connect(lambda ok, msg: linked_msgs.append((ok, msg)))
+auth = api.start_login("a" * 32)
+q = _up.parse_qs(_up.urlparse(auth).query)
+check(opened_urls == [auth] and q["code_challenge_method"] == ["S256"] and q["response_type"] == ["code"]
+      and q["redirect_uri"][0].startswith("http://127.0.0.1:") and q["redirect_uri"][0].endswith("/callback")
+      and "user-library-modify" in q["scope"][0], f"授權網址不對 {auth}")
+no_proxy = _ur.build_opener(_ur.ProxyHandler({}))
+page = no_proxy.open(q["redirect_uri"][0] + "?" + _up.urlencode({"code": "CODE1", "state": q["state"][0]}), timeout=5).read()
+check("連結成功".encode() in page, "登入完成頁面不對")
+t0 = time.time()
+while not linked_msgs and time.time() - t0 < 5:
+    app.processEvents()
+    time.sleep(0.02)
+check(linked_msgs and linked_msgs[0][0] and api.is_linked() and tok_file.exists(), f"連結 Spotify 失敗 {linked_msgs}")
+tok_req = [c for c in http_calls if c[1].endswith("/api/token")][-1]
+form = _up.parse_qs(tok_req[2].decode())
+check(form.get("grant_type") == ["authorization_code"] and form.get("code") == ["CODE1"] and "code_verifier" in form
+      and "client_secret" not in form, f"換憑證的參數不對 {form}")
+check("連結成功" in pet.bubble.text, "連結成功後寵物沒有說")
+# state 不對（別人偽造的回呼）要失敗
+linked_msgs.clear()
+saved_tok = dict(api.token)
+auth2 = api.start_login("a" * 32)
+q2 = _up.parse_qs(_up.urlparse(auth2).query)
+no_proxy.open(q2["redirect_uri"][0] + "?code=EVIL&state=wrong", timeout=5).read()
+t0 = time.time()
+while not linked_msgs and time.time() - t0 < 5:
+    app.processEvents()
+    time.sleep(0.02)
+check(linked_msgs and not linked_msgs[0][0] and api.token == saved_tok, "state 不對時不能連結成功")
+
+# 憑證過期 → 自動用 refresh_token 換新的，有新的 refresh_token 要存起來
+api.sync = True
+api.token["expires_at"] = 0
+routes[("POST", "/api/token")] = (200, J({"access_token": "AT2", "refresh_token": "RT2", "expires_in": 3600}))
+routes[("GET", "/me/player/currently-playing")] = (200, J({"is_playing": True, "item": {
+    "name": "測試的歌", "uri": "spotify:track:T1", "artists": [{"name": "歌手A"}, {"name": "歌手B"}]}}))
+http_calls.clear()
+st_, data_ = api.request("GET", "/me/player/currently-playing")
+refresh = _up.parse_qs([c for c in http_calls if c[1].endswith("/api/token")][0][2].decode())
+check(refresh.get("grant_type") == ["refresh_token"] and refresh.get("refresh_token") == ["RT1"]
+      and api.token["refresh_token"] == "RT2" and api.token["access_token"] == "AT2", "憑證更新失敗")
+check(st_ == 200 and http_calls[-1][3].get("Authorization") == "Bearer AT2", "API 請求沒帶憑證")
+routes[("POST", "/api/token")] = (200, J({"access_token": "AT3", "expires_in": 3600}))   # 沒給新的 refresh_token
+routes[("GET", "/me/top/artists")] = [(401, b""), (200, J({"items": [{"name": "歌手A"}]}))]
+st_, data_ = api.request("GET", "/me/top/artists")
+check(st_ == 200 and api.token["refresh_token"] == "RT2" and api.token["access_token"] == "AT3", "401 之後沒有重新取得憑證")
+
+# 跨裝置正在播放（電腦版 Spotify 沒在播時問 API）
+d.save_setting("spotify_api_nowplaying", True)
+pet.music, pet.last_song, pet.api_music, pet.api_poll_at = None, None, None, 0
+pet.bubble.hide()
+pet.check_music(now=time.time())
+check(pet.music_playing() and pet.music["title"] == "測試的歌" and pet.music["artist"] == "歌手A, 歌手B", f"API 正在播放沒有讀到 {pet.music}")
+check(pet.bubble.on_click == pet.like_current_song, "連結帳號後點歌名泡泡要能收藏")
+
+# 收藏、加進專注歌單（不是自己的歌單會 403）、音樂報告
+routes[("PUT", "/me/library")] = (200, b"")
+http_calls.clear()
+pet.bubble.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+put = [c for c in http_calls if c[0] == "PUT" and "/me/library" in c[1]]
+check(put and "uris=spotify%3Atrack%3AT1" in put[0][1] and "收藏好了" in pet.bubble.text, "收藏這首歌失敗")
+d.save_setting("spotify_focus_playlist", "https://open.spotify.com/playlist/PL123?si=x")
+routes[("POST", "/playlists/PL123/items")] = (201, J({"snapshot_id": "x"}))
+pet.add_to_focus_playlist()
+post = [c for c in http_calls if c[0] == "POST" and "/playlists/PL123/items" in c[1]]
+check(post and json.loads(post[0][2]) == {"uris": ["spotify:track:T1"]} and "加進專注歌單了" in pet.bubble.text, "加進專注歌單失敗")
+routes[("POST", "/playlists/PL123/items")] = (403, b"")
+pet.add_to_focus_playlist()
+check("不是你建立的" in pet.bubble.text, "別人的歌單要提醒加不進去")
+routes[("GET", "/me/top/tracks")] = (200, J({"items": [{"name": "歌1", "uri": "spotify:track:1", "artists": [{"name": "A"}]}]}))
+routes[("GET", "/me/top/artists")] = (200, J({"items": [{"name": "歌手A"}]}))
+routes[("GET", "/me/player/recently-played")] = (200, J({"items": [{"track": {"name": "歌2", "uri": "u", "artists": []}}]}))
+n_open = len(d._OPEN_WINDOWS)
+pet.show_music_report()
+check(len(d._OPEN_WINDOWS) == n_open + 1 and isinstance(d._OPEN_WINDOWS[-1], d.MusicReportDialog), "音樂報告視窗沒有出現")
+d._OPEN_WINDOWS[-1].close()
+
+# 專注時直接播放歌單：沒有正在使用的裝置 → 挑一台電腦來播；完全沒有裝置 → 退回打開 Spotify
+routes[("PUT", "/me/player/play")] = [(404, b""), (204, b"")]
+routes[("GET", "/me/player/devices")] = (200, J({"devices": [{"id": "PHONE", "type": "Smartphone", "is_active": False},
+                                                             {"id": "PC", "type": "Computer", "is_active": False}]}))
+pet.music = None
+http_calls.clear()
+check(pet.open_focus_playlist(), "有連結帳號時沒有直接播放")
+plays = [c for c in http_calls if c[0] == "PUT" and "/me/player/play" in c[1]]
+check(len(plays) == 2 and "device_id=PC" in plays[1][1] and json.loads(plays[1][2]) == {"context_uri": "spotify:playlist:PL123"}
+      and "開始播放專注歌單" in pet.bubble.text, f"挑裝置播放失敗 {[c[1] for c in plays]}")
+routes[("PUT", "/me/player/play")] = (404, b"")
+routes[("GET", "/me/player/devices")] = (200, J({"devices": []}))
+opened2 = []
+real_open = d.open_target
+d.open_target = lambda t: opened2.append(t) or True
+pet.open_focus_playlist()
+check(opened2 == ["spotify:playlist:PL123"] and "打開 Spotify" in pet.bubble.text, "沒有裝置時沒有退回打開 Spotify")
+d.open_target = real_open
+
+# 播放控制：用官方 API；失敗時改用多媒體鍵
+keys2 = []
+real_key = d.media_key
+d.media_key = lambda k: keys2.append(k) or True
+routes[("POST", "/me/player/next")] = (204, b"")
+http_calls.clear()
+pet.music_control("next")
+check(any(c[0] == "POST" and c[1].endswith("/me/player/next") for c in http_calls) and not keys2, "下一首沒有用官方 API")
+routes[("PUT", "/me/player/pause")] = (403, b"")
+pet.music = {"playing": True, "artist": "A", "title": "B"}
+pet.music_control("playpause")
+check(keys2 == ["playpause"], "官方控制失敗時沒有改用多媒體鍵")
+d.media_key = real_key
+
+# 每週日晚上的音樂報告提醒（一週一次）
+pet.bubble.hide()
+pet.focus = None
+st0 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+st0.pop("music_report_week", None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+sunday = d.datetime.datetime(2026, 12, 27, 20, 30)
+check(pet.check_music_report(sunday) and "音樂報告" in pet.bubble.text, "週日晚上沒有提醒音樂報告")
+pet.bubble.hide()
+check(not pet.check_music_report(sunday), "同一週不該提醒兩次")
+check(not pet.check_music_report(d.datetime.datetime(2026, 12, 28, 21, 0)), "週一不該提醒")
+
+# 選單、連結視窗、取消連結
+menu_ = d.build_menu(pet)
+mu = next(a.menu() for a in menu_.actions() if a.text() == "音樂（Spotify）")
+mt = [a.text() for a in mu.actions()]
+check("♥ 收藏這首歌" in mt and "取消連結 Spotify 帳號" in mt and "播放專注歌單" in mt, f"連結後的音樂選單不對 {mt}")
+dlg = d.SpotifyLinkDialog(pet)
+started = []
+api.start_login = lambda cid: started.append(cid)
+dlg.cid.setText("not-an-id")
+check(not dlg.start() and not started, "Client ID 格式錯誤時不能開始連結")
+dlg.cid.setText("0123456789abcdef0123456789ABCDEF")
+check(dlg.start() and started == ["0123456789abcdef0123456789ABCDEF"] and d.S["spotify_client_id"] == started[0], "連結按鈕沒有作用")
+dlg.copy_redirect()
+check(QApplication.clipboard().text().endswith("/callback"), "複製 Redirect URI 失敗")
+dlg.close()
+del api.start_login
+pet.unlink_spotify()
+check(not api.is_linked() and not tok_file.exists(), "取消連結沒有刪掉憑證")
+menu_ = d.build_menu(pet)
+mu = next(a.menu() for a in menu_.actions() if a.text() == "音樂（Spotify）")
+check(any("連結 Spotify 帳號" in a.text() for a in mu.actions()), "沒連結時選單要有「連結 Spotify 帳號」")
+api.sync = False
+pet.music, pet.api_music, pet.notes = None, None, []
+pet.bubble.hide()
+d.save_setting("spotify_focus_playlist", "")
+d.save_setting("spotify_client_id", "")
+tok_file.unlink(missing_ok=True)
+if st_backup6 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup6, encoding="utf-8")
+
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
     sf.unlink(missing_ok=True)
 else:
     sf.write_text(settings_backup, encoding="utf-8")
+
+d.SPOTIFY_TOKEN_FILE.unlink(missing_ok=True)
+if _tok_backup_top is not None:
+    d.SPOTIFY_TOKEN_FILE.write_bytes(_tok_backup_top)
 
 if errors:
     print("測試失敗：")

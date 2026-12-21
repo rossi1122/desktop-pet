@@ -69,6 +69,24 @@
 | `spotify_focus_open` | 開始專注時，音樂沒在播就打開專注歌單 |
 | `spotify_pause_on_break` | 專注完要休息時自動暫停音樂（預設關閉） |
 
+### 連結 Spotify 帳號（Premium，進階）
+連結之後可以：收藏正在播的歌（點歌名泡泡）、把歌加進專注歌單、開始專注時直接播放專注歌單、手機在播也知道在播什麼、看音樂報告。
+
+1. 右鍵 → 音樂（Spotify）→ **連結 Spotify 帳號（Premium）…**
+2. 按「打開開發者後台」，用你的 Spotify 帳號登入 → **Create app**
+3. 名稱和說明隨便填；Redirect URI 填 `http://127.0.0.1:8888/callback` 按 Add；勾選 **Web API**；同意條款後 Save
+4. 打開 App → Settings → 複製 **Client ID**，貼到視窗裡，按「連結」
+5. 瀏覽器打開 Spotify 授權頁，按「同意」就完成了
+
+登入用的是 Spotify 官方的 PKCE 方式（不需要輸入密碼給寵物），登入憑證只存在你電腦的 `spotify_token.json`，不會上傳、更新也不會覆蓋；右鍵可以隨時「取消連結」。音樂報告只在視窗裡顯示，不會存成檔案。
+
+| 設定 | 說明 |
+|---|---|
+| `spotify_client_id` | 你的 Spotify App 的 Client ID（連結視窗會自動幫你填） |
+| `spotify_redirect_port` | 登入時接收結果用的 port（預設 8888，要跟 Redirect URI 一樣） |
+| `spotify_api_nowplaying` | 用手機或其他裝置放歌時，寵物也知道在播什麼 |
+| `spotify_weekly_report` | 每週日晚上 8 點後提醒看音樂報告 |
+
 ## 讓 MATLAB／Python 跑完時叫寵物通知你
 把一句話寫進安裝資料夾裡的 `say.txt`，寵物 2 秒內就會在頭上說出來（讀完會自動刪掉檔案）。
 
@@ -93,6 +111,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫，不需要帳號）
 - 臺灣證券交易所（每日收盤價）
+- Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 
 其他功能（電腦忙碌感應、離開座位偵測、say.txt、Spotify 正在播放）都只在你自己的電腦上運作，不會上傳任何資料。
 

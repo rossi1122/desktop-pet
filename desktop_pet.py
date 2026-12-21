@@ -21,6 +21,8 @@ import threading
 import time
 import traceback
 import urllib.request
+import urllib.parse
+import urllib.error
 import zipfile
 import py_compile
 import subprocess
@@ -32,7 +34,7 @@ from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFi
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
-                               QLabel, QPushButton, QVBoxLayout, QHBoxLayout)
+                               QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -59,7 +61,7 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 API_URL = f"https://api.github.com/repos/{REPO}"
 ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
-PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt"}
+PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json"}
 
 # ======================= 使用者設定（user_settings.json）=======================
 DEFAULT_SETTINGS = {
@@ -140,6 +142,13 @@ DEFAULT_SETTINGS = {
     "spotify_focus_open": True,
     "_spotify_focus_open 說明": "開始專注時，如果音樂沒在播，就幫你打開上面的專注歌單",
     "spotify_pause_on_break": False,
+    "spotify_client_id": "",
+    "_spotify_client_id 說明": "連結 Spotify 帳號（Premium）用的 Client ID，右鍵 → 音樂 → 連結 Spotify 帳號 會一步步教你",
+    "spotify_redirect_port": 8888,
+    "spotify_api_nowplaying": True,
+    "_spotify_api_nowplaying 說明": "連結帳號後，用手機或其他裝置放 Spotify 時寵物也知道在播什麼",
+    "spotify_weekly_report": True,
+    "_spotify_weekly_report 說明": "連結帳號後，每週日晚上 8 點後提醒你看「最近常聽的音樂」報告",
     "_spotify_pause_on_break 說明": "true = 專注完一輪要休息時，自動把音樂暫停",
     "_say_inbox 說明": "其他程式把文字寫進 say.txt，寵物就會說出來（例如 MATLAB 跑完模擬通知你），說明見 README",
 }
@@ -1358,6 +1367,292 @@ def spotify_uri(link):
     return f"spotify:{m.group(1)}:{m.group(2)}" if m else ""
 
 
+# ---------- Spotify 帳號連結（Premium，官方 Web API）----------
+# 登入用 PKCE（不需要密碼或 Client Secret），只在你電腦的 127.0.0.1 接收登入結果；
+# 登入憑證存在 spotify_token.json（只在你的電腦，不會上傳、不會被更新覆蓋），右鍵可以隨時取消連結。
+SPOTIFY_TOKEN_FILE = APP_DIR / "spotify_token.json"
+SPOTIFY_ACCOUNTS = "https://accounts.spotify.com"
+SPOTIFY_API = "https://api.spotify.com/v1"
+SPOTIFY_DASHBOARD = "https://developer.spotify.com/dashboard"
+SPOTIFY_SCOPES = ("user-read-currently-playing user-read-playback-state user-modify-playback-state "
+                  "user-library-modify playlist-modify-private playlist-modify-public "
+                  "user-top-read user-read-recently-played")
+
+
+def _b64url(raw):
+    import base64
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def pkce_challenge(verifier):
+    import hashlib
+    return _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+
+
+def pkce_pair():
+    verifier = _b64url(os.urandom(64))                       # 86 個字元（規定 43～128）
+    return verifier, pkce_challenge(verifier)
+
+
+def spotify_track_info(item):
+    """API 回傳的歌曲 → {"title", "artist", "uri"}"""
+    if not item:
+        return None
+    artists = ", ".join(a.get("name", "") for a in item.get("artists", []) if a.get("name"))
+    return {"title": item.get("name", ""), "artist": artists, "uri": item.get("uri", "")}
+
+
+class SpotifyAPI(QObject):
+    """Spotify 官方 Web API。網路請求都在背景執行緒，結果用 signal 送回主畫面。"""
+    result = Signal(str, object)          # (工作名稱, 結果)
+    linked = Signal(bool, str)            # 連結成功與否、訊息
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.token = load_json(SPOTIFY_TOKEN_FILE, {})
+        self.lock = threading.Lock()
+        self.sync = False                 # 測試用：True = 不開執行緒，直接執行
+        self.open_url = lambda url: __import__("webbrowser").open(url)
+        self.login = None
+
+    # ----- 基本 -----
+    def is_linked(self):
+        return bool(self.token.get("refresh_token") and self.token.get("client_id"))
+
+    def unlink(self):
+        self.token = {}
+        try:
+            SPOTIFY_TOKEN_FILE.unlink()
+        except OSError:
+            pass
+
+    def _run(self, tag, func):
+        def job():
+            try:
+                out = func()
+            except Exception as err:                        # 網路斷線等等：安靜失敗
+                print(f"[Spotify {tag}] 失敗：", err)
+                out = None
+            self.result.emit(tag, out)
+        if self.sync:
+            job()
+        else:
+            threading.Thread(target=job, daemon=True).start()
+
+    def _http(self, method, url, data=None, headers=None):
+        """回傳 (狀態碼, 內容 bytes)。測試時會換成假的。"""
+        req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as err:
+            return err.code, err.read()
+
+    def _post_token(self, fields):
+        body = urllib.parse.urlencode(fields).encode()
+        status, raw = self._http("POST", SPOTIFY_ACCOUNTS + "/api/token", body,
+                                 {"Content-Type": "application/x-www-form-urlencoded"})
+        if status != 200:
+            print("[Spotify] 取得登入憑證失敗：", status, raw[:200])
+            return None
+        return json.loads(raw.decode("utf-8"))
+
+    def _save_token(self, data, client_id):
+        tok = dict(self.token)
+        tok.update({"client_id": client_id, "access_token": data["access_token"],
+                    "expires_at": time.time() + float(data.get("expires_in", 3600))})
+        if data.get("refresh_token"):                        # 有新的就換掉，沒有就沿用舊的
+            tok["refresh_token"] = data["refresh_token"]
+        self.token = tok
+        save_json(SPOTIFY_TOKEN_FILE, tok)
+
+    def _access_token(self, force=False):
+        with self.lock:
+            if not self.is_linked():
+                return None
+            if force or time.time() > self.token.get("expires_at", 0) - 60:
+                data = self._post_token({"grant_type": "refresh_token", "client_id": self.token["client_id"],
+                                         "refresh_token": self.token["refresh_token"]})
+                if not data:
+                    return None
+                self._save_token(data, self.token["client_id"])
+            return self.token.get("access_token")
+
+    def request(self, method, path, params=None, body=None):
+        """回傳 (狀態碼, JSON 或 None)；憑證過期會自動更新再試一次"""
+        url = SPOTIFY_API + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        for attempt in range(2):
+            tok = self._access_token(force=attempt == 1)
+            if not tok:
+                return 401, None
+            headers = {"Authorization": f"Bearer {tok}"}
+            data = None
+            if body is not None:
+                data = json.dumps(body).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            elif method in ("PUT", "POST"):
+                data = b""
+            status, raw = self._http(method, url, data, headers)
+            if status == 401 and attempt == 0:
+                continue
+            try:
+                return status, (json.loads(raw.decode("utf-8")) if raw else None)
+            except ValueError:
+                return status, None
+        return 401, None
+
+    # ----- 登入（PKCE）-----
+    def start_login(self, client_id):
+        """開一個只聽 127.0.0.1 的小伺服器接登入結果，再用瀏覽器打開 Spotify 的授權頁"""
+        import http.server
+        import secrets
+        client_id = client_id.strip()
+        verifier, challenge = pkce_pair()
+        state = secrets.token_urlsafe(16)
+        api = self
+        box = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                u = urllib.parse.urlparse(self.path)
+                q = urllib.parse.parse_qs(u.query)
+                if u.path != "/callback":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                ok = q.get("state", [""])[0] == state and "code" in q
+                if ok:
+                    box["code"] = q["code"][0]
+                else:
+                    box["error"] = q.get("error", ["state 不符"])[0]
+                msg = ("連結成功！可以關掉這個分頁，回到桌面寵物了。" if ok
+                       else "連結沒有完成，請回到桌面寵物再試一次。")
+                page = (f"<html><head><meta charset='utf-8'><title>桌面寵物</title></head>"
+                        f"<body style='font-family:sans-serif;text-align:center;margin-top:80px'>"
+                        f"<h2>{msg}</h2></body></html>").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+
+            def log_message(self, *args):
+                pass
+
+        port = int(S["spotify_redirect_port"])
+        try:
+            server = http.server.HTTPServer(("127.0.0.1", port), Handler)
+        except OSError:                                      # 這個 port 被佔用：PKCE 允許換其他 port
+            server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        redirect = f"http://127.0.0.1:{port}/callback"
+        server.timeout = 0.5
+        self.login = {"server": server, "port": port, "redirect": redirect}
+
+        def wait():
+            deadline = time.time() + 300                     # 5 分鐘內要完成
+            try:
+                while time.time() < deadline and not box:
+                    server.handle_request()
+            finally:
+                server.server_close()
+            if "code" not in box:
+                self.linked.emit(False, "連結沒有完成（" + box.get("error", "超過 5 分鐘") + "），可以再試一次")
+                return
+            data = self._post_token({"grant_type": "authorization_code", "code": box["code"],
+                                     "redirect_uri": redirect, "client_id": client_id, "code_verifier": verifier})
+            if not data or not data.get("refresh_token"):
+                self.linked.emit(False, "Spotify 沒有給登入憑證，請確認 Client ID 和 Redirect URI 設定正確")
+                return
+            self._save_token(data, client_id)
+            self.linked.emit(True, "Spotify 帳號連結成功！")
+        threading.Thread(target=wait, daemon=True).start()
+        url = SPOTIFY_ACCOUNTS + "/authorize?" + urllib.parse.urlencode({
+            "client_id": client_id, "response_type": "code", "redirect_uri": redirect,
+            "code_challenge_method": "S256", "code_challenge": challenge, "state": state, "scope": SPOTIFY_SCOPES})
+        self.open_url(url)
+        return url
+
+    # ----- 功能 -----
+    def now_playing(self):
+        def job():
+            status, data = self.request("GET", "/me/player/currently-playing")
+            if status != 200 or not data or not data.get("item"):
+                return {"playing": False, "artist": "", "title": ""} if status in (200, 204) else None
+            info = spotify_track_info(data["item"])
+            info["playing"] = bool(data.get("is_playing"))
+            return info
+        self._run("now", job)
+
+    def _current_uri(self):
+        status, data = self.request("GET", "/me/player/currently-playing")
+        if status == 200 and data and data.get("item"):
+            return spotify_track_info(data["item"])
+        return None
+
+    def like_current(self):
+        """收藏正在播的歌"""
+        def job():
+            info = self._current_uri()
+            if not info or not info["uri"]:
+                return {"ok": False, "why": "現在沒有在播歌"}
+            status, _ = self.request("PUT", "/me/library", params={"uris": info["uri"]})
+            return dict(info, ok=status in (200, 201, 204), why=f"Spotify 回應 {status}")
+        self._run("like", job)
+
+    def add_current_to(self, playlist_uri):
+        """把正在播的歌加進歌單（要是你自己建立的歌單）"""
+        def job():
+            pid = playlist_uri.split(":")[-1]
+            info = self._current_uri()
+            if not info or not info["uri"]:
+                return {"ok": False, "why": "現在沒有在播歌"}
+            status, _ = self.request("POST", f"/playlists/{pid}/items", body={"uris": [info["uri"]]})
+            why = "這個歌單不是你建立的，沒辦法加歌" if status == 403 else f"Spotify 回應 {status}"
+            return dict(info, ok=status in (200, 201), why=why)
+        self._run("add", job)
+
+    def play_context(self, uri):
+        """直接開始播放歌單／專輯（沒有正在使用的裝置時，挑一台你的裝置來播）"""
+        def job():
+            body = {"context_uri": uri} if ":track:" not in uri else {"uris": [uri]}
+            status, _ = self.request("PUT", "/me/player/play", body=body)
+            if status == 404:                                  # 沒有正在使用的裝置
+                st2, devs = self.request("GET", "/me/player/devices")
+                devices = (devs or {}).get("devices", []) if st2 == 200 else []
+                devices.sort(key=lambda d_: (not d_.get("is_active"), d_.get("type") != "Computer"))
+                if devices:
+                    status, _ = self.request("PUT", "/me/player/play", params={"device_id": devices[0]["id"]}, body=body)
+            return {"ok": status in (200, 202, 204), "status": status}
+        self._run("play", job)
+
+    def control(self, key, playing):
+        def job():
+            if key == "playpause":
+                status, _ = self.request("PUT", "/me/player/pause" if playing else "/me/player/play")
+            else:
+                status, _ = self.request("POST", "/me/player/next" if key == "next" else "/me/player/previous")
+            return {"key": key, "ok": status in (200, 202, 204), "status": status}
+        self._run("control", job)
+
+    def report(self):
+        """音樂報告：最近 4 週最常聽的歌手、歌曲，和最近播放（只顯示，不存檔）"""
+        def job():
+            out = {"artists": [], "tracks": [], "recent": []}
+            st1, a = self.request("GET", "/me/top/artists", params={"time_range": "short_term", "limit": 5})
+            st2, t = self.request("GET", "/me/top/tracks", params={"time_range": "short_term", "limit": 5})
+            st3, r = self.request("GET", "/me/player/recently-played", params={"limit": 10})
+            if st1 == 200 and a:
+                out["artists"] = [x.get("name", "") for x in a.get("items", [])]
+            if st2 == 200 and t:
+                out["tracks"] = [spotify_track_info(x) for x in t.get("items", [])]
+            if st3 == 200 and r:
+                out["recent"] = [spotify_track_info(x.get("track")) for x in r.get("items", []) if x.get("track")]
+            out["ok"] = 200 in (st1, st2, st3)
+            return out
+        self._run("report", job)
+
+
 # ======================= 配件與背包 =======================
 ACC_DIR = SPRITE_DIR / "accessories"
 SLOT_NAMES = {"head": "頭上", "face": "臉上", "neck": "脖子", "hand": "手上"}
@@ -1611,6 +1906,105 @@ def word_block(w, big=26):
             f"　<span style='color:#A08878; font-size:12px;'>{w.get('level', '')} {w.get('pos', '')}</span><br>"
             f"<span style='color:#6A4E44;'>{jp_html(w.get('example', ''), 14)}</span><br>"
             f"<span style='color:#A08878; font-size:12px;'>{w.get('example_zh', '')}</span></div>")
+
+
+class SpotifyLinkDialog(MovableCard):
+    """一步步教你連結 Spotify 帳號（Premium）"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        port = int(S["spotify_redirect_port"])
+        self.redirect = f"http://127.0.0.1:{port}/callback"
+        lay = dialog_frame(self, "連結 Spotify 帳號<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "需要 Premium，只要做一次</span>", pet_icon_pixmap(pet), 460)
+        steps = QLabel(
+            "<ol style='margin-left:-20px;'>"
+            "<li>按「打開開發者後台」，用你的 Spotify 帳號登入，按 <b>Create app</b>。</li>"
+            "<li>App name 和 description 隨便填（例如「我的桌面寵物」）。<br>"
+            f"Redirect URI 填 <b>{self.redirect}</b> 再按 Add（可以按下面的按鈕複製）。<br>"
+            "勾選 <b>Web API</b>，同意條款後按 <b>Save</b>。</li>"
+            "<li>打開剛建好的 App → <b>Settings</b>，複製 <b>Client ID</b>，貼到下面。</li>"
+            "<li>按「連結」，瀏覽器會打開 Spotify 的授權頁，按<b>同意</b>就完成了。</li></ol>"
+            "<span style='font-size:12px; color:#8A6A5E;'>登入憑證只存在你的電腦（spotify_token.json），"
+            "不會上傳；隨時可以在右鍵選單取消連結。</span>")
+        steps.setTextFormat(Qt.RichText)
+        steps.setWordWrap(True)
+        lay.addWidget(steps)
+        dash = QPushButton("打開開發者後台")
+        dash.clicked.connect(lambda: open_target(SPOTIFY_DASHBOARD))
+        copy = QPushButton("複製 Redirect URI")
+        copy.clicked.connect(self.copy_redirect)
+        button_row(lay, dash, copy)
+        self.cid = QLineEdit(str(S.get("spotify_client_id", "")))
+        self.cid.setPlaceholderText("貼上 Client ID（32 個英文字母和數字）")
+        lay.addWidget(self.cid)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("font-size: 13px; color:#5A3A2E;")
+        lay.addWidget(self.status)
+        go = QPushButton("連結")
+        go.clicked.connect(self.start)
+        close = QPushButton("關閉")
+        close.clicked.connect(self.reject)
+        button_row(lay, go, close)
+        pet.spotify.linked.connect(self.on_linked)
+
+    def copy_redirect(self):
+        QApplication.clipboard().setText(self.redirect)
+        self.status.setText("已複製：" + self.redirect)
+
+    def start(self):
+        import re
+        cid = self.cid.text().strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", cid):
+            self.status.setText("Client ID 應該是 32 個英文字母和數字，再複製一次看看")
+            return False
+        save_setting("spotify_client_id", cid)
+        self.pet.spotify.start_login(cid)
+        self.status.setText("瀏覽器打開了，請在 Spotify 的頁面按「同意」…")
+        return True
+
+    def on_linked(self, ok, msg):
+        try:
+            self.status.setText(msg)
+        except RuntimeError:                          # 視窗已經關掉了
+            pass
+
+
+class MusicReportDialog(MovableCard):
+    """最近常聽的音樂（只顯示，不存檔）"""
+    def __init__(self, pet, data):
+        super().__init__(None)
+        lay = dialog_frame(self, "最近常聽的音樂 ♪<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "最近 4 週＋最近播放</span>", pet_icon_pixmap(pet), 420)
+        esc = lambda t: (t or "").replace("&", "&amp;").replace("<", "&lt;")
+        parts = []
+        if data.get("artists"):
+            parts.append("<b>最常聽的歌手</b><br>" + "<br>".join(f"{i + 1}. {esc(a)}" for i, a in enumerate(data["artists"])))
+        if data.get("tracks"):
+            parts.append("<b>最常聽的歌</b><br>" + "<br>".join(
+                f"{i + 1}. {esc(t['title'])} <span style='color:#8A6A5E;'>— {esc(t['artist'])}</span>"
+                for i, t in enumerate(data["tracks"]) if t))
+        if data.get("recent"):
+            parts.append("<b>最近播放</b><br>" + "<br>".join(
+                f"・{esc(t['title'])} <span style='color:#8A6A5E;'>— {esc(t['artist'])}</span>"
+                for t in data["recent"] if t))
+        if not parts:
+            parts.append("最近還沒有足夠的聽歌資料，多聽一點再來看吧！")
+        fav = data.get("artists", [""])[0] if data.get("artists") else ""
+        comment = {"gecko": f"大蛇丸：你最近很常聽 {esc(fav)} 耶，我的尾巴也跟著擺～",
+                   "cat": f"小咪：{esc(fav)} 的歌讓小咪想踩踩～",
+                   "tooth": f"齒：聽 {esc(fav)} 的時候也要記得喝水喔！"}.get(pet.character, "")
+        if fav:
+            parts.append(f"<span style='color:#5A3A2E;'>{comment}</span>")
+        body = QLabel("<br><br>".join(parts))
+        body.setTextFormat(Qt.RichText)
+        body.setWordWrap(True)
+        body.setStyleSheet("font-size: 14px;")
+        lay.addWidget(body)
+        ok = QPushButton("好聽！")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
 
 
 class DailyWordsDialog(MovableCard):
@@ -1947,6 +2341,11 @@ class Pet(QWidget):
         self.busy_said = 0.0
         self.music = None                          # Spotify：None 沒開／{"playing", "artist", "title"}
         self.last_song = None
+        self.spotify = SpotifyAPI(self)            # Spotify 帳號連結（Premium）
+        self.spotify.result.connect(self.on_spotify_result)
+        self.spotify.linked.connect(self.on_spotify_linked)
+        self.api_music, self.api_music_at, self.api_poll_at = None, 0.0, 0.0
+        self.pending_play = ""
         self.notes = []                            # 跟著音樂飄的音符
         saved = load_json(STATE_FILE, {}).get("focus")
         if saved and saved.get("end", 0) > time.time() and saved.get("mode") in ("focus", "break"):
@@ -2373,6 +2772,8 @@ class Pet(QWidget):
         now = time.time() if now is None else now
         if self.hatch or self.bubble.isVisible() or self.focusing():
             return None
+        if self.check_music_report():
+            return "music_report"
         if S["water_enabled"] and now >= self.next_water:
             if idle_seconds() > 5 * 60:                          # 人不在電腦前 → 晚一點再提醒
                 self.next_water = now + 5 * 60
@@ -2468,8 +2869,21 @@ class Pet(QWidget):
     def music_playing(self):
         return bool(S["spotify_enabled"] and self.music and self.music.get("playing"))
 
-    def check_music(self):
-        self.on_music(spotify_now_playing() if S["spotify_enabled"] else None)
+    def check_music(self, now=None):
+        """先看電腦版 Spotify 的視窗；沒在播而且有連結帳號，就問 Spotify（手機在播也知道）"""
+        if not S["spotify_enabled"]:
+            self.on_music(None)
+            return
+        now = time.time() if now is None else now
+        local = spotify_now_playing()
+        if (local and local.get("playing")) or not (self.spotify.is_linked() and S["spotify_api_nowplaying"]):
+            self.on_music(local)
+            return
+        if now >= self.api_poll_at:
+            self.api_poll_at = now + 10                              # 最多 10 秒問一次
+            self.spotify.now_playing()
+        fresh = self.api_music if now - self.api_music_at < 25 else None
+        self.on_music(fresh if fresh is not None else local)
 
     def on_music(self, info):
         """偵測到 Spotify 的播放狀態；換歌時說出歌名（專注中、喝水提醒中不打擾）"""
@@ -2485,12 +2899,22 @@ class Pet(QWidget):
             line = f"♪ {info['title']}" + (f" — {info['artist']}" if info["artist"] else "")
             if random.random() < 0.3:
                 line += "\n" + MUSIC_LINES.get(self.character, "")
-            self.speak(line, seconds=5)
+            if self.spotify.is_linked():
+                self.speak(line + "\n（喜歡的話點我收藏 ♥）", seconds=7, on_click=self.like_current_song)
+            else:
+                self.speak(line, seconds=5)
         if self.on_status_changed:
             self.on_status_changed()
         return "new_song"
 
     def music_control(self, key):
+        if self.spotify.is_linked():                                  # 有連結帳號：用 Spotify 官方控制（手機也能控制）
+            self.spotify.control(key, self.music_playing())
+            if key == "playpause" and self.music:
+                self.music = dict(self.music, playing=not self.music.get("playing"))
+            self.set_state("happy", 1.0)
+            QTimer.singleShot(1500, self.check_music)
+            return True
         ok = media_key(key)
         if ok and key == "playpause" and self.music:
             self.music = dict(self.music, playing=not self.music.get("playing"))
@@ -2506,10 +2930,102 @@ class Pet(QWidget):
         uri = spotify_uri(S["spotify_focus_playlist"])
         if not S["spotify_enabled"] or not uri or (auto and (not S["spotify_focus_open"] or self.music_playing())):
             return False
+        if self.spotify.is_linked():                                  # 有連結帳號：直接開始播
+            self.pending_play = uri
+            self.spotify.play_context(uri)
+            return True
         ok = open_target(uri)
         if ok:
             self.speak("幫你打開專注歌單了 ♪ 按播放就開始囉", seconds=5)
         return ok
+
+    def on_spotify_linked(self, ok, msg):
+        self.speak(msg, seconds=6)
+        if ok:
+            self.set_state("happy", 2)
+            self.api_poll_at = 0
+        if self.on_status_changed:
+            self.on_status_changed()
+
+    def on_spotify_result(self, tag, out):
+        """背景執行緒做完 Spotify 的工作後回到這裡"""
+        if tag == "now":
+            if out is not None:
+                self.api_music, self.api_music_at = out, time.time()
+                if not (self.music and self.music.get("playing") and not self.music.get("uri")):
+                    self.on_music(out)
+        elif tag == "like":
+            if out and out.get("ok"):
+                self.set_state("happy", 1.5)
+                self.speak(f"♥ 收藏好了：「{out['title']}」", seconds=4)
+            else:
+                self.speak("收藏失敗：" + ((out or {}).get("why") or "連不到 Spotify"), seconds=5)
+        elif tag == "add":
+            if out and out.get("ok"):
+                self.set_state("happy", 1.5)
+                self.speak(f"加進專注歌單了：「{out['title']}」", seconds=4)
+            else:
+                self.speak("加不進去：" + ((out or {}).get("why") or "連不到 Spotify"), seconds=5)
+        elif tag == "play":
+            uri, self.pending_play = self.pending_play, ""
+            if out and out.get("ok"):
+                self.speak("開始播放專注歌單 ♪ 一起加油！", seconds=5)
+                QTimer.singleShot(2000, self.check_music)
+            elif uri and open_target(uri):                            # 找不到可以播的裝置 → 打開 Spotify
+                self.speak("幫你打開 Spotify 了，按播放就開始囉 ♪", seconds=5)
+        elif tag == "control":
+            if not (out and out.get("ok")):
+                media_key((out or {}).get("key", "playpause"))         # 官方控制失敗 → 改用多媒體鍵
+        elif tag == "report":
+            if out and out.get("ok"):
+                show_dialog(MusicReportDialog(self, out))
+            else:
+                self.speak("音樂報告拿不到，等一下再試試", seconds=5)
+
+    def need_link(self):
+        if self.spotify.is_linked():
+            return False
+        self.speak("要先連結 Spotify 帳號：右鍵 → 音樂（Spotify）→ 連結 Spotify 帳號", seconds=6)
+        return True
+
+    def like_current_song(self):
+        if not self.need_link():
+            self.spotify.like_current()
+
+    def add_to_focus_playlist(self):
+        uri = spotify_uri(S["spotify_focus_playlist"])
+        if self.need_link():
+            return
+        if ":playlist:" not in uri:
+            self.speak("先把你的專注歌單連結貼到設定檔的 spotify_focus_playlist", seconds=6)
+            return
+        self.spotify.add_current_to(uri)
+
+    def show_music_report(self):
+        if not self.need_link():
+            self.spotify.report()
+
+    def open_link_dialog(self):
+        show_dialog(SpotifyLinkDialog(self))
+
+    def unlink_spotify(self):
+        self.spotify.unlink()
+        self.api_music = None
+        self.speak("已經取消連結 Spotify 帳號，登入憑證也刪掉了", seconds=5)
+
+    def check_music_report(self, now=None):
+        """每週日晚上 8 點後，提醒一次看音樂報告"""
+        now = now or datetime.datetime.now()
+        if not (self.spotify.is_linked() and S["spotify_weekly_report"] and now.weekday() == 6 and now.hour >= 20):
+            return False
+        week = "%d-W%02d" % now.isocalendar()[:2]
+        st = load_json(STATE_FILE, {})
+        if st.get("music_report_week") == week or self.focusing() or self.bubble.isVisible():
+            return False
+        st["music_report_week"] = week
+        save_json(STATE_FILE, st)
+        self.speak("這週的音樂報告出爐了 ♪ 點我看", seconds=30, on_click=self.show_music_report)
+        return True
 
     def update_notes(self):
         if self.music_playing() and S["music_dance"] and not self.hatch and self.frame % 22 == 0 \
@@ -2923,12 +3439,26 @@ def build_menu(pet: Pet, updater=None, parent=None):
         op.triggered.connect(lambda: open_target("spotify:"))
         mu.addAction(op)
         if spotify_uri(S["spotify_focus_playlist"]):
-            fp = QAction("打開專注歌單", mu)
+            fp = QAction("播放專注歌單" if pet.spotify.is_linked() else "打開專注歌單", mu)
             fp.triggered.connect(lambda: pet.open_focus_playlist())
         else:
             fp = QAction("設定專注歌單（貼到設定檔的 spotify_focus_playlist）", mu)
             fp.triggered.connect(lambda: os.startfile(str(SETTINGS_FILE)) if hasattr(os, "startfile") else None)
         mu.addAction(fp)
+        mu.addSeparator()
+        if pet.spotify.is_linked():
+            for label, func in (("♥ 收藏這首歌", pet.like_current_song), ("把這首加進專注歌單", pet.add_to_focus_playlist),
+                                ("音樂報告（最近常聽）", pet.show_music_report)):
+                qa = QAction(label, mu)
+                qa.triggered.connect(func)
+                mu.addAction(qa)
+            un = QAction("取消連結 Spotify 帳號", mu)
+            un.triggered.connect(pet.unlink_spotify)
+            mu.addAction(un)
+        else:
+            ln = QAction("連結 Spotify 帳號（Premium）…", mu)
+            ln.triggered.connect(pet.open_link_dialog)
+            mu.addAction(ln)
         mu.addSeparator()
         for key, label in (("spotify_announce", "換歌時說出歌名"), ("music_dance", "跟著音樂搖擺、飄音符"),
                            ("spotify_focus_open", "開始專注時打開專注歌單"),
