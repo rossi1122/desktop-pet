@@ -2192,6 +2192,69 @@ else:
     st_file.write_text(st_mu, encoding="utf-8")
 pet.reload_adv()
 
+# v1.24.0 帶傘提醒（Open-Meteo 今天的降雨機率，同一個網址）、點不到模式（滑鼠穿過寵物，系統匣關掉）
+st_rain = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_rain) if st_rain else {}
+st0.pop("umbrella_day", None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.bubble.hide(); pet.state = "idle"; pet.sky = ""; pet.umbrella_until = 0.0; pet.unequip("hand")
+today24 = d.datetime.date.today()
+sun24 = lambda rain: {"daily": {"sunrise": [f"{today24}T06:35"], "sunset": [f"{today24}T17:12"],
+                                "precipitation_probability_max": [rain]}}
+check("precipitation_probability_max" in d.WEATHER_URL and d.WEATHER_URL.startswith("https://api.open-meteo.com/"),
+      "降雨機率要用原本的 Open-Meteo 網址")
+check(d.parse_sun(sun24(72)) == {"date": str(today24), "rise": "06:35", "set": "17:12", "rain": 72}
+      and "rain" not in d.parse_sun(sun24(None)) and d.parse_sun(sun24(150))["rain"] == 100, "降雨機率解析不對")
+pet.on_sun(d.parse_sun(sun24(72)))
+check(pet.rain_chance() == 72 and pet.rain_chance(today24 + d.datetime.timedelta(days=1)) is None
+      and "今天降雨機率 72%" in pet.status_text(), "降雨機率沒有記下來")
+now24 = d.datetime.datetime.combine(today24, d.datetime.time(8, 0))
+check(pet.check_umbrella(now24.replace(hour=5), idle=0) is None and pet.check_umbrella(now24, idle=999) is None,
+      "太早或人不在電腦前不該提醒帶傘")
+check(pet.check_umbrella(now24, idle=0) == "umbrella" and "降雨機率 72%" in pet.bubble.text and "帶傘" in pet.bubble.text
+      and pet.worn().get("hand") == "taro_leaf", f"沒有提醒帶傘或撐芋頭葉 {pet.bubble.text}")
+pet.bubble.hide(); pet.state = "idle"
+check(pet.check_umbrella(now24.replace(hour=12), idle=0) is None, "帶傘一天只提醒一次")
+pet.umbrella_until = 0.0
+check(pet.worn().get("hand") != "taro_leaf", "示範完要把芋頭葉收起來")
+st0 = d.load_json(d.STATE_FILE, {}); st0.pop("umbrella_day", None); d.save_json(d.STATE_FILE, st0)
+d.save_setting("rain_warn", 80)
+check(pet.check_umbrella(now24, idle=0) is None, "降雨機率沒到設定的值不該提醒")
+d.save_setting("rain_warn", 0)
+check(pet.check_umbrella(now24, idle=0) is None, "關掉帶傘提醒就不該說")
+d.save_setting("rain_warn", 60)
+m24_ = d.build_menu(pet)
+lm24 = next((a.menu() for a in m24_.actions() if a.text().startswith("生活提醒")), None)
+check(lm24 is not None and "今天降雨機率 72%" in [a.text() for a in lm24.actions()], "生活提醒選單沒有降雨機率")
+pet.sun_times = None
+pet.bubble.hide(); pet.state = "idle"
+# 點不到模式：滑鼠穿過寵物、位置不變；系統匣選單最上面有開關，打開選單時更新勾勾
+pos24 = pet.pos()
+check(pet.set_click_through(True) and bool(pet.windowFlags() & d.Qt.WindowTransparentForInput) and pet.isVisible()
+      and pet.pos() == pos24 and d.S["click_through"] is True and "點不到模式" in pet.bubble.text, "點不到模式打不開")
+pet.bubble.hide()
+check(not pet.set_click_through(False) and not (pet.windowFlags() & d.Qt.WindowTransparentForInput) and pet.isVisible()
+      and d.S["click_through"] is False, "點不到模式關不掉")
+pet.bubble.hide()
+tm24 = d.QMenu()
+tm24.addAction("其他功能")
+ct24 = d.add_tray_extras(tm24, pet)
+check(tm24.actions()[0] is ct24 and not ct24.isChecked(), "系統匣選單最上面沒有點不到模式")
+ct24.trigger()
+check(d.S["click_through"] is True and bool(pet.windowFlags() & d.Qt.WindowTransparentForInput), "系統匣打開點不到模式失敗")
+d.save_setting("click_through", False)
+tm24.aboutToShow.emit()
+check(not ct24.isChecked(), "系統匣選單打開時沒有更新勾勾")
+pet.set_click_through(False, quiet=True)
+set24 = next(a.menu() for a in m24_.actions() if a.text() == "設定")
+check("點不到模式（滑鼠穿過寵物；從系統匣圖示關掉）" in [a.text() for a in set24.actions()], "設定選單沒有點不到模式")
+pet.bubble.hide(); pet.state = "idle"
+if st_rain is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_rain, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

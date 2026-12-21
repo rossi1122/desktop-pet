@@ -200,6 +200,10 @@ DEFAULT_SETTINGS = {
     "notes_enabled": True,
     "_notes 說明": "便條：右鍵 → 寫一張便條，到時間寵物拿給你（人不在電腦前就等你回來）；便條只存在自己電腦的 local_state.json",
     "sun_react": True,
+    "rain_warn": 60,
+    "_rain 說明": "帶傘提醒：Open-Meteo 今天的降雨機率（同一個天氣網址）到 rain_warn% 以上，早上第一次見面後提醒帶傘，寵物撐芋頭葉示範 10 分鐘；0 = 關閉",
+    "click_through": False,
+    "_click_through 說明": "點不到模式：滑鼠會穿過寵物，可以點到後面的東西（寵物還是會走來走去）；要關掉請在右下角系統匣的寵物圖示按右鍵",
     "holiday_enabled": True,
     "_holiday 說明": "節日：聖誕週（12/20～12/26）戴聖誕帽、旁邊下小雪，聖誕節送 20 晶石；跨年最後一小時倒數、午夜放煙火；農曆新年除夕到初五每天一個紅包（晶石）",
     "battery_warn": 20,
@@ -615,7 +619,8 @@ ADVENTURE_OUTFITS = {             # 冒險裝備的套裝效果
     "snow": "天冷不會發抖、冷天愛心恢復快一倍",
 }
 WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-               "&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset&forecast_days=1&timezone=Asia%2FTaipei")
+               "&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset,precipitation_probability_max"
+               "&forecast_days=1&timezone=Asia%2FTaipei")
 SUN_CACHE = {}                         # 最近一次讀到的日出日落（同一個天氣網址一起讀）
 SKY_NAMES = {"rain": "下雨", "storm": "打雷", "sun": "大太陽"}
 
@@ -658,7 +663,11 @@ def parse_sun(data):
     rise, sset = (day.get("sunrise") or [None])[0], (day.get("sunset") or [None])[0]
     if not rise or not sset or len(rise) < 16 or len(sset) < 16:
         return None
-    return {"date": rise[:10], "rise": rise[11:16], "set": sset[11:16]}
+    out = {"date": rise[:10], "rise": rise[11:16], "set": sset[11:16]}
+    rain = (day.get("precipitation_probability_max") or [None])[0]
+    if isinstance(rain, (int, float)) and not isinstance(rain, bool):
+        out["rain"] = max(0, min(100, int(rain)))                  # 今天的最高降雨機率（帶傘提醒用）
+    return out
 
 
 def fetch_weather():
@@ -5246,6 +5255,7 @@ def add_life_menu(menu, pet):
         lm.addAction(sun)
     hol = holiday_today()
     info2 = [f"今天是{HOLIDAY_NAMES[hol]}！" if hol and S["holiday_enabled"] else "",
+             f"今天降雨機率 {pet.rain_chance()}%" if pet.rain_chance() is not None else "",
              f"筆電電量 {pet.battery[0]}%{'（充電中）' if pet.battery[1] else ''}" if pet.battery else "",
              "網路：斷線中" if pet.offline else ""]
     for t in [t for t in info2 if t]:
@@ -5855,6 +5865,7 @@ class Pet(QWidget):
         self.battery, self.batt_warned = None, 0
         self.offline, self.net_bad = False, 0
         self.refresh_holiday()
+        self.umbrella_until = 0.0
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -5973,6 +5984,7 @@ class Pet(QWidget):
                 f"羈絆 Lv.{bond_info(self.affection())[0]}（親密度 ♥ {self.affection()}）"
                 + (f"\n愛心 {hearts_text(self.adv)}" if S["hearts_enabled"] and adventure() else "")
                 + (f"\n日出 {self.sun_times['rise']}・日落 {self.sun_times['set']}" if S["sun_react"] and self.sun_times else "")
+                + (f"\n今天降雨機率 {self.rain_chance()}%" if self.rain_chance() is not None else "")
                 + (f"\n筆電電量 {self.battery[0]}%{'（充電中）' if self.battery[1] else ''}" if self.battery else "")
                 + ("\n網路：斷線中" if self.offline else "")
                 + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
@@ -6430,6 +6442,8 @@ class Pet(QWidget):
             return "morning"
         if self.check_sun():
             return "sun"
+        if self.check_umbrella():
+            return "umbrella"
         if self.check_diary_week():
             return "diary"
         if S["water_enabled"] and now >= self.next_water:
@@ -7917,6 +7931,52 @@ class Pet(QWidget):
             return ev
         return None
 
+    # ---------- 帶傘提醒、點不到模式 ----------
+    def rain_chance(self, day=None):
+        """今天的降雨機率（跟日出日落一起從 Open-Meteo 讀；不是今天的資料就不算）"""
+        sun = self.sun_times or {}
+        r = sun.get("rain")
+        day = (day or datetime.date.today()).isoformat()
+        return int(r) if isinstance(r, (int, float)) and sun.get("date") == day else None
+
+    def check_umbrella(self, now=None, idle=None):
+        """今天降雨機率高：早上到傍晚第一次在電腦前時提醒帶傘（一天一次），撐芋頭葉示範 10 分鐘"""
+        warn = float(S["rain_warn"])
+        dt = now or datetime.datetime.now()
+        if warn <= 0 or not 6 <= dt.hour < 21 or self.hatch or self.fs_hidden:
+            return None
+        chance = self.rain_chance(dt.date())
+        if chance is None or chance < warn:
+            return None
+        st = load_json(STATE_FILE, {})
+        today = dt.date().isoformat()
+        if st.get("umbrella_day") == today:
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 300:
+            return None
+        st["umbrella_day"] = today
+        save_json(STATE_FILE, st)
+        self.umbrella_until = time.time() + 10 * 60
+        self.speak(f"今天降雨機率 {chance}%，出門記得帶傘！\n（我先撐芋頭葉示範一下）", 8)
+        if self.state not in ("drag", "fall"):
+            self.set_state("happy", 1.5)
+        self.update()
+        return "umbrella"
+
+    def set_click_through(self, on, quiet=False):
+        """點不到模式：滑鼠穿過寵物（要從系統匣的圖示關掉）"""
+        on = bool(on)
+        save_setting("click_through", on)
+        pos, vis = self.pos(), self.isVisible()
+        self.setWindowFlag(Qt.WindowTransparentForInput, on)   # 改旗標視窗會先藏起來，要再 show 一次
+        self.move(pos)
+        if vis:
+            self.show()
+        if not quiet:
+            self.speak("點不到模式：滑鼠會穿過我～\n要關掉請在右下角系統匣的我按右鍵" if on else "點得到我了！", 6 if on else 3)
+        return on
+
     # ---------- 冒險第五彈：小遊戲 ----------
     def game_info(self):
         return MINIGAMES.get(self.character, MINIGAMES["tooth"])
@@ -8550,6 +8610,8 @@ class Pet(QWidget):
         hi = self.holiday_item if S["holiday_enabled"] else None
         if hi and self.acc_items[hi]["slot"] not in eq:             # 節日：那個位置空著就戴上聖誕帽／拿紅包
             eq[self.acc_items[hi]["slot"]] = hi
+        if self.umbrella_until > time.time() and "taro_leaf" in self.acc_items and eq.get("hand") in (None, "red_envelope"):
+            eq["hand"] = "taro_leaf"                                # 帶傘提醒：撐芋頭葉示範一下
         if self.weather_on():
             if self.sky in ("rain", "storm") and "taro_leaf" in self.acc_items and eq.get("hand") != "rain_torch":
                 eq["hand"] = "taro_leaf"
@@ -9864,6 +9926,10 @@ def build_menu(pet: Pet, updater=None, parent=None):
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
         set_menu.addAction(tg)
+    ct = QAction("點不到模式（滑鼠穿過寵物；從系統匣圖示關掉）", set_menu, checkable=True)
+    ct.setChecked(bool(S["click_through"]))
+    ct.triggered.connect(lambda on: pet.set_click_through(on))
+    set_menu.addAction(ct)
     if pet.cpu is not None:
         cpu = QAction(f"目前 CPU 使用率 {pet.cpu:.0f}%" + ("（好忙！）" if pet.busy else ""), set_menu)
         cpu.setEnabled(False)
@@ -9891,6 +9957,19 @@ def build_menu(pet: Pet, updater=None, parent=None):
     quit_act.triggered.connect(QApplication.quit)
     menu.addAction(quit_act)
     return menu
+
+
+def add_tray_extras(menu, pet):
+    """系統匣選單最上面：點不到模式的開關（寵物點不到的時候只能從這裡關）"""
+    first = menu.actions()[0] if menu.actions() else None
+    ct = QAction("點不到模式（滑鼠穿過寵物）", menu, checkable=True)
+    ct.triggered.connect(lambda on: pet.set_click_through(on))
+    menu.insertAction(first, ct)
+    if first is not None:
+        menu.insertSeparator(first)
+    menu.aboutToShow.connect(lambda: ct.setChecked(bool(S["click_through"])))   # 系統匣選單只建一次，打開時更新勾勾
+    ct.setChecked(bool(S["click_through"]))
+    return ct
 
 
 def show_dialog(dlg):
@@ -9960,7 +10039,10 @@ def main():
     updater.updated.connect(lambda v: restart_app())
     updater.status.connect(lambda msg: tray.showMessage("大蛇丸", msg))
     tray_menu = build_menu(pet, updater)
+    add_tray_extras(tray_menu, pet)
     tray.setContextMenu(tray_menu)
+    if S["click_through"]:
+        pet.set_click_through(True, quiet=True)
     tray.activated.connect(lambda r: pet.setVisible(not pet.isVisible())
                            if r == QSystemTrayIcon.DoubleClick else None)
     tray.show()
@@ -9979,7 +10061,7 @@ def main():
     fetcher.sun.connect(pet.on_sun)
     fetcher.stocks.connect(pet.on_stocks)
     if os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
-        if S["weather_outfit"] or S["weather_react"] or S["sun_react"]:
+        if S["weather_outfit"] or S["weather_react"] or S["sun_react"] or float(S["rain_warn"]) > 0:
             QTimer.singleShot(3000, fetcher.check_weather)
             w_timer = QTimer(app)
             w_timer.timeout.connect(fetcher.check_weather)
