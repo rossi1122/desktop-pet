@@ -32,7 +32,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
-                           QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor)
+                           QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QScrollArea, QFrame)
@@ -97,6 +97,8 @@ DEFAULT_SETTINGS = {
     "jlpt_quiz_weekday": 6,
     "_jlpt_quiz_weekday 說明": "每週哪一天出複習和考卷：0=週一 … 6=週日",
     "jlpt_quiz_questions": 10,
+    "transition_mode": "random",
+    "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送)，也可以從右鍵 → 切換角色 → 換場動畫 選",
     "size": 192,
     "pixel_art": True,
     "walk_speed": 2,
@@ -2301,6 +2303,14 @@ EGG_FRAMES = ["egg_0", "egg_1", "egg_2", "egg_crack_0", "egg_crack_1", "egg_bott
 HATCH_SWITCH = 120          # 第幾格換成新角色（30 FPS → 4 秒）
 HATCH_END = 185
 
+# 切換角色的換場動畫（每次隨機挑一個，不會連續兩次一樣）；switch＝第幾格換成新角色，end＝第幾格結束
+TRANSITIONS = {
+    "egg":    {"name": "孵蛋", "switch": HATCH_SWITCH, "end": HATCH_END},
+    "smoke":  {"name": "煙霧變身", "switch": 42, "end": 96},
+    "portal": {"name": "傳送門", "switch": 70, "end": 132},
+    "beam":   {"name": "光束傳送", "switch": 56, "end": 112},
+}
+
 
 def load_egg():
     mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
@@ -2451,9 +2461,23 @@ class Pet(QWidget):
     def switch_character(self, char):
         if char == self.character or char not in self.chars or self.hatch:
             return
-        self.hatch = {"t": 0, "to": char}
+        kind = self.pick_transition()
+        self.last_transition = kind
+        rnd = random.Random()
+        self.hatch = {"t": 0, "to": char, "kind": kind, "from": self.character,
+                      "noise": [[rnd.random() for _ in range(16)] for _ in range(22)]}
         self.state = "idle"
         self.drag_offset = None
+        self.bubble.hide()
+
+    def pick_transition(self):
+        """設定指定的換場動畫；random 就隨機挑一個，而且不會跟上一次一樣"""
+        kinds = [k for k in TRANSITIONS if k != "egg" or self.eggs]
+        mode = S.get("transition_mode", "random")
+        if mode in kinds:
+            return mode
+        choices = [k for k in kinds if k != getattr(self, "last_transition", None)] or kinds
+        return random.choice(choices)
 
     def finish_switch(self, char):
         self.character = char
@@ -3200,9 +3224,10 @@ class Pet(QWidget):
         if self.hatch:                                  # 孵蛋中：停在地上不動
             self.hatch["t"] += 1
             t = self.hatch["t"]
-            if t == HATCH_SWITCH:
+            tr = TRANSITIONS.get(self.hatch.get("kind", "egg"), TRANSITIONS["egg"])
+            if t == tr["switch"]:
                 self.finish_switch(self.hatch["to"])
-            if t >= HATCH_END:
+            if t >= tr["end"]:
                 self.hatch = None
                 self.idle_time = 0
                 self.set_state("happy", 1.5)
@@ -3272,8 +3297,11 @@ class Pet(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.translate(0, TOP)                        # 角色畫在下面，上面留空給帽子
-        if self.hatch and self.eggs:
+        kind = self.hatch.get("kind", "egg") if self.hatch else None
+        if kind == "egg" and self.eggs:
             self.paint_hatch(p)
+        elif kind in ("smoke", "portal", "beam"):
+            getattr(self, "paint_trans_" + kind)(p)
         else:
             self.paint_character(p)
             self.paint_hearts(p)
@@ -3291,6 +3319,219 @@ class Pet(QWidget):
         p.rotate(rot)
         p.drawPixmap(QRectF(-w / 2, -h, w, h), pm, QRectF(pm.rect()))
         p.restore()
+
+    # ---------- 換場動畫共用的小工具 ----------
+    def char_image(self, oy=0.0):
+        """把目前的角色畫成一張圖（含頭頂空間），方便做溶解、變色"""
+        img = QImage(SIZE, SIZE + TOP, QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        q = QPainter(img)
+        q.translate(0, TOP)
+        self.paint_character(q, oy=oy)
+        q.end()
+        return img
+
+    @staticmethod
+    def tint(img, color, alpha):
+        """把角色整隻染上一層顏色（變身前發光用）"""
+        if alpha <= 0:
+            return img
+        q = QPainter(img)
+        q.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+        c = QColor(color)
+        c.setAlpha(max(0, min(255, int(alpha))))
+        q.fillRect(img.rect(), c)
+        q.end()
+        return img
+
+    @staticmethod
+    def fx_layer():
+        """64 × 88 的像素特效圖層（跟角色同一個像素格子，放大後才會是像素風）"""
+        img = QImage(64, 88, QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        return img
+
+    def draw_fx(self, p, img):
+        p.drawImage(QRectF(0, -TOP, SIZE, SIZE + TOP), img)       # 不平滑放大 → 保持像素感
+
+    @staticmethod
+    def fx_sparkle(q, x, y, r, color):
+        q.setPen(color)
+        q.drawLine(int(x - r), int(y), int(x + r), int(y))
+        q.drawLine(int(x), int(y - r), int(x), int(y + r))
+        q.setPen(QColor(255, 255, 255))
+        q.drawPoint(int(x), int(y))
+
+    # ---------- 換場 1：煙霧變身 ----------
+    PUFFS = [(0, 0, 13), (-13, 5, 9), (13, 5, 9), (-9, -11, 10), (9, -11, 10),
+             (-17, 15, 8), (17, 15, 8), (0, -21, 9), (0, 17, 10), (-6, 9, 8), (6, -3, 8)]
+
+    def paint_trans_smoke(self, p):
+        t = self.hatch["t"]
+        if t < 40:                                      # 舊角色：縮一下、越來越亮
+            k = min(1.0, t / 30)
+            img = self.tint(self.char_image(), QColor(255, 255, 255), 230 * k)
+            p.save()
+            p.translate(SIZE / 2, SIZE)
+            p.scale(1 + 0.08 * math.sin(t * 0.6) * k, 1 - 0.1 * k)
+            p.translate(-SIZE / 2, -SIZE)
+            p.drawImage(QPointF(0, -TOP), img)
+            p.restore()
+        elif t > 46:
+            self.paint_character(p)
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        cx, cy = 32, 24 + 38
+        puffs = []
+        for i, (dx, dy, rmax) in enumerate(self.PUFFS):
+            if t < 48:                                  # 煙霧一朵一朵冒出來
+                k = max(0.0, min(1.0, (t - 6 - i * 1.6) / 14))
+                r, ox, oy = rmax * (1 - (1 - k) ** 2), 0.0, 0.0
+            else:                                       # 煙散開、變小
+                k = min(1.0, (t - 48) / 34)
+                r = rmax * (1 - k) * (1 + 0.25 * k)
+                ox, oy = dx * 0.6 * k, (dy * 0.5 - 10) * k
+            if r >= 1:
+                puffs.append((cx + dx + ox, cy + dy + oy, r))
+        q.setPen(Qt.NoPen)
+        # 三層：深色外框 → 灰色陰影 → 往左上偏一點的白色亮面，疊起來就是一團像素雲
+        for color, grow, shift in ((QColor(112, 104, 128), 1, 0), (QColor(212, 212, 228), 0, 0),
+                                   (QColor(248, 246, 252), -1, -1)):
+            q.setBrush(color)
+            for x, y, r in puffs:
+                rr = max(1.0, r + grow)
+                q.drawEllipse(QRectF(round(x + shift - rr), round(y + shift - rr), round(rr * 2), round(rr * 2)))
+        if 44 <= t < 84:                                # 星星往外飛
+            k = (t - 44) / 40
+            for i in range(7):
+                ang = i * 2 * math.pi / 7 + 0.3
+                dist = 8 + 26 * k
+                self.fx_sparkle(q, cx + math.cos(ang) * dist, cy - 4 + math.sin(ang) * dist * 0.8,
+                                2 if k < 0.6 else 1, QColor(255, 214, 90))
+        q.end()
+        self.draw_fx(p, fx)
+
+    # ---------- 換場 2：傳送門 ----------
+    def paint_trans_portal(self, p):
+        t = self.hatch["t"]
+        color = BUBBLE_COLORS.get(self.hatch["to"], QColor(120, 120, 220))
+        if t < 18:
+            rx = 26 * (1 - (1 - t / 18) ** 2)
+        elif t < 112:
+            rx = 26 + (1.5 * math.sin(t * 0.4) if 60 <= t < 74 else 0)
+        else:
+            rx = 26 * max(0.0, 1 - (t - 112) / 18)
+        cx, cy = 32, 24 + 60
+        ry = max(1.0, rx * 0.3)
+        glow = 1.0 if 60 <= t < 74 else 0.0
+
+        def portal(front):
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            if rx >= 1:
+                q.setPen(Qt.NoPen)
+                ring = QColor(color).lighter(130)
+                if not front:
+                    q.setBrush(QColor(40, 26, 70))
+                    q.drawEllipse(QRectF(round(cx - rx), round(cy - ry), round(rx * 2), round(ry * 2)))
+                    inner = QColor(255, 255, 255) if glow else QColor(color).darker(150)
+                    for j in range(10):                          # 旋轉的漩渦
+                        ang = j * 2 * math.pi / 10 + t * 0.22
+                        for rad, c in ((0.75, ring), (0.45, inner)):
+                            q.setPen(c)
+                            q.drawPoint(round(cx + math.cos(ang) * rx * rad), round(cy + math.sin(ang) * ry * rad))
+                    q.setPen(Qt.NoPen)
+                q.setBrush(Qt.NoBrush)
+                q.setPen(QPen(ring, 2))
+                rect = QRectF(round(cx - rx), round(cy - ry), round(rx * 2), round(ry * 2))
+                if front:
+                    q.drawArc(rect, 180 * 16, 180 * 16)          # 前面那一半的光圈蓋在角色上
+                else:
+                    q.drawArc(rect, 0, 180 * 16)
+            if front and (t > 100 or glow):                       # 閃光和星星
+                for i in range(5):
+                    a = i * 1.3 + t * 0.15
+                    self.fx_sparkle(q, cx + math.cos(a) * (rx + 4), cy - 10 - abs(math.sin(a)) * 18, 1,
+                                    QColor(255, 236, 140))
+            q.end()
+            self.draw_fx(p, fx)
+
+        portal(front=False)
+        ground = SIZE * 60 / 64
+        p.save()
+        if t < 18:
+            self.paint_character(p)
+        elif t < 70:                                    # 舊角色慢慢沉進傳送門
+            k = (t - 18) / 42
+            p.setClipRect(QRectF(0, -TOP, SIZE, ground + TOP))
+            self.paint_character(p, oy=SIZE * 1.05 * k * k)
+        elif t < 92:                                    # 新角色從傳送門升上來
+            k = (t - 70) / 22
+            p.setClipRect(QRectF(0, -TOP, SIZE, ground + TOP))
+            self.paint_character(p, oy=SIZE * (1 - k) ** 2)
+        elif t < 112:                                   # 跳出來
+            self.paint_character(p, oy=-SIZE * 0.22 * math.sin(math.pi * (t - 92) / 20))
+        else:
+            self.paint_character(p)
+        p.restore()
+        portal(front=True)
+
+    # ---------- 換場 3：光束傳送 ----------
+    def paint_trans_beam(self, p):
+        t = self.hatch["t"]
+        noise = self.hatch["noise"]
+        if t < 12:
+            w = 22 * t / 12
+        elif t < 96:
+            w = 22.0
+        else:
+            w = 22 * max(0.0, 1 - (t - 96) / 16)
+        beam = self.fx_layer()
+        q = QPainter(beam)
+        if w >= 1:
+            q.fillRect(QRectF(round(32 - w / 2), 0, round(w), 87), QColor(120, 220, 255, 70))
+            q.fillRect(QRectF(round(32 - w / 6), 0, max(1, round(w / 3)), 87), QColor(220, 248, 255, 90))
+            for i in range(6):                                    # 光束裡往上飄的光點
+                yy = (87 - (t * 2 + i * 15) % 87)
+                q.fillRect(QRectF(round(32 - w / 2 + (i * 7) % max(1, int(w))), yy, 1, 2), QColor(255, 255, 255, 200))
+        q.end()
+        self.draw_fx(p, beam)
+
+        if t < 56:
+            prog = max(0.0, (t - 12) / 38) * 1.12               # 舊角色從上往下溶解
+            show = lambda v: v >= prog
+            band = lambda v: prog <= v < prog + 0.12
+        else:
+            prog = max(0.0, (t - 60) / 36) * 1.12               # 新角色從上往下出現
+            show = lambda v: v < prog
+            band = lambda v: prog - 0.12 <= v < prog
+        img = self.char_image()
+        bw, bh = SIZE / 16, (SIZE + TOP) / 22
+        q = QPainter(img)
+        parts = []
+        for r in range(22):
+            for c in range(16):
+                v = 0.72 * r / 21 + 0.28 * noise[r][c]
+                rect = QRectF(c * bw, r * bh, bw + 0.5, bh + 0.5)
+                if not show(v):
+                    q.setCompositionMode(QPainter.CompositionMode_Clear)
+                    q.fillRect(rect, Qt.transparent)
+                    if t < 56 and prog - 0.2 < v < prog:           # 剛溶解的地方飄出光點
+                        parts.append((rect.center().x(), rect.center().y() - (prog - v) * SIZE * 1.4, (prog - v) / 0.2))
+                elif band(v):
+                    q.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+                    q.fillRect(rect, QColor(150, 235, 255, 190))
+        q.end()
+        p.drawImage(QPointF(0, -TOP), img)
+        if parts:
+            p.save()
+            p.setPen(Qt.NoPen)
+            sz = max(1.5, SIZE / 64 * 1.5)
+            for x, y, age in parts:
+                p.setOpacity(max(0.0, 1 - age))
+                p.setBrush(QColor(200, 245, 255))
+                p.drawRect(QRectF(x - sz / 2, y - TOP, sz, sz))
+            p.restore()
 
     def paint_hatch(self, p):
         t = self.hatch["t"]
@@ -3569,6 +3810,15 @@ def build_menu(pet: Pet, updater=None, parent=None):
         act.triggered.connect(lambda _=False, cc=c: pet.switch_character(cc))
         cg.addAction(act)
         ch_menu.addAction(act)
+    ch_menu.addSeparator()
+    tr_menu = ch_menu.addMenu("換場動畫")
+    tg = QActionGroup(tr_menu)
+    for key, label in [("random", "隨機（每次不一樣）")] + [(k, v["name"]) for k, v in TRANSITIONS.items()]:
+        a = QAction(label, tr_menu, checkable=True)
+        a.setChecked(S.get("transition_mode", "random") == key)
+        a.triggered.connect(lambda _=False, k=key: save_setting("transition_mode", k))
+        tg.addAction(a)
+        tr_menu.addAction(a)
 
     fmenu = menu.addMenu("專注模式（番茄鐘）")
     for mins in (S["focus_minutes"], S["focus_long_minutes"]):

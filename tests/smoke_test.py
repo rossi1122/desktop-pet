@@ -595,6 +595,38 @@ if st_backup6 is None:
 else:
     st_file.write_text(st_backup6, encoding="utf-8")
 
+# v1.11.0 換場動畫：四種（孵蛋、煙霧變身、傳送門、光束傳送）都能播完並換好角色；隨機時不會連續兩次一樣
+check({"egg", "smoke", "portal", "beam"} <= set(d.TRANSITIONS), f"換場動畫不齊 {list(d.TRANSITIONS)}")
+targets = ["cat", "tooth", "gecko", "cat"]
+for i, kind in enumerate(["egg", "smoke", "portal", "beam"]):
+    pet.finish_switch(["gecko", "cat", "tooth", "gecko"][i])
+    d.save_setting("transition_mode", kind)
+    pet.switch_character(targets[i])
+    check(pet.hatch and pet.hatch["kind"] == kind, f"沒有用指定的換場動畫 {kind}")
+    tr = d.TRANSITIONS[kind]
+    for t in range(tr["end"] + 5):
+        pet.tick()
+        if t % 7 == 0 or t in (tr["switch"] - 1, tr["switch"], tr["switch"] + 1):
+            pet.repaint()
+            check(not pet.grab().toImage().isNull(), f"{kind} 第 {t} 格畫不出來")
+    check(pet.hatch is None and pet.character == targets[i] and pet.state == "happy", f"{kind} 換場後角色不對")
+d.save_setting("transition_mode", "random")
+picked = []
+for _ in range(40):
+    k = pet.pick_transition()
+    picked.append(k)
+    pet.last_transition = k
+check(len(set(picked)) >= 3 and all(a != b for a, b in zip(picked, picked[1:])), f"隨機換場動畫不夠隨機 {picked}")
+_eggs, pet.eggs = pet.eggs, {}
+check(all(pet.pick_transition() != "egg" for _ in range(30)), "沒有蛋的圖片時不能選孵蛋")
+pet.eggs = _eggs
+menu_ = d.build_menu(pet)
+chm = next(a.menu() for a in menu_.actions() if a.text() == "切換角色")
+trm = next(a.menu() for a in chm.actions() if a.text() == "換場動畫")
+check([a.text() for a in trm.actions()][:1] == ["隨機（每次不一樣）"] and len(trm.actions()) == 1 + len(d.TRANSITIONS),
+      "右鍵選單沒有換場動畫的選項")
+pet.finish_switch("gecko")
+
 # v1.10.1 更新紀錄太長時：可以捲動看到最下面、「確認」和右上角 ✕ 一定看得到、按 ✕ 或 Esc 都能關
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtCore import QEvent, QPoint
