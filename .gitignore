@@ -4,3 +4,4 @@ error.log
 backup/
 __pycache__/
 *.pyc
+say.txt

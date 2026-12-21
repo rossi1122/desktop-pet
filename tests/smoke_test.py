@@ -363,6 +363,147 @@ check(len(menu.actions()) > 3, "右鍵選單建立失敗")
 dlg = d.ChangelogDialog("test", [(ver, info["changes"][ver])], d.pet_icon_pixmap(pet))
 dlg.show(); dlg.close()
 
+# v1.8.0 角色專屬動作：每個角色至少 3 個，9 種造型都有圖、都有配件位置，能播、會停、只播一次的會停在最後一格
+st_backup6 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+want_actions = {"gecko": {"tongue", "tail_wiggle", "shed"}, "cat": {"groom", "stretch", "knead"},
+                "tooth": {"brush", "shine", "shiver"}}
+for c, want in want_actions.items():
+    variants, meta = pet.chars[c]
+    ids = {a["id"] for a in meta.get("actions", [])}
+    check(want <= ids and len(ids) >= 3, f"{c} 的專屬動作不對：{ids}")
+    for a in meta.get("actions", []):
+        check(a.get("label") and a.get("frames", 0) >= 2 and a.get("hold", 0) >= 1, f"{c}/{a.get('id')} 的設定不完整")
+        for var, sprites in variants.items():
+            check(len(sprites.get(a["id"], [])) == a["frames"], f"{c}/{var} 缺少 {a['id']} 的圖片")
+        for k in range(a["frames"]):
+            anc = meta["anchors"].get(f"{a['id']}_{k}", {})
+            check(all(key in anc for key in ("head", "eyes", "neck", "hand")), f"{c}/{a['id']}_{k} 缺少配件位置")
+    pet.finish_switch(c)
+    for x in pet.acc_items:
+        pet.collect_gift(x)
+    pet.equip("party_hat")
+    check({a["id"] for a in pet.actions()} == ids, f"{c} 讀不到專屬動作")
+    for a in pet.actions():
+        for direction in (1, -1):
+            check(pet.do_action(a["id"]), f"{c} 不能做 {a['id']}")
+            pet.direction = direction
+            check(pet.state == a["id"], f"{c} 沒有切到 {a['id']}")
+            frames, st_ = pet.pick_frames()
+            check(st_ == a["id"], f"{c} 的 {a['id']} 找不到圖片（變成 {st_}）")
+            for _ in range(a["frames"] * a["hold"] + 2):
+                pet.tick()
+            pet.repaint()
+            img = pet.grab().toImage()
+            check(not img.isNull(), f"{c}/{a['id']} 畫不出來")
+            if a.get("once"):
+                pet.state_t = 10 ** 6
+                pet.repaint()                                 # 只播一次的動作要停在最後一格，不能出錯
+            for _ in range(d.FPS * 15):
+                pet.tick()
+                if pet.state != a["id"]:
+                    break
+            check(pet.state != a["id"], f"{c} 的 {a['id']} 停不下來")
+    pet.unequip("head")
+    menu = d.build_menu(pet)
+    labels = [m.text() for m in menu.actions()]
+    check(any("招牌動作" in t for t in labels), f"{c} 的右鍵選單沒有招牌動作")
+# 隨機選下一個動作時，有機會選到專屬動作
+pet.finish_switch("cat")
+seen = set()
+for _ in range(300):
+    pet.state = "idle"
+    pet.choose_next()
+    seen.add(pet.state)
+check(seen & want_actions["cat"], f"隨機動作從來沒選到專屬動作：{seen}")
+pet.finish_switch("gecko")
+
+# 對話泡泡：到時間會說話；專注中不說話；喝水提醒點一下會記一杯，達到目標送禮物
+d.idle_seconds = lambda: 0.0
+pet.bubble.hide()
+pet.focus = None
+pet.next_chat, pet.next_water = 0, time.time() + 9999
+check(pet.check_chatter() == "chat" and pet.bubble.isVisible() and pet.bubble.text, "時間到了沒有說話")
+pet.bubble.hide()
+pet.next_chat = 0
+pet.focus = {"mode": "focus", "minutes": 25, "end": time.time() + 600}
+check(pet.check_chatter() is None and not pet.bubble.isVisible(), "專注中不應該說話")
+pet.focus = None
+check(d.chatter_line("tooth", d.datetime.datetime(2026, 12, 21, 23, 30)) in
+      d.CHATTER["tooth"] + [d.CHATTER_NIGHT["tooth"]] or "專注" in d.chatter_line("tooth"), "齒的晚上台詞不對")
+st0 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+st0.pop("water", None)
+st0["inventory"], st0["equipped"] = [], {}
+st0.pop("pending_gift", None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.next_water = 0
+check(pet.check_chatter() == "water" and pet.bubble.on_click is not None, "喝水提醒沒有出現")
+pet.bubble.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+check(pet.water_today() == 1, f"點泡泡沒有記到喝水：{pet.water_today()}")
+gifts_before = pet.gift
+for _ in range(int(d.S["water_goal"]) - 1):
+    pet.drink()
+check(pet.water_today() == int(d.S["water_goal"]), "喝水次數不對")
+check(pet.gift is not None, "喝水達標沒有送禮物")
+if pet.gift is not None:
+    pet.gift.close()
+    pet.gift = None
+pet.next_water = 0
+d.idle_seconds = lambda: 3600.0                    # 人不在 → 不提醒，晚一點再說
+pet.bubble.hide()
+check(pet.check_chatter() is None and pet.next_water > time.time(), "人不在電腦前不該提醒喝水")
+
+# 電腦忙碌感應：CPU 連續兩次很高 → 冒汗＋說一次話；降下來就恢復
+seq = iter([(0, 0), (5, 100), (10, 200), (100, 300), (190, 400)])   # (閒置, 總時間)
+meter = d.CpuMeter(reader=lambda: next(seq))
+vals = [meter.sample() for _ in range(5)]
+check(vals[0] is None and abs(vals[1] - 95) < 1e-6 and abs(vals[3] - 10) < 1e-6, f"CPU 使用率計算錯誤 {vals}")
+pet.bubble.hide()
+pet.busy, pet.cpu_hist, pet.busy_said = False, [], 0
+pet.on_cpu(95, now=1000)
+check(not pet.busy, "只高一次不算忙")
+pet.on_cpu(96, now=1003)
+check(pet.busy and pet.bubble.isVisible(), "CPU 很忙時沒有反應")
+pet.state = "walk"
+pet.repaint()
+pet.on_cpu(20, now=1006)
+pet.on_cpu(15, now=1009)
+check(not pet.busy, "CPU 降下來後沒有恢復")
+check(d._cpu_times() is None or len(d._cpu_times()) == 2, "讀 CPU 時間失敗")
+
+# say.txt 信箱：寫進去就會說出來、讀完刪掉；Big5（cp950）也讀得懂；--say 指令會寫檔
+say_backup = d.SAY_FILE.read_bytes() if d.SAY_FILE.exists() else None
+d.SAY_FILE.write_text("MATLAB 模擬跑完了！", encoding="utf-8")
+check(pet.check_say() == "MATLAB 模擬跑完了！" and not d.SAY_FILE.exists(), "say.txt 沒有被讀到")
+check("模擬跑完" in pet.bubble.text, "say.txt 的內容沒有出現在泡泡上")
+d.SAY_FILE.write_bytes("訓練完成".encode("cp950"))
+check(pet.check_say() == "訓練完成", "Big5 編碼的 say.txt 讀錯了")
+check(d.cli_say(["實驗", "結束"]) == 0 and d.SAY_FILE.read_text(encoding="utf-8") == "實驗 結束", "--say 沒有寫檔")
+check(pet.check_say() == "實驗 結束", "--say 寫的字沒有說出來")
+check(pet.check_say() is None, "沒有 say.txt 時不該說話")
+if say_backup is not None:
+    d.SAY_FILE.write_bytes(say_backup)
+
+# 快速開啟：選單有捷徑，點了會打開，打不開會提醒；設定開關馬上生效
+opened = []
+real_open = d.open_target
+d.open_target = lambda t: opened.append(t) or True
+check(pet.launch("Google 日曆", "https://calendar.google.com") and opened == ["https://calendar.google.com"], "快速開啟失敗")
+d.open_target = lambda t: False
+check(not pet.launch("壞掉", "C:/nope.exe") and "打不開" in pet.bubble.text, "打不開時沒有提醒")
+d.open_target = real_open
+check(d.open_target("") is False, "空白捷徑要回傳 False")
+menu = d.build_menu(pet)
+titles = [m.text() for m in menu.actions()]
+check("快速開啟" in titles and any("喝了一杯水" in t for t in titles), f"右鍵選單缺少新功能：{titles}")
+d.save_setting("chatter_enabled", False)
+check(d.S["chatter_enabled"] is False, "設定開關沒有馬上生效")
+d.save_setting("chatter_enabled", True)
+pet.bubble.hide()
+if st_backup6 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup6, encoding="utf-8")
+
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
     sf.unlink(missing_ok=True)

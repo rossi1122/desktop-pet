@@ -19,7 +19,7 @@
 
 | 設定 | 說明 |
 |---|---|
-| `character` | 目前的角色：`gecko`（大蛇丸）/ `cat`（小咪） |
+| `character` | 目前的角色：`gecko`（大蛇丸）/ `cat`（小咪）/ `tooth`（齒） |
 | `collar_text` | 大蛇丸項圈上的名字 |
 | `cat_name` | 小咪項圈上的名字 |
 | `tooth_name` | 齒項圈上的名字 |
@@ -46,18 +46,45 @@
 | `temp_threshold` | 大於等於這個溫度穿短袖，低於穿長袖（預設 20） |
 | `stock_chest` | `true` / `false` 是否顯示台股收盤寶箱 |
 | `stocks` | 寶箱裡要顯示的股票，例如 `[["0050", "元大台灣50"], ["2330", "台積電"]]` |
+| `chatter_enabled`、`chatter_minutes` | 是否偶爾冒對話泡泡、大約幾分鐘說一次（預設 20） |
+| `water_enabled`、`water_minutes`、`water_goal` | 喝水提醒、幾分鐘提醒一次（預設 60）、一天目標幾杯（預設 8） |
+| `cpu_sense`、`cpu_busy_percent` | 電腦忙碌感應、CPU 超過幾 % 算很忙（預設 85） |
+| `shortcuts` | 右鍵「快速開啟」的清單，格式 `[名稱, 網址或程式路徑]`，路徑用 `/` 就好 |
+| `say_inbox` | 是否讓其他程式透過 `say.txt` 叫寵物說話 |
+
+## 讓 MATLAB／Python 跑完時叫寵物通知你
+把一句話寫進安裝資料夾裡的 `say.txt`，寵物 2 秒內就會在頭上說出來（讀完會自動刪掉檔案）。
+
+MATLAB（放在程式最後面）：
+```matlab
+fid = fopen('C:\DesktopPet\say.txt', 'w', 'n', 'UTF-8');
+fprintf(fid, '模擬跑完了！');
+fclose(fid);
+```
+
+Python：
+```python
+open(r"C:\DesktopPet\say.txt", "w", encoding="utf-8").write("訓練完成！")
+```
+
+命令列（批次檔、排程都可以用）：
+```
+python C:\DesktopPet\desktop_pet.py --say "備份完成"
+```
 
 ## 會連線的網路服務
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫，不需要帳號）
 - 臺灣證券交易所（每日收盤價）
 
+其他功能（電腦忙碌感應、離開座位偵測、say.txt）都只在你自己的電腦上運作，不會上傳任何資料。
+
 ## 專案結構
 ```
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-sprites/            角色圖片（items/ 另有寶箱、蛋、禮物盒、單字扭蛋）：gecko/、cat/（配件 base/overear/wired × 衣服 無/_short/_long + meta.json）、items/（寶箱、蛋）
+sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作，meta.json 記錄動作清單）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tests/smoke_test.py    推送前必須通過的自動測試
 jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）

@@ -50,6 +50,7 @@ SETTINGS_FILE = APP_DIR / "user_settings.json"
 STATE_FILE = APP_DIR / "local_state.json"
 BACKUP_DIR = APP_DIR / "backup"
 ERROR_LOG = APP_DIR / "error.log"
+SAY_FILE = APP_DIR / "say.txt"                   # 其他程式（MATLAB、Python 腳本）把文字寫進來，寵物就會說出來
 
 REPO = "rossi1122/desktop-pet"
 BRANCH = "main"
@@ -58,7 +59,7 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 API_URL = f"https://api.github.com/repos/{REPO}"
 ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
-PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git"}
+PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt"}
 
 # ======================= 使用者設定（user_settings.json）=======================
 DEFAULT_SETTINGS = {
@@ -114,6 +115,22 @@ DEFAULT_SETTINGS = {
     "weather_check_minutes": 30,
     "stock_chest": True,
     "stocks": [["0050", "元大台灣50"], ["2330", "台積電"]],
+    "chatter_enabled": True,
+    "chatter_minutes": 20,
+    "_chatter 說明": "寵物偶爾在頭上冒對話泡泡，說符合自己個性的話（專注模式中不會吵你）",
+    "water_enabled": True,
+    "water_minutes": 60,
+    "water_goal": 8,
+    "_water 說明": "每 water_minutes 分鐘提醒喝水，喝完點一下泡泡記一杯；達到 water_goal 杯有禮物",
+    "cpu_sense": True,
+    "cpu_busy_percent": 85,
+    "_cpu_sense 說明": "電腦 CPU 很忙時寵物會冒汗、走比較快（只讀 CPU 使用率，不看你在做什麼）",
+    "shortcuts": [["Google 日曆", "https://calendar.google.com"],
+                  ["成大 Moodle", "https://moodle.ncku.edu.tw"],
+                  ["記事本", "notepad.exe"]],
+    "_shortcuts 說明": "右鍵 → 快速開啟。格式 [名稱, 網址或程式路徑]；路徑用 / 就好，例如 C:/Program Files/MATLAB/R2024b/bin/matlab.exe",
+    "say_inbox": True,
+    "_say_inbox 說明": "其他程式把文字寫進 say.txt，寵物就會說出來（例如 MATLAB 跑完模擬通知你），說明見 README",
 }
 
 
@@ -158,6 +175,7 @@ def save_setting(key, value):
     data = load_json(SETTINGS_FILE, {})
     data[key] = value
     save_json(SETTINGS_FILE, data)
+    S[key] = value                         # 馬上生效，不用重新啟動
     S[key] = value
 DEVICE_RULES = [tuple(r) for r in S["device_rules"] if len(r) == 2]
 FPS = 30
@@ -1029,6 +1047,212 @@ def mmss(sec):
     return f"{sec // 60:02d}:{sec % 60:02d}"
 
 
+# ======================= 對話泡泡、喝水提醒、電腦忙碌感應、快速開啟 =======================
+BUBBLE_COLORS = {"gecko": QColor(196, 46, 54), "cat": QColor(220, 64, 92), "tooth": QColor(64, 170, 160)}
+
+# 依照每個角色的設定說話（大蛇丸＝肥尾守宮的真實習性、小咪＝貓、齒＝牙齒保健）
+CHATTER = {
+    "gecko": ["肚子有點餓…今天有蟋蟀嗎？",
+              "我的尾巴今天也很肥喔，裡面存滿了能量！",
+              "守宮腳上沒有吸盤，所以我不會爬牆，乖乖在下面陪你",
+              "偷偷告訴你：我脫下來的舊皮會自己吃掉",
+              "我有眼皮喔，所以會眨眼睛～",
+              "（舔舔嘴巴）",
+              "想躲進小屋裡涼一下…",
+              "嘰。",
+              "我天生就長這張笑臉，不是在笑你啦"],
+    "cat": ["喵～",
+            "（慢慢眨眼）這是貓咪說喜歡你的方式喔",
+            "這個位置是我的了",
+            "要摸頭嗎？在我頭上來回摸一摸",
+            "好想找個紙箱鑽進去…",
+            "我才沒有在等你呢，哼",
+            "伸個懶腰再繼續吧",
+            "呼嚕呼嚕…"],
+    "tooth": ["今天刷牙了嗎？",
+              "記得用牙線喔，牙縫也要照顧！",
+              "我最怕糖果了…",
+              "多喝水，對牙齒也很好喔",
+              "笑一個～露出白白的牙齒！",
+              "定期給牙醫檢查，牙齒才會一直亮晶晶",
+              "咬太硬的東西要小心，我會痛痛"],
+}
+CHATTER_MORNING = {"gecko": "早安…守宮白天都很想睡，晚上才是我的時間",
+                   "cat": "早安喵～肚子餓了，罐罐呢？",
+                   "tooth": "早安！起床先刷牙喔"}
+CHATTER_NIGHT = {"gecko": "晚上了！守宮的精神最好的時候～不過你該睡了",
+                 "cat": "半夜是貓咪跑酷時間！你先去睡吧",
+                 "tooth": "很晚了，睡前記得刷牙再睡！"}
+WATER_LINES = {"gecko": "我剛剛去水盆喝水了，你也喝一口吧！",
+               "cat": "小咪喝水了，你也來一杯？",
+               "tooth": "喝水可以沖掉牙齒上的糖，喝一口吧！"}
+BUSY_LINES = {"gecko": "電腦好燙…跟我的保溫燈一樣熱！",
+              "cat": "風扇好吵，小咪的毛都豎起來了",
+              "tooth": "電腦在忙，我也跟著冒汗了…"}
+
+
+def chatter_line(char, now=None):
+    now = now or datetime.datetime.now()
+    lines = list(CHATTER.get(char, CHATTER["gecko"]))
+    if 5 <= now.hour < 10:
+        lines += [CHATTER_MORNING.get(char, "早安！")] * 3
+    elif now.hour >= 23 or now.hour < 4:
+        lines += [CHATTER_NIGHT.get(char, "很晚了，早點睡吧")] * 4
+    fs = focus_stats()
+    if fs.get("rounds"):
+        lines.append(f"今天已經專注 {fs['rounds']} 輪、{fs['minutes']} 分鐘了，好厲害！")
+    return random.choice(lines)
+
+
+class SpeechBubble(QWidget):
+    """寵物頭上的對話泡泡；有 on_click 的泡泡可以點（例如喝完水點一下記錄）"""
+    MAX_W = 230
+
+    def __init__(self, pet):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.pet = pet
+        self.text = ""
+        self.on_click = None
+        self.hat = False
+        self.font_ = QFont()
+        self.font_.setFamilies(["Microsoft JhengHei", "Noto Sans CJK TC", "PingFang TC"])
+        self.font_.setPixelSize(13)
+        self.hide_timer = QTimer(self)
+        self.hide_timer.setSingleShot(True)
+        self.hide_timer.timeout.connect(self.hide)
+
+    def show_text(self, text, seconds=7, on_click=None):
+        self.text, self.on_click = text, on_click
+        fm = QFontMetrics(self.font_)
+        r = fm.boundingRect(0, 0, self.MAX_W, 2000, Qt.TextWordWrap, text)
+        self.setFixedSize(r.width() + 26, r.height() + 18 + 8)          # +8 是下面的小尾巴
+        self.setCursor(Qt.PointingHandCursor if on_click else Qt.ArrowCursor)
+        self.hat = bool(self.pet.equipped().get("head"))
+        self.follow()
+        self.show()
+        self.raise_()
+        self.hide_timer.start(int(seconds * 1000))
+        self.update()
+
+    def follow(self):
+        pet = self.pet
+        geo = pet.screen_geo()
+        bottom = pet.y() + (2 if self.hat else TOP + int(SIZE * 0.04))   # 貼在頭頂上（戴帽子就放在帽子上面）
+        if pet.badge.isVisible():
+            bottom = min(bottom, pet.badge.y() - 2)
+        x = int(pet.x() + SIZE / 2 - self.width() / 2)
+        x = max(geo.left(), min(x, geo.right() - self.width()))
+        self.move(x, max(geo.top(), bottom - self.height()))
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = BUBBLE_COLORS.get(self.pet.character, QColor(120, 120, 140))
+        w, h = self.width(), self.height() - 8
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(1, 1, w - 2, h - 2), 10, 10)
+        tail_x = min(w - 16, max(16, self.pet.x() + SIZE / 2 - self.x()))
+        tail = QPainterPath()
+        tail.moveTo(tail_x - 6, h - 2)
+        tail.lineTo(tail_x, h + 7)
+        tail.lineTo(tail_x + 6, h - 2)
+        tail.closeSubpath()
+        path = path.united(tail)
+        p.setPen(QPen(color, 2))
+        p.setBrush(QColor(255, 255, 255, 245))
+        p.drawPath(path)
+        p.setPen(QColor(50, 50, 62))
+        p.setFont(self.font_)
+        p.drawText(QRectF(13, 9, w - 26, h - 18), Qt.TextWordWrap | Qt.AlignCenter, self.text)
+        p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        cb = self.on_click
+        self.on_click = None
+        self.hide()
+        if cb:
+            cb()
+
+
+def _cpu_times():
+    """(閒置時間, 總時間)；只讀整台電腦的 CPU 使用率，不看任何程式內容"""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            idle, kern, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+            if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+                return None
+            val = lambda ft: (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+            return val(idle), val(kern) + val(user)            # kernel 時間已經包含 idle
+        except Exception:
+            return None
+    try:
+        with open("/proc/stat", encoding="ascii") as fh:
+            nums = [float(x) for x in fh.readline().split()[1:]]
+        return nums[3] + (nums[4] if len(nums) > 4 else 0.0), sum(nums)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class CpuMeter:
+    def __init__(self, reader=_cpu_times):
+        self.reader = reader
+        self.prev = None
+
+    def sample(self):
+        """回傳兩次取樣之間的 CPU 使用率（0~100），第一次或讀不到時回傳 None"""
+        now = self.reader()
+        if now is None:
+            return None
+        prev, self.prev = self.prev, now
+        if prev is None:
+            return None
+        d_idle, d_total = now[0] - prev[0], now[1] - prev[1]
+        if d_total <= 0:
+            return None
+        return max(0.0, min(100.0, 100.0 * (1 - d_idle / d_total)))
+
+
+def open_target(target):
+    """打開網址或程式（快速開啟用）"""
+    t = os.path.expandvars(str(target or "")).strip()
+    if not t:
+        return False
+    try:
+        if t.lower().startswith(("http://", "https://")) or not hasattr(os, "startfile"):
+            import webbrowser
+            return bool(webbrowser.open(t))
+        os.startfile(t.replace("/", "\\"))
+        return True
+    except OSError as err:
+        print("打不開：", t, err)
+        return False
+
+
+def read_say_file():
+    """讀 say.txt（UTF-8，或 Windows 預設的 Big5）讀完就刪掉"""
+    try:
+        raw = SAY_FILE.read_bytes()
+    except OSError:
+        return ""
+    try:
+        SAY_FILE.unlink()
+    except OSError:
+        pass
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp950", errors="replace")
+    return " ".join(text.split())[:200]
+
+
 # ======================= 配件與背包 =======================
 ACC_DIR = SPRITE_DIR / "accessories"
 SLOT_NAMES = {"head": "頭上", "face": "臉上", "neck": "脖子", "hand": "手上"}
@@ -1476,11 +1700,17 @@ def frame_no(path):
 
 
 def load_folder(folder: Path):
+    """讀取 <動作>_<編號>.png；新動作（例如 tail_wiggle_0.png）放進資料夾就會自動讀到"""
     sprites = {}
     mode = Qt.FastTransformation if PIXEL_ART else Qt.SmoothTransformation
-    for state in STATES:
+    groups = {}
+    for f in folder.glob("*.png"):
+        state, _, num = f.stem.rpartition("_")
+        if state and num.isdigit():
+            groups.setdefault(state, []).append(f)
+    for state, files in groups.items():
         frames = []
-        for f in sorted(folder.glob(f"{state}_*.png"), key=frame_no):
+        for f in sorted(files, key=frame_no):
             pm = QPixmap(str(f))
             if not pm.isNull():
                 frames.append(pm.scaled(SIZE, SIZE, Qt.KeepAspectRatio, mode))
@@ -1561,6 +1791,7 @@ class Pet(QWidget):
         self.hatch = None                                  # 孵蛋換場動畫進行中時是 dict
         self.state = "idle"
         self.state_left = FPS * 2
+        self.state_t = 0                                   # 目前動作播了幾格（專屬動作用）
         self.direction = 1
         self.frame = 0
         self.vy = 0.0
@@ -1599,7 +1830,16 @@ class Pet(QWidget):
         self.focus = None
         self.focus_last_minutes = S["focus_minutes"]
         self.badge = FocusBadge(self)
+        self.bubble = SpeechBubble(self)           # 頭上的對話泡泡
         self.notify = None                         # 系統匣通知，main() 會設定
+        now = time.time()
+        self.next_chat = now + 5 * 60
+        self.next_water = now + float(S["water_minutes"]) * 60
+        self.cpu_meter = CpuMeter()
+        self.cpu = None
+        self.cpu_hist = []
+        self.busy = False
+        self.busy_said = 0.0
         saved = load_json(STATE_FILE, {}).get("focus")
         if saved and saved.get("end", 0) > time.time() and saved.get("mode") in ("focus", "break"):
             self.focus = saved
@@ -2005,6 +2245,112 @@ class Pet(QWidget):
             self.chest = Chest(self, data)
             self.chest.show()
 
+    # ---------- 對話泡泡、喝水、電腦忙碌、快速開啟、say.txt ----------
+    def speak(self, text, seconds=7, on_click=None):
+        if self.hatch:
+            return False
+        self.bubble.show_text(text, seconds, on_click)
+        return True
+
+    def focusing(self):
+        return bool(self.focus and self.focus.get("mode") == "focus")
+
+    def check_chatter(self, now=None):
+        """每分鐘呼叫：到時間就提醒喝水，或說一句符合角色個性的話（專注中不打擾）"""
+        now = time.time() if now is None else now
+        if self.hatch or self.bubble.isVisible() or self.focusing():
+            return None
+        if S["water_enabled"] and now >= self.next_water:
+            if idle_seconds() > 5 * 60:                          # 人不在電腦前 → 晚一點再提醒
+                self.next_water = now + 5 * 60
+                return None
+            self.next_water = now + float(S["water_minutes"]) * 60
+            self.remind_water()
+            return "water"
+        if S["chatter_enabled"] and now >= self.next_chat:
+            self.next_chat = now + float(S["chatter_minutes"]) * 60 * random.uniform(0.7, 1.3)
+            if idle_seconds() > 5 * 60:
+                return None
+            self.speak(chatter_line(self.character))
+            if random.random() < 0.5 and self.actions() and self.state in ("idle", "walk"):
+                self.do_action(random.choice(self.actions())["id"])   # 說話時順便做個動作
+            return "chat"
+        return None
+
+    def water_today(self):
+        w = load_json(STATE_FILE, {}).get("water", {})
+        return w.get("cups", 0) if w.get("date") == datetime.date.today().isoformat() else 0
+
+    def remind_water(self):
+        n, goal = self.water_today(), int(S["water_goal"])
+        self.speak(f"{char_name(self.character)}：{WATER_LINES.get(self.character, '喝口水吧！')}\n"
+                   f"（今天 {n}/{goal} 杯，喝完點我記一杯）", seconds=25, on_click=self.drink)
+
+    def drink(self):
+        st = load_json(STATE_FILE, {})
+        today = datetime.date.today().isoformat()
+        w = st.get("water", {})
+        if w.get("date") != today:
+            w = {"date": today, "cups": 0}
+        w["cups"] += 1
+        st["water"] = w
+        save_json(STATE_FILE, st)
+        n, goal = w["cups"], int(S["water_goal"])
+        self.set_state("happy", 1.5)
+        if n == goal:
+            self.speak(f"今天第 {n} 杯，達成目標了！送你一個禮物～")
+            if S["gift_enabled"] and self.locked_items():
+                self.check_gift(force=True)
+        else:
+            self.speak(f"今天第 {n} 杯，好棒！（目標 {goal} 杯）", seconds=5)
+        if self.on_status_changed:
+            self.on_status_changed()
+        return n
+
+    def check_cpu(self):
+        if S["cpu_sense"]:
+            self.on_cpu(self.cpu_meter.sample())
+        elif self.busy:
+            self.busy = False
+
+    def on_cpu(self, pct, now=None):
+        """CPU 連續兩次超過門檻 → 冒汗、走比較快；降下來就恢復"""
+        self.cpu = pct
+        if pct is None:
+            return
+        now = time.time() if now is None else now
+        hi = float(S["cpu_busy_percent"])
+        self.cpu_hist = (self.cpu_hist + [pct])[-3:]
+        if len(self.cpu_hist) >= 2 and all(v >= hi for v in self.cpu_hist[-2:]):
+            if not self.busy:
+                self.busy = True
+                if now >= self.busy_said and not self.focusing() and not self.bubble.isVisible():
+                    self.busy_said = now + 30 * 60                   # 30 分鐘內只說一次
+                    self.speak(f"{char_name(self.character)}：{BUSY_LINES.get(self.character, '電腦好忙！')}")
+        elif all(v < hi - 15 for v in self.cpu_hist[-2:]):
+            self.busy = False
+
+    def launch(self, name, target):
+        ok = open_target(target)
+        if ok:
+            self.set_state("happy", 1.2)
+            self.speak(f"出發！幫你打開「{name}」", seconds=3)
+        else:
+            self.speak(f"打不開「{name}」…到設定檔檢查一下 shortcuts 的路徑", seconds=6)
+        return ok
+
+    def check_say(self):
+        """其他程式寫進 say.txt 的話（例如 MATLAB 跑完模擬）"""
+        if not S["say_inbox"] or not SAY_FILE.exists():
+            return None
+        text = read_say_file()
+        if not text:
+            return None
+        self.set_state("happy", 1.5)
+        self.idle_time = 0
+        self.speak(text, seconds=max(8.0, min(25.0, len(text) * 0.35)))
+        return text
+
     # ---------- 位置 ----------
     def screen_geo(self):
         scr = self.screen() or QApplication.primaryScreen()
@@ -2016,15 +2362,42 @@ class Pet(QWidget):
     # ---------- 狀態機 ----------
     def set_state(self, state, seconds=None):
         self.state = state
+        self.state_t = 0
         if seconds is None:
             seconds = random.uniform(2, 5)
         self.state_left = int(seconds * FPS)
         if state == "walk":
             self.direction = random.choice([-1, 1])
 
+    # ---------- 角色專屬動作 ----------
+    def actions(self):
+        """目前角色有圖片的專屬動作（meta.json 的 actions）"""
+        have = self.variants.get("base") or next(iter(self.variants.values()), {})
+        return [a for a in self.meta.get("actions", []) if a.get("id") in have]
+
+    def action(self, aid):
+        return next((a for a in self.meta.get("actions", []) if a.get("id") == aid), None)
+
+    def do_action(self, aid):
+        a = self.action(aid)
+        if not a or self.hatch or self.state in ("drag", "fall"):
+            return False
+        frames = a.get("frames", 4) * a.get("hold", 6)
+        secs = frames / FPS + 0.7 if a.get("once") else max(2.0, frames * 3 / FPS)
+        self.set_state(aid, secs)
+        self.idle_time = 0
+        return True
+
     def choose_next(self):
         if self.focus and self.focus.get("mode") == "focus" and random.random() < 0.75:
             self.set_state("idle", random.uniform(4, 8))             # 專注時安靜待著，不太走動
+            return
+        acts = self.actions()
+        if acts and self.state not in [a["id"] for a in acts] and random.random() < 0.25:
+            self.do_action(random.choice(acts)["id"])               # 做一個自己的招牌動作
+            return
+        if self.busy and random.random() < 0.6:
+            self.set_state("walk", random.uniform(2, 4))             # 電腦很忙 → 跟著忙來忙去
             return
         if self.meta.get("sleep_is_spin") and random.random() < 0.2:
             self.set_state("sleep", random.uniform(2, 4))          # 齒：原地轉圈圈
@@ -2038,8 +2411,14 @@ class Pet(QWidget):
     def tick(self):
         self.frame += 1
         self.idle_time += 1
+        self.state_t += 1
         if self.frame % 10 == 0:
             self.update_focus()
+        if self.bubble.isVisible():
+            if self.hatch:
+                self.bubble.hide()
+            else:
+                self.bubble.follow()
         if self.hearts:
             self.update_hearts()
         geo = self.screen_geo()
@@ -2075,7 +2454,7 @@ class Pet(QWidget):
             else:
                 y = ground
                 if self.state == "walk":
-                    x += self.direction * WALK_SPEED
+                    x += self.direction * WALK_SPEED * (1.6 if self.busy else 1)
                     if x <= geo.left():
                         x, self.direction = geo.left(), 1
                     elif x + SIZE >= geo.right():
@@ -2186,7 +2565,12 @@ class Pet(QWidget):
         p.setOpacity(opacity)
         p.translate(0, oy)
 
-        idx = (self.frame // 6) % len(frames)
+        act = self.action(st) if st not in STATES else None
+        if act:                                         # 專屬動作：照 meta 的速度播，只播一次的停在最後一格
+            step = self.state_t // max(1, int(act.get("hold", 6)))
+            idx = min(step, len(frames) - 1) if act.get("once") else step % len(frames)
+        else:
+            idx = (self.frame // 6) % len(frames)
         pm = frames[idx]
         if self.direction < 0:
             pm = pm.transformed(QTransform().scale(-1, 1))
@@ -2235,6 +2619,18 @@ class Pet(QWidget):
                 ox = (SIZE - pm.width()) / 2
                 oy = SIZE - pm.height()
                 p.drawPixmap(QPointF(ox + (ax - px_) * scale, oy + (ay - py_) * scale), ipm)
+
+        if self.busy and self.state not in ("drag", "fall", "sleep") and anchors:   # 電腦很忙 → 冒汗
+            hx, hy = anchors.get("head", [32, 9])
+            bob = (self.frame // 8) % 3
+            r = self.sprite_to_screen(pm, hx + 12, hy + 2 + bob, 4, 6)
+            drop = QPainterPath()
+            drop.moveTo(r.center().x(), r.top())
+            drop.quadTo(r.right() + r.width() * 0.2, r.bottom() - r.height() * 0.2, r.center().x(), r.bottom())
+            drop.quadTo(r.left() - r.width() * 0.2, r.bottom() - r.height() * 0.2, r.center().x(), r.top())
+            p.setPen(QPen(QColor(70, 110, 160), max(1.0, SIZE / 96)))
+            p.setBrush(QColor(160, 215, 250))
+            p.drawPath(drop)
 
         zzz = self.meta.get("zzz")
         if self.state == "sleep" and zzz:
@@ -2297,7 +2693,30 @@ def build_menu(pet: Pet, updater=None, parent=None):
         act = QAction(text, menu)
         act.triggered.connect(func)
         menu.addAction(act)
+    acts = pet.actions()
+    if acts:
+        act_menu = menu.addMenu(f"{char_name(pet.character)}的招牌動作")
+        for a in acts:
+            qa = QAction(a.get("label", a["id"]), act_menu)
+            qa.triggered.connect(lambda _=False, aid=a["id"]: pet.do_action(aid))
+            act_menu.addAction(qa)
     menu.addSeparator()
+
+    if S["water_enabled"]:
+        water = QAction(f"我喝了一杯水（今天 {pet.water_today()}/{int(S['water_goal'])} 杯）", menu)
+        water.triggered.connect(pet.drink)
+        menu.addAction(water)
+    shortcuts = [sc for sc in S.get("shortcuts") or [] if isinstance(sc, (list, tuple)) and len(sc) >= 2]
+    sc_menu = menu.addMenu("快速開啟")
+    for name, target in ((str(sc[0]), sc[1]) for sc in shortcuts):
+        qa = QAction(name, sc_menu)
+        qa.triggered.connect(lambda _=False, n=name, t=target: pet.launch(n, t))
+        sc_menu.addAction(qa)
+    if shortcuts:
+        sc_menu.addSeparator()
+    edit_sc = QAction("新增／修改捷徑（設定檔的 shortcuts）", sc_menu)
+    edit_sc.triggered.connect(lambda: os.startfile(str(SETTINGS_FILE)) if hasattr(os, "startfile") else None)
+    sc_menu.addAction(edit_sc)
 
     acc_menu = menu.addMenu("耳機配件")
     group = QActionGroup(acc_menu)
@@ -2397,6 +2816,17 @@ def build_menu(pet: Pet, updater=None, parent=None):
     auto.setChecked(autostart_enabled())
     auto.triggered.connect(lambda on: set_autostart(on))
     set_menu.addAction(auto)
+    for key, label in (("chatter_enabled", "偶爾說說話（對話泡泡）"), ("water_enabled", "喝水提醒"),
+                       ("cpu_sense", "電腦忙碌感應（冒汗）"), ("say_inbox", "讓其他程式透過 say.txt 叫我說話")):
+        tg = QAction(label, set_menu, checkable=True)
+        tg.setChecked(bool(S[key]))
+        tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
+        set_menu.addAction(tg)
+    if pet.cpu is not None:
+        cpu = QAction(f"目前 CPU 使用率 {pet.cpu:.0f}%" + ("（好忙！）" if pet.busy else ""), set_menu)
+        cpu.setEnabled(False)
+        set_menu.addAction(cpu)
+    set_menu.addSeparator()
     if updater is not None:
         chk = QAction("立即檢查更新", set_menu)
         chk.triggered.connect(lambda: updater.check(manual=True))
@@ -2530,6 +2960,16 @@ def main():
         j_timer = QTimer(app)
         j_timer.timeout.connect(pet.check_jlpt)
         j_timer.start(60 * 1000)
+        # 對話泡泡＋喝水提醒（每分鐘看一次）、CPU 忙碌感應（每 3 秒）、say.txt 信箱（每 2 秒）
+        c_timer = QTimer(app)
+        c_timer.timeout.connect(pet.check_chatter)
+        c_timer.start(60 * 1000)
+        cpu_timer = QTimer(app)
+        cpu_timer.timeout.connect(pet.check_cpu)
+        cpu_timer.start(3000)
+        say_timer = QTimer(app)
+        say_timer.timeout.connect(pet.check_say)
+        say_timer.start(2000)
 
     # 更新完第一次啟動 → 跳出更新內容
     pend = pending_changes()
@@ -2546,5 +2986,17 @@ def main():
     return code
 
 
+def cli_say(args):
+    """python desktop_pet.py --say "訊息"：讓正在執行的寵物說一句話（寫進 say.txt）"""
+    text = " ".join(args).strip()
+    if not text:
+        print('用法：python desktop_pet.py --say "要說的話"')
+        return 1
+    SAY_FILE.write_text(text, encoding="utf-8")
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--say":
+        sys.exit(cli_say(sys.argv[2:]))
     sys.exit(main())

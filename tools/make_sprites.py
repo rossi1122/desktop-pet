@@ -52,6 +52,7 @@ CLID  = (160, 160, 172, 255)     # closed-eye line on black fur
 COLLAR_CAT  = (220, 64, 92, 255)
 COLLARD_CAT = (168, 40, 66, 255)
 OUT_CAT = (18, 16, 22, 255)
+CARM  = (58, 56, 70, 255)        # 手臂（比身體亮一點）
 WHISK = (214, 214, 222, 255)
 
 # tooth (齒)
@@ -70,8 +71,8 @@ TOOTH_BAND = (5, 32, 55, 5)     # 齒 is one piece, so the name band wraps aroun
 ZZZ_PT = (46, 6)
 
 
-def outlined_line(d, pts, color, width):
-    d.line(pts, fill=OUT, width=width + 2)
+def outlined_line(d, pts, color, width, out=OUT):
+    d.line(pts, fill=out, width=width + 2)
     d.line(pts, fill=color, width=width)
 
 
@@ -114,7 +115,46 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         legs = "stand" if i in (0, 3) else "tuck"
         eyes = "happy"
         mouth = "tongue" if i == 2 else "smile"
-    sway = i % 2 if state == "drag" else 0
+    # ----- 角色專屬動作（依照真實習性設計）-----
+    elif state == "tongue":          # 大蛇丸：肥尾守宮有眼皮、不舔眼睛，但會吐舌頭舔嘴唇、用舌頭探索
+        mouth = ["smile", "lick1", "lick2", "smile"][i]
+        eyes = ["open", "open", "half", "blink"][i]
+        breathe = [0, 0, 1, 0][i]
+    elif state == "tail_wiggle":     # 大蛇丸：發現蟋蟀，壓低身體、尾巴尖快速甩動
+        dy = 1
+        eyes = "wide"
+        arms = ("fwd", "fwd")
+        tail_dy = [-3, 3, -2, 3][i]
+    elif state == "shed":            # 大蛇丸：蛻皮 → 把舊皮吃掉 → 閃亮新皮
+        eyes = ["blink", "open", "half", "happy"][i]
+        mouth = ["smile", "smile", "chew", "tongue"][i]
+        dy = [0, 0, 0, -1][i]
+    elif state == "groom":           # 小咪：舔爪子洗臉、擦耳朵
+        arms = ("down", ["groom_mouth", "groom_mouth", "groom_face", "groom_ear"][i])
+        eyes = "closed"
+        mouth = "tongue" if i == 0 else "smile"
+    elif state == "stretch":         # 小咪：伸懶腰＋打哈欠
+        arms = [("up", "up"), ("reach", "reach"), ("reach", "reach"), ("up", "up")][i]
+        eyes = "closed"
+        mouth = ["smile", "yawn", "yawn", "smile"][i]
+        dy = [0, -1, -2, -1][i]
+        breathe = [0, 1, 1, 0][i]
+    elif state == "knead":           # 小咪：前腳左右輪流踩踩，舒服到瞇眼
+        arms = [("knead_dn", "knead_up"), ("knead_mid", "knead_mid"),
+                ("knead_up", "knead_dn"), ("knead_mid", "knead_mid")][i]
+        eyes = "happy"
+    elif state == "brush":           # 齒：拿牙刷刷自己
+        arms = ("down", "brush")
+        eyes = "happy"
+        breathe = [0, 1, 0, 1][i]
+    elif state == "shine":           # 齒：刷完閃亮亮
+        dy = [0, -1, -1, 0][i]
+        arms = [("down", "down"), ("down", "wave"), ("down", "wave"), ("down", "down")][i]
+        eyes = "happy"
+    elif state == "shiver":          # 齒：看到糖果嚇到發抖
+        arms = ("up", "up")
+        eyes, mouth = "wide", "o"
+    sway = i % 2 if state in ("drag", "shiver") else 0
 
     Y = lambda y: y + dy
     F = lambda y: y + fdy
@@ -329,6 +369,9 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
                     fill=(70, 50, 56, 255))                             # ω mouth
             if mouth == "tongue":
                 d.rectangle((31, my + 2, 33, my + 3), fill=PINKM)
+        elif mouth == "yawn":                                           # 打哈欠：嘴巴張大
+            d.ellipse((29, my - 1, 35, my + 6), fill=(70, 50, 56, 255))
+            d.ellipse((30, my + 2, 34, my + 5), fill=CPINK)
         else:
             d.ellipse((31, my, 33, my + 3), fill=(70, 50, 56, 255))
     else:
@@ -372,17 +415,32 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             elif eyes == "happy":
                 d.point([(ex - 3, ey + 1), (ex - 2, ey), (ex - 1, ey - 1), (ex, ey - 1),
                          (ex + 1, ey - 1), (ex + 2, ey), (ex + 3, ey + 1)], fill=EYE)
+            elif eyes == "half":                                    # 眼皮半閉（守宮真的有眼皮）
+                d.ellipse((ex - 4, ey - 4, ex + 4, ey + 4), fill=EYER)
+                d.chord((ex - 3, ey - 3, ex + 3, ey + 3), 0, 180, fill=EYE)
+                d.line([(ex - 4, ey - 1), (ex + 4, ey - 1)], fill=BANDL)
+                d.point((ex - 1, ey + 1), fill=WHITE)
 
         d.point([(30, Y(23)), (34, Y(23))], fill=OUT)        # nostrils
         d.rectangle((16, Y(24), 18, Y(25)), fill=BLUSH)
         d.rectangle((46, Y(24), 48, Y(25)), fill=BLUSH)
         my = Y(27)
-        if mouth in ("smile", "tongue"):
+        if mouth in ("smile", "tongue", "lick1", "lick2", "chew"):
             # wide gecko smile
             d.line([(23, my), (25, my + 1), (39, my + 1), (41, my)], fill=OUT)
             d.point([(22, my - 1), (42, my - 1)], fill=OUT)
             if mouth == "tongue":
                 d.rectangle((31, my + 2, 33, my + 3), fill=PINKM)
+            elif mouth == "lick1":                                  # 舌頭吐出來
+                d.rectangle((31, my + 1, 33, my + 4), fill=PINKM)
+                d.point([(32, my + 4)], fill=(176, 84, 100, 255))
+            elif mouth == "lick2":                                  # 舌頭往上舔嘴唇
+                d.line([(32, my + 1), (35, my + 1), (38, my - 1), (39, my - 3)], fill=PINKM, width=2)
+                d.point((39, my - 4), fill=(176, 84, 100, 255))
+            elif mouth == "chew":                                   # 嘴裡叼著舊皮
+                d.polygon([(29, my + 1), (35, my + 1), (36, my + 5), (34, my + 4), (32, my + 7),
+                           (30, my + 4), (28, my + 5)], fill=(244, 244, 248, 255))
+                d.line([(30, my + 3), (34, my + 3)], fill=(214, 214, 224, 255))
         else:
             d.ellipse((30, my - 1, 34, my + 2), fill=OUT)
 
@@ -406,10 +464,34 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             e, h = (sx + 4 * side, Y(35)), (sx + 6 * side + sway * side, Y(30))
         elif kind == "wave":
             e, h = (sx + 4 * side, Y(35)), (sx + (6 + i % 2) * side, Y(29))
-        outlined_line(d, [s, e, h], CB if cat else (TW if tooth else FOOT), 4 if tooth else 3)
+        elif kind == "groom_mouth":                             # 爪子舉到嘴邊舔
+            e, h = (sx + 4 * side, Y(33)), (sx - 6 * side, Y(28))
+        elif kind == "groom_face":                              # 用爪子抹臉
+            e, h = (sx + 4 * side, Y(31)), (sx - 3 * side, Y(20))
+        elif kind == "groom_ear":                               # 擦到耳朵後面
+            e, h = (sx + 5 * side, Y(28)), (sx + 1 * side, Y(12))
+        elif kind == "reach":                                   # 手舉高伸懶腰
+            e, h = (sx + 5 * side, Y(31)), (sx + 8 * side, Y(23))
+        elif kind in ("knead_up", "knead_mid", "knead_dn"):     # 在肚子前面踩踩
+            yy = {"knead_up": 43, "knead_mid": 45, "knead_dn": 47}[kind]
+            e, h = (sx + 1 * side, Y(yy - 4)), (sx - 5 * side, Y(yy))
+        elif kind == "brush":                                   # 拿牙刷左右刷
+            h = [(50, Y(45)), (46, Y(47)), (50, Y(45)), (54, Y(43))][i]
+            e = (sx + 2 * side, Y(42))
+        if cat:                                                 # 手臂比身體亮一點、外框更黑，黑貓的手才看得到
+            outlined_line(d, [s, e, h], CARM, 3, OUT_CAT)
+        else:
+            outlined_line(d, [s, e, h], TW if tooth else FOOT, 4 if tooth else 3)
         hx, hy = h
-        if cat:
-            d.ellipse((hx - 1, hy - 1, hx + 1, hy + 1), fill=CW)            # white paw
+        if kind == "brush":                                     # 牙刷：粉紅握把＋白色刷頭（刷頭貼在身上）
+            outlined_line(d, [(hx + 1, hy + 1), (hx - 7, hy - 2)], (240, 120, 150, 255), 2)
+            d.rectangle((hx - 12, hy - 5, hx - 6, hy - 2), fill=OUT)
+            d.rectangle((hx - 11, hy - 4, hx - 7, hy - 3), fill=WHITE)
+            d.line([(hx - 11, hy - 5), (hx - 7, hy - 5)], fill=(150, 210, 240, 255))
+        if cat and (kind.startswith("groom") or kind.startswith("knead")):
+            d.ellipse((hx - 2, hy - 2, hx + 2, hy + 2), fill=CW, outline=OUT_CAT)   # 白色肉球手（有外框）
+        elif cat:
+            d.ellipse((hx - 1, hy - 1, hx + 1, hy + 1), fill=CW)        # white paw
         d.point([(hx - 1, hy + 1), (hx + 1, hy + 1), (hx + side, hy - 1)], fill=PAW)
         if outfit == "short":                                   # short sleeve over the shoulder
             mid = ((s[0] + e[0]) // 2, (s[1] + e[1]) // 2)
@@ -428,6 +510,25 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
     anchors["eyes"] = [32, Y(20) if tooth else Y(19)]
     anchors["head"] = [32, Y(10) if tooth else Y(9)]
     anchors["neck"] = [32, Y(35)]
+
+    # ---------- 蛻皮：舊皮是一層灰白的膜（項圈不算皮）----------
+    if state == "shed" and i < 3:
+        m = im.getchannel("A").point(lambda a: 255 if a else 0)
+        md = ImageDraw.Draw(m)
+        cx0, cy0, cw0, ch0 = COLLAR_RECT
+        md.rectangle((cx0, Y(cy0), cx0 + cw0, Y(cy0) + ch0), fill=0)
+        if i == 1:
+            md.rectangle((0, 0, N, Y(13)), fill=0)               # 頭頂先脫掉了
+        elif i == 2:
+            md.rectangle((0, 0, N, Y(44)), fill=0)               # 只剩下半身還有舊皮
+        old = Image.alpha_composite(im, Image.new("RGBA", (N, N), (246, 246, 252, 140)))
+        im = Image.composite(old, im, m)
+        d = ImageDraw.Draw(im)
+        if i == 1:                                               # 頭頂翹起來的一片皮
+            d.polygon([(25, Y(6)), (29, Y(1)), (33, Y(3)), (36, Y(0)), (38, Y(6))], fill=(244, 244, 250, 255))
+            d.line([(28, Y(4)), (35, Y(3))], fill=(214, 214, 226, 255))
+        elif i == 2:                                             # 下半身的皮邊緣捲起來
+            d.line([(18, Y(44)), (46, Y(44))], fill=(214, 214, 226, 255))
 
     # ---------- accessories ----------
     if acc == "overear":
@@ -477,7 +578,82 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         for y0, y1 in ((Y(26), Y(25)), (Y(28), Y(29))):
             wd.line([(20, y0), (11, y1)], fill=WHISK)
             wd.line([(44, y0), (53, y1)], fill=WHISK)
+    res = action_effects(res, state, i, Y, anchors, cat, tooth)
     return res, dy, anchors
+
+
+def sparkle(d, x, y, r=2, color=SPARK):
+    """四角小星星"""
+    d.line([(x - r, y), (x + r, y)], fill=color)
+    d.line([(x, y - r), (x, y + r)], fill=color)
+    d.point((x, y), fill=WHITE)
+
+
+def bubble(d, x, y, r=2):
+    """泡泡（刷牙泡沫）"""
+    d.ellipse((x - r, y - r, x + r, y + r), fill=WHITE, outline=TOUT)
+    d.point((x - r + 1, y - r + 1), fill=(200, 232, 250, 255))
+
+
+def candy(d, cx, cy):
+    """原創的包裝糖果：粉紅圓糖＋兩邊扭轉的包裝紙"""
+    d.polygon([(cx - 7, cy - 3), (cx - 3, cy), (cx - 7, cy + 3)], fill=(255, 196, 214, 255), outline=TOUT)
+    d.polygon([(cx + 7, cy - 3), (cx + 3, cy), (cx + 7, cy + 3)], fill=(255, 196, 214, 255), outline=TOUT)
+    d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(240, 90, 130, 255), outline=TOUT)
+    d.line([(cx - 1, cy - 2), (cx + 1, cy + 2)], fill=WHITE)
+
+
+def action_effects(res, state, i, Y, anchors, cat, tooth):
+    """畫在外框外面的特效（星星、泡泡、汗滴…）"""
+    fx = ImageDraw.Draw(res)
+    if state == "tail_wiggle" and i in (1, 3):                  # 尾巴甩動的線
+        fx.line([(2, 48), (5, 46)], fill=OUT)
+        fx.line([(7, 45), (9, 44)], fill=OUT)
+    elif state == "shed" and i == 3:                            # 換上新皮，閃閃發亮
+        for x, y in ((9, Y(10)), (55, Y(8)), (58, Y(40)), (6, Y(36))):
+            sparkle(fx, x, y)
+    elif state == "knead" and i in (1, 3):                      # 呼嚕呼嚕
+        for k, x in enumerate((53, 57)):
+            yy = Y(4) - k * 2
+            fx.point([(x, yy), (x + 1, yy - 1), (x + 2, yy), (x + 3, yy - 1)], fill=CLID)
+    elif state == "brush":                                      # 牙膏泡泡
+        hx, hy = anchors["hand"]
+        spots = [((hx - 12, hy - 7), (hx - 5, hy - 8)), ((hx - 13, hy - 6), (hx - 8, hy - 9), (hx - 4, hy - 7)),
+                 ((hx - 11, hy - 8), (hx - 6, hy - 6)), ((hx - 12, hy - 8), (hx - 7, hy - 9), (hx - 9, hy - 2))][i]
+        for k, (x, y) in enumerate(spots):
+            bubble(fx, x, y, 2 if k % 2 == 0 else 1)
+    elif state == "shine":                                      # 一道光從身上滑過＋星星
+        gx = [14, 28, 42, 56][i]
+        body = (TW[:3], TS[:3])
+        px = res.load()
+        for y in range(N):                                      # 身體先蒙上一層淡淡的冷色，光才看得出來
+            for x in range(N):
+                if px[x, y][:3] in body:
+                    px[x, y] = (226, 236, 250, 255) if px[x, y][:3] == TW[:3] else (198, 214, 236, 255)
+        tinted = ((226, 236, 250), (198, 214, 236))
+        for y in range(Y(2), Y(54)):
+            x0 = gx - (y - Y(2)) // 3
+            for x in range(x0 - 3, x0 + 2):
+                if 0 <= x < N and px[x, y][:3] in tinted:
+                    px[x, y] = (255, 250, 214, 255) if x in (x0 - 3, x0 + 1) else WHITE
+        stars = [((58, Y(6)), (3, Y(40))), ((61, Y(14)), (6, Y(4)), (60, Y(46))),
+                 ((57, Y(4)), (2, Y(24))), ((60, Y(30)), (5, Y(8)))][i]
+        for k, (x, y) in enumerate(stars):
+            sparkle(fx, x, y, 3 if k == 0 else 2)
+    elif state == "shiver":
+        fx.ellipse((55, Y(6), 59, Y(11)), fill=(150, 210, 245, 255), outline=TOUT)   # 冷汗
+        fx.point((56, Y(8)), fill=WHITE)
+        dx = -1 if i % 2 == 0 else 1                            # 整隻左右抖
+        moved = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        moved.paste(res, (dx, 0))
+        res = moved
+        for k in anchors:
+            anchors[k] = [anchors[k][0] + dx, anchors[k][1]]
+        fx = ImageDraw.Draw(res)
+        for x in ((1, 2) if i % 2 == 0 else (61, 62)):          # 發抖的線
+            fx.line([(x, Y(20)), (x, Y(25))], fill=TOUT)
+        candy(fx, 55, 58)                                       # 讓齒害怕的糖果
+    return res
 
 
 SPIN_FRAMES = 12
@@ -1013,6 +1189,19 @@ def make_egg(folder):
 
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4}
 
+# 角色專屬動作：(id, 選單名稱, 格數, 每格停幾個 tick(30 FPS), 只播一次)
+ACTIONS = {
+    "gecko": [("tongue", "吐舌頭舔舔嘴", 4, 6, False),
+              ("tail_wiggle", "甩尾巴（發現蟋蟀）", 4, 3, False),
+              ("shed", "蛻皮（再把舊皮吃掉）", 4, 16, True)],
+    "cat":   [("groom", "舔爪子洗臉", 4, 7, False),
+              ("stretch", "伸懶腰打哈欠", 4, 12, True),
+              ("knead", "踩踩（呼嚕呼嚕）", 4, 6, False)],
+    "tooth": [("brush", "刷牙", 4, 4, False),
+              ("shine", "閃亮亮", 4, 5, False),
+              ("shiver", "看到糖果發抖", 4, 2, False)],
+}
+
 if __name__ == "__main__":
     out = sys.argv[1]
     for species in ("gecko", "cat", "tooth"):
@@ -1020,6 +1209,8 @@ if __name__ == "__main__":
                 "tag_color": [255, 236, 205], "zzz": list(ZZZ_PT), "dy": {}, "anchors": {}}
         if species == "tooth":
             meta.update({"zzz": None, "sleep_is_spin": True, "tag_frames": {}})
+        meta["actions"] = [{"id": a, "label": lb, "frames": n, "hold": h, "once": o}
+                           for a, lb, n, h, o in ACTIONS[species]]
         for acc in ("base", "overear", "wired"):
             for outfit in ("none", "short", "long"):
                 folder = f"{out}/{species}/" + (acc if outfit == "none" else f"{acc}_{outfit}")
@@ -1032,6 +1223,12 @@ if __name__ == "__main__":
                             meta["anchors"][f"sleep_{k}"] = anchors
                             meta["tag_frames"][f"sleep_{k}"] = tag
                         continue
+                    for k in range(n):
+                        img, dy, anchors = gecko(st, k, acc, outfit, species)
+                        img.save(f"{folder}/{st}_{k}.png")
+                        meta["dy"][f"{st}_{k}"] = dy
+                        meta["anchors"][f"{st}_{k}"] = anchors
+                for st, _label, n, _hold, _once in ACTIONS[species]:
                     for k in range(n):
                         img, dy, anchors = gecko(st, k, acc, outfit, species)
                         img.save(f"{folder}/{st}_{k}.png")
