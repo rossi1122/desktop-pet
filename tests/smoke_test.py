@@ -43,9 +43,9 @@ for c in ("gecko", "cat", "tooth"):
     check(need <= set(variants), f"{c} 缺少造型資料夾：{need - set(variants)}")
     check("tag" in meta, f"{c} 的 meta.json 缺少項圈位置")
     anc = meta.get("anchors", {})
-    def need_keys(key):                      # 齒轉圈時轉到背面看不到臉，可以沒有 eyes
+    def need_keys(key):                      # 齒轉圈時轉到背面看不到臉和脖子，可以沒有 eyes / neck
         if meta.get("sleep_is_spin") and key.startswith("sleep_"):
-            return ("head", "neck", "hand")
+            return ("head", "hand")          # 轉到背面時看不到臉和項鍊
         return ("head", "eyes", "neck", "hand")
     check(anc and all(k in a for key, a in anc.items() for k in need_keys(key)),
           f"{c} 的 meta.json 缺少配件位置 anchors")
@@ -80,7 +80,7 @@ for target in ("cat", "tooth", "gecko"):
 
 # 齒不睡覺，改成原地轉圈，而且轉完會自己停
 pet.finish_switch("tooth")
-check(pet.meta.get("sleep_is_spin") and len(pet.variants["base"]["sleep"]) == 8, "齒的轉圈動畫不對")
+check(pet.meta.get("sleep_is_spin") and len(pet.variants["base"]["sleep"]) >= 8, "齒的轉圈動畫不對")
 pet.set_state("sleep", 1)
 for _ in range(60):
     pet.tick()

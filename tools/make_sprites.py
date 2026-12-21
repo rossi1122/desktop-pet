@@ -75,7 +75,8 @@ def outlined_line(d, pts, color, width):
     d.line(pts, fill=color, width=width)
 
 
-def gecko(state, i, acc, outfit="none", species="gecko", back=False):
+def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
+    """tex=True (tooth only): just the body surface (no limbs, shading, accessories or outline) for the 3D spin."""
     cat = species == "cat"
     tooth = species == "tooth"
     anchors = {}
@@ -189,8 +190,9 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False):
             d.point([(x + 3 * side, foot_y + 1), (x + 3 * side, foot_y), (x - 3 * side, foot_y + 1)], fill=FOOT)
 
     lk = {"liftL": ("lift", "stand"), "liftR": ("stand", "lift")}.get(legs, (legs, legs))
-    leg(22 if tooth else 26, lk[0], -1)
-    leg(42 if tooth else 38, lk[1], +1)
+    if not tex:
+        leg(22 if tooth else 26, lk[0], -1)
+        leg(42 if tooth else 38, lk[1], +1)
 
     # ---------- body ----------
     b = breathe
@@ -210,7 +212,8 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False):
     if cat:
         pd.ellipse((21, Y(33), 29, Y(40)), fill=CBL)    # soft shine on black fur
     if tooth:
-        pd.ellipse((50, Y(4), 72, Y(64)), fill=TS)        # light shade down the right side
+        if not tex:
+            pd.ellipse((50, Y(4), 72, Y(64)), fill=TS)    # light shade down the right side
         pd.line([(32, Y(4)), (32, Y(7))], fill=TS)        # little groove at the dip
     # brown bands down both sides with white dotted patches (like the photos)
     if not cat and not tooth:
@@ -417,6 +420,8 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False):
             d.point(wrist, fill=KNITL)
         return h
 
+    if tex:
+        return im, dy, {}
     arm(6 if tooth else 21, arms[0], -1)
     anchors["hand"] = list(arm(58 if tooth else 43, arms[1], +1))
     anchors["head"] = [32, Y(9)]
@@ -475,31 +480,143 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False):
     return res, dy, anchors
 
 
-SPIN_FRAMES = 8
+SPIN_FRAMES = 12
 
 
 def spin_frames(acc, outfit):
-    """齒 doesn't sleep — it spins in place: front → side → back → side → front."""
+    """齒 doesn't sleep — it turns around in place like a 3D object.
+
+    The body is treated as a solid of revolution: every row is a circle whose radius comes from the
+    front silhouette. The front picture is wrapped onto the front half, the back picture onto the back
+    half, then simple lighting is applied. Roots, arms and ear cups are separate pieces that orbit the
+    vertical axis and are drawn behind or in front of the body depending on their depth.
+    """
     import math as _m
-    front, _, anc = gecko("idle", 0, acc, outfit, "tooth")
-    backv, _, _ = gecko("idle", 0, acc, outfit, "tooth", back=True)
+    front = gecko("idle", 0, "base", outfit, "tooth", tex=True)[0]
+    backv = gecko("idle", 0, "base", outfit, "tooth", back=True, tex=True)[0]
+    fp, bp = front.load(), backv.load()
+    rows = {}
+    for y in range(N):
+        xs = [x for x in range(N) if fp[x, y][3] > 0]
+        if xs:
+            rows[y] = ((xs[0] + xs[-1] + 1) / 2, (xs[-1] - xs[0] + 1) / 2)
+
+    sleeve = {"short": TEE, "long": KNIT}.get(outfit)
+    CUSH = (246, 232, 214, 255)
+
+    def shade(c, k):
+        return (min(255, int(c[0] * k)), min(255, int(c[1] * k)), min(255, int(c[2] * k)), c[3])
+
     out = []
-    for k in range(SPIN_FRAMES):
-        c = _m.cos(k * 2 * _m.pi / SPIN_FRAMES)
-        f = max(0.16, abs(c))
-        src = front if c > 0.01 else backv
-        w = max(4, round(N * f))
-        small = src.resize((w, N), Image.NEAREST)
-        if c <= 0.01:
-            small = small.transpose(Image.FLIP_LEFT_RIGHT)
+    for f in range(SPIN_FRAMES):
+        th = 2 * _m.pi * f / SPIN_FRAMES
+        ct, st_ = _m.cos(th), _m.sin(th)
         img = Image.new("RGBA", (N, N), (0, 0, 0, 0))
-        img.paste(small, (N // 2 - w // 2, 0), small)
-        sgn = 1 if c > 0.01 else -1
-        a = {key: [round(32 + (v[0] - 32) * f * sgn), v[1]] for key, v in anc.items()
-             if not (key == "eyes" and c <= 0.01)}
+        d = ImageDraw.Draw(img)
+        parts_back, parts_front = [], []
+
+        def root(off):
+            u, z = off * ct, -off * st_
+            x = round(32 + u)
+            col = TW if z >= 0 else shade(TW, 0.86)
+
+            def draw():
+                d.polygon([(x - 9, 44), (x + 9, 44), (x + 6, 58), (x - 6, 58)], fill=col, outline=TOUT)
+                d.ellipse((x - 6, 54, x + 6, 62), fill=col, outline=TOUT)
+                d.polygon([(x - 8, 45), (x + 8, 45), (x + 5, 57), (x - 5, 57)], fill=col)
+            return z, draw
+
+        def arm(side):
+            ra = 29
+            u, z = side * ra * ct, -side * ra * st_
+            x = 32 + u
+            col = TW if z >= 0 else shade(TW, 0.86)
+
+            def draw():
+                d.ellipse((round(x) - 3, 37, round(x) + 3, 48), fill=col, outline=TOUT)
+                if sleeve:
+                    d.ellipse((round(x) - 3, 37, round(x) + 3, 42 if outfit == "short" else 45),
+                              fill=sleeve if z >= 0 else shade(sleeve, 0.86), outline=TOUT)
+            return z, draw, (round(x), 46)
+
+        def cup(side):
+            rc = 30
+            u, z = side * rc * ct, -side * rc * st_
+            x = round(32 + u)
+            w = max(2, round(4 * abs(st_) + 2))          # a disc: thin when seen edge-on
+
+            def draw():
+                d.ellipse((x - w, 13, x + w, 28), fill=HP, outline=TOUT)
+                if w > 2:
+                    d.ellipse((x - w + 2, 16, x + w - 2, 25), fill=HPA if z >= 0 else HPC)
+            return z, draw
+
+        def bud(side):
+            rc = 28
+            u, z = side * rc * ct, -side * rc * st_
+            x = round(32 + u)
+
+            def draw():
+                d.rectangle((x - 1, 21, x + 1, 23), fill=CABLE, outline=CABLED)
+            return z, draw
+
+        pieces = [root(-10), root(10)]
+        arm_l, arm_r = arm(-1), arm(1)
+        pieces += [arm_l[:2], arm_r[:2]]
+        if acc == "overear":
+            pieces += [cup(-1), cup(1)]
+        elif acc == "wired":
+            pieces += [bud(-1), bud(1)]
+        for z, draw in sorted(pieces, key=lambda p: p[0]):
+            if z < 0:
+                draw()
+
+        # ---- body: wrap the front/back pictures around the rows ----
+        ip = img.load()
+        for y, (c, r) in rows.items():
+            for x in range(int(c - r), int(c + r) + 1):
+                if not 0 <= x < N:
+                    continue
+                sx = max(-1.0, min(1.0, (x + 0.5 - c) / r))
+                a = _m.asin(sx)
+                b_ = (a - th + _m.pi) % (2 * _m.pi) - _m.pi
+                if abs(b_) <= _m.pi / 2:
+                    tx, src = c + r * _m.sin(b_) - 0.5, fp
+                else:
+                    tx, src = c - r * _m.sin(b_) - 0.5, bp
+                tx = min(N - 1, max(0, round(tx)))
+                col = src[tx, y]
+                if col[3] == 0:
+                    # the dip between the two cusps is a groove running front-to-back:
+                    # you only see the gap from the front or the back, not from the side
+                    if abs(ct) > 0.7:
+                        continue
+                    col = TW
+                k = 0.80 + 0.22 * _m.cos(a + 0.55)        # light from the front-left
+                ip[x, y] = shade(col, k)
+
+        for z, draw in sorted(pieces, key=lambda p: p[0]):
+            if z >= 0:
+                draw()
+        if acc == "overear":                               # headband over the top
+            rx = max(1.5, 30 * abs(ct))
+            d.arc((32 - rx, -1, 32 + rx, 38), 180, 360, fill=HP, width=3)
+            if rx > 4:
+                d.arc((32 - rx + 2, 2, 32 + rx - 2, 38), 200, 340, fill=CUSH, width=1)
+
+        img = add_outline(img, TOUT)
+
+        # anchors for accessories at this angle
+        anchors = {"head": [32, 10], "hand": list(arm_r[2])}
+        r_eye = rows.get(20, (32, 20))[1]
+        r_neck = rows.get(35, (32, 25))[1]
+        if ct > 0.35:
+            anchors["eyes"] = [round(32 + r_eye * st_ * 0.85), 20]
+        if ct > 0.2:
+            anchors["neck"] = [round(32 + r_neck * st_ * 0.85), 35]
         bx, by, bw, bh = TOOTH_BAND
-        tag = [round(32 - bw * f / 2), by, round(bw * f), bh] if c > 0.5 else None
-        out.append((img, a, tag))
+        tag = [round(32 + r_neck * st_ * 0.9 - bw * ct / 2), by, round(bw * ct), bh] if ct > 0.6 else None
+        out.append((img, anchors, tag))
     return out
 
 
