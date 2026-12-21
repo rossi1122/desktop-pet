@@ -40,6 +40,28 @@ TEED  = (80, 140, 196, 255)
 KNIT  = (66, 84, 140, 255)       # long-sleeve sweater (navy)
 KNITD = (46, 60, 108, 255)
 KNITL = (120, 136, 190, 255)
+# 冒險裝備（原創配色：不用綠色上衣、不用尖帽子、不用任何遊戲裡的紋章）
+LINEN  = (232, 218, 184, 255)    # 旅人斗篷：亞麻襯衫
+LINEND = (196, 176, 136, 255)
+CAPE   = (120, 72, 50, 255)      # 赭褐色斗篷
+CAPED  = (86, 50, 36, 255)
+CAPEL  = (168, 112, 74, 255)
+SCARF  = (186, 58, 48, 255)      # 紅圍巾
+SCARFD = (138, 38, 34, 255)
+BRONZE = (214, 172, 80, 255)     # 古銅扣環
+LEATH  = (170, 112, 64, 255)     # 遊俠皮甲
+LEATHD = (122, 76, 42, 255)
+LEATHL = (204, 150, 96, 255)
+STRAP  = (92, 58, 34, 255)
+KHAKI  = (206, 188, 146, 255)
+COAT   = (150, 56, 64, 255)      # 雪原毛裘：酒紅大衣＋米白毛邊
+COATD  = (108, 36, 46, 255)
+FUR    = (246, 238, 224, 255)
+FURD   = (214, 202, 184, 255)
+WOOD   = (128, 88, 54, 255)
+OUTFITS = ("none", "short", "long", "cloak", "ranger", "snow")
+SLEEVE = {"short": TEE, "long": KNIT, "cloak": LINEN, "ranger": KHAKI, "snow": COAT}
+SHORT_SLEEVE = ("short", "ranger")
 
 # cat (小咪)
 CB    = (38, 36, 44, 255)        # black fur
@@ -188,6 +210,19 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
       for x, yy in ((9, 57), (15, 53), (5, 60)):
           d.point((x, T(yy) + ty), fill=WHITE)
 
+    # ---------- 披在身體後面的東西：斗篷、箭袋 ----------
+    if not tex and not tooth and outfit == "cloak":
+        d.polygon([(18, Y(33)), (46, Y(33)), (52, Y(56)), (12, Y(56))], fill=CAPE)
+        d.line([(12, Y(56)), (52, Y(56))], fill=CAPED)
+        d.line([(13, Y(54)), (17, Y(36))], fill=CAPEL)            # 內襯從邊邊露出來
+        d.line([(51, Y(54)), (47, Y(36))], fill=CAPEL)
+    if not tex and not tooth and outfit == "ranger":
+        d.polygon([(43, Y(26)), (48, Y(23)), (54, Y(40)), (49, Y(43))], fill=LEATHD)   # 斜背的箭袋
+        d.line([(44, Y(27)), (49, Y(24))], fill=LEATHL)
+        for fx_, col in ((45, FUR), (47, SCARF), (49, FUR)):           # 露出來的羽毛（原創配色）
+            d.line([(fx_, Y(24)), (fx_ - 1, Y(19))], fill=col, width=2)
+            d.point((fx_ - 1, Y(18)), fill=col)
+
     # ---------- legs ----------
     LEG = CB if cat else (TW if tooth else FOOT)
     PAW = CW if cat else (TW if tooth else FOOT)
@@ -304,6 +339,74 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             cd.line([(32, Y(36)), (32, Y(49))], fill=KNITD)    # cable-knit stripe
         im.paste(cloth, (0, 0), smask)
         d = ImageDraw.Draw(im)
+    elif outfit in ("cloak", "ranger", "snow"):
+        L, R = (4, 60) if tooth else (18, 46)          # 身體左右邊
+        hem = 54 if outfit == "snow" else 51           # 毛裘比較長
+        smask = Image.new("L", (N, N), 0)
+        sm = ImageDraw.Draw(smask)
+        if tooth:
+            smask.paste(bmask, (0, 0))
+            sm.rectangle((0, 0, N, Y(34)), fill=0)
+        else:
+            sm.ellipse(body_box, fill=255)
+        sm.rectangle((0, Y(hem), N, N), fill=0)
+        main = {"cloak": LINEN, "ranger": LEATH, "snow": COAT}[outfit]
+        cloth = Image.new("RGBA", (N, N), main)
+        cd = ImageDraw.Draw(cloth)
+        cd.line([(0, Y(hem - 1)), (N, Y(hem - 1))], fill={"cloak": LINEND, "ranger": LEATHD, "snow": COATD}[outfit])
+        if outfit == "ranger":                         # 皮甲中間露出卡其色內衣＋交叉綁繩
+            cd.rectangle((30, 0, 34, N), fill=KHAKI)
+            for yy in range(37, 49, 3):
+                cd.line([(30, Y(yy)), (34, Y(yy + 2))], fill=STRAP)
+                cd.line([(34, Y(yy)), (30, Y(yy + 2))], fill=STRAP)
+            for x in range(L + 2, R - 1, 3):           # 縫線
+                cd.point((x, Y(hem - 2)), fill=LEATHL)
+        elif outfit == "snow":                         # 大衣中線＋木頭扣子
+            cd.line([(32, 0), (32, N)], fill=COATD)
+            for yy in (40, 44, 48):
+                cd.line([(31, Y(yy)), (34, Y(yy))], fill=WOOD)
+        im.paste(cloth, (0, 0), smask)
+        d = ImageDraw.Draw(im)
+        if outfit == "cloak":
+            if tooth:                                  # 齒：斗篷從兩邊肩膀垂下來
+                d.polygon([(L, Y(34)), (L + 12, Y(34)), (L + 8, Y(50)), (L + 2, Y(48))], fill=CAPE)
+                d.polygon([(R, Y(34)), (R - 12, Y(34)), (R - 8, Y(50)), (R - 2, Y(48))], fill=CAPE)
+                d.line([(L + 12, Y(34)), (L + 8, Y(50))], fill=CAPEL)
+                d.line([(R - 12, Y(34)), (R - 8, Y(50))], fill=CAPEL)
+            else:                                      # 披在肩上的部分
+                d.polygon([(17, Y(34)), (25, Y(34)), (21, Y(48)), (17, Y(46))], fill=CAPE)
+                d.polygon([(47, Y(34)), (39, Y(34)), (43, Y(48)), (47, Y(46))], fill=CAPE)
+                d.line([(25, Y(34)), (21, Y(48))], fill=CAPEL)
+                d.line([(39, Y(34)), (43, Y(48))], fill=CAPEL)
+            sy = 37 if tooth else 36                   # 紅圍巾＋垂下來的一角
+            d.rounded_rectangle((L + 8 if tooth else 22, Y(sy), R - 8 if tooth else 42, Y(sy + 2)), radius=1, fill=SCARF)
+            kx = R - 14 if tooth else 37
+            d.polygon([(kx - 1, Y(sy + 1)), (kx + 2, Y(sy + 1)), (kx + 3, Y(sy + 10)), (kx + 1, Y(sy + 9)), (kx - 1, Y(sy + 11))], fill=SCARF)
+            d.line([(kx + 1, Y(sy + 3)), (kx + 1, Y(sy + 8))], fill=SCARFD)
+            d.ellipse((kx - 1, Y(sy), kx + 3, Y(sy + 3)), fill=SCARFD)
+            cx_ = L + 10 if tooth else 21               # 肩膀上的古銅扣環
+            d.ellipse((cx_ - 2, Y(35), cx_ + 2, Y(39)), fill=BRONZE)
+            d.point((cx_ - 1, Y(36)), fill=(255, 236, 170, 255))
+            d.line([(L + 13 if tooth else 25, Y(48)), (R - 13 if tooth else 39, Y(48))], fill=CAPED)   # 皮帶
+            d.rectangle((31, Y(47), 33, Y(49)), fill=BRONZE)
+        elif outfit == "ranger":
+            sx0, sy0, sx1, sy1 = (L + 8, 35, R - 8, 49) if tooth else (21, 35, 43, 49)
+            d.line([(sx0, Y(sy0)), (sx1, Y(sy1))], fill=STRAP, width=2)          # 斜背帶
+            d.rectangle((31, Y(41), 34, Y(44)), fill=BRONZE)
+            d.point((32, Y(42)), fill=STRAP)
+            d.line([(L + 6 if tooth else 20, Y(49)), (R - 6 if tooth else 44, Y(49))], fill=STRAP, width=2)   # 腰帶
+            d.rectangle((31, Y(48), 33, Y(50)), fill=BRONZE)
+            px0 = L + 8 if tooth else 19                # 腰包
+            d.rectangle((px0, Y(46), px0 + 5, Y(51)), fill=LEATHD)
+            d.line([(px0, Y(47)), (px0 + 5, Y(47))], fill=STRAP)
+            d.point((px0 + 2, Y(48)), fill=BRONZE)
+        else:                                          # 毛領、下擺毛邊
+            for x in range(L + 6 if tooth else 21, (R - 5 if tooth else 44), 3):
+                d.ellipse((x - 2, Y(35), x + 2, Y(39)), fill=FUR)
+                d.point((x, Y(38)), fill=FURD)
+            for x in range(L + 6 if tooth else 22, (R - 5 if tooth else 43), 3):
+                d.ellipse((x - 2, Y(hem - 3), x + 2, Y(hem + 1)), fill=FUR)
+                d.point((x + 1, Y(hem)), fill=FURD)
 
     if tooth:
         # ---------- face (the body is already drawn as one piece) ----------
@@ -505,6 +608,19 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             wrist = (e[0] + (h[0] - e[0]) * 2 // 3, e[1] + (h[1] - e[1]) * 2 // 3)
             outlined_line(d, [s, e, wrist], KNIT, 3)
             d.point(wrist, fill=KNITL)
+        elif outfit == "ranger":                                # 卡其短袖＋手腕的皮護腕
+            mid = ((s[0] + e[0]) // 2, (s[1] + e[1]) // 2)
+            outlined_line(d, [s, mid], KHAKI, 4)
+            w0 = (e[0] + (h[0] - e[0]) // 3, e[1] + (h[1] - e[1]) // 3)
+            w1 = (e[0] + (h[0] - e[0]) * 3 // 4, e[1] + (h[1] - e[1]) * 3 // 4)
+            outlined_line(d, [w0, w1], STRAP, 3)
+        elif outfit in ("cloak", "snow"):                       # 長袖（毛裘有毛毛袖口）
+            wrist = (e[0] + (h[0] - e[0]) * 2 // 3, e[1] + (h[1] - e[1]) * 2 // 3)
+            outlined_line(d, [s, e, wrist], SLEEVE[outfit], 3)
+            if outfit == "snow":
+                d.ellipse((wrist[0] - 2, wrist[1] - 2, wrist[0] + 2, wrist[1] + 2), fill=FUR)
+            else:
+                d.point(wrist, fill=LINEND)
         return h
 
     if tex:
@@ -682,7 +798,7 @@ def spin_frames(acc, outfit):
         if xs:
             rows[y] = ((xs[0] + xs[-1] + 1) / 2, (xs[-1] - xs[0] + 1) / 2)
 
-    sleeve = {"short": TEE, "long": KNIT}.get(outfit)
+    sleeve = SLEEVE.get(outfit)
     CUSH = (246, 232, 214, 255)
 
     def shade(c, k):
@@ -716,7 +832,7 @@ def spin_frames(acc, outfit):
             def draw():
                 d.ellipse((round(x) - 3, 37, round(x) + 3, 48), fill=col, outline=TOUT)
                 if sleeve:
-                    d.ellipse((round(x) - 3, 37, round(x) + 3, 42 if outfit == "short" else 45),
+                    d.ellipse((round(x) - 3, 37, round(x) + 3, 42 if outfit in SHORT_SLEEVE else 45),
                               fill=sleeve if z >= 0 else shade(sleeve, 0.86), outline=TOUT)
             return z, draw, (round(x), 46)
 
@@ -802,14 +918,14 @@ def spin_frames(acc, outfit):
 
 
 def add_outline(img, color, size=None):
-    n = img.size[0]
+    w, h = img.size
     src = img.load(); res = img.copy(); rp = res.load()
-    for y in range(n):
-        for x in range(n):
+    for y in range(h):
+        for x in range(w):
             if src[x, y][3] == 0:
                 for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     xx, yy = x + ddx, y + ddy
-                    if 0 <= xx < n and 0 <= yy < n and src[xx, yy][3] > 0:
+                    if 0 <= xx < w and 0 <= yy < h and src[xx, yy][3] > 0:
                         rp[x, y] = color
                         break
     return res
@@ -1054,6 +1170,78 @@ def acc_sunflower():
     return im, (16, 27), "hand", "向日葵"
 
 
+# ---------- 冒險配件（全部原創：寬帽沿圓頂帽、黃銅護目鏡、角笛、火把、芋頭葉、提燈）----------
+def acc_explorer_hat():
+    im, d = acc_img()
+    d.ellipse((1, 15, 30, 22), fill=(122, 82, 50, 255))                # 寬帽沿
+    d.chord((7, 3, 25, 27), 180, 360, fill=(150, 104, 64, 255))        # 圓頂（不是尖的）
+    d.rectangle((7, 12, 24, 15), fill=(70, 46, 30, 255))               # 帽帶
+    d.rectangle((19, 12, 21, 15), fill=(214, 172, 80, 255))
+    d.line([(10, 8), (14, 5)], fill=(190, 144, 98, 255))
+    d.line([(4, 19), (27, 19)], fill=(100, 66, 40, 255))
+    return im, (16, 19), "head", "皮革探險帽"
+
+
+def acc_goggles():
+    im, d = acc_img()
+    d.line([(0, 15), (31, 15)], fill=(70, 46, 30, 255), width=2)        # 皮帶
+    for cx in (8, 24):
+        d.ellipse((cx - 6, 9, cx + 6, 21), fill=(196, 150, 70, 255))    # 黃銅框
+        d.ellipse((cx - 4, 11, cx + 4, 19), fill=(236, 176, 86, 255))   # 琥珀色鏡片
+        d.line([(cx - 2, 13), (cx, 12)], fill=(255, 240, 200, 255))
+    d.line([(14, 15), (18, 15)], fill=(150, 108, 50, 255), width=2)
+    return im, (16, 15), "face", "旅行護目鏡"
+
+
+def acc_horn():
+    im, d = acc_img()
+    d.line([(8, 0), (14, 8)], fill=(120, 84, 50, 255))                  # 掛繩
+    d.line([(24, 0), (18, 8)], fill=(120, 84, 50, 255))
+    d.line([(9, 11), (13, 13), (19, 14)], fill=(236, 224, 196, 255), width=3)   # 彎彎的角笛
+    d.ellipse((18, 9, 26, 18), fill=(236, 224, 196, 255))
+    d.ellipse((20, 11, 24, 16), fill=(150, 120, 90, 255))
+    d.line([(13, 11), (13, 15)], fill=(214, 172, 80, 255), width=2)     # 古銅箍
+    d.point((8, 11), fill=(120, 84, 50, 255))
+    return im, (16, 0), "neck", "旅人角笛"
+
+
+def acc_torch():
+    im, d = acc_img()
+    d.line([(15, 31), (17, 13)], fill=(120, 80, 46, 255), width=3)      # 木柄
+    d.rectangle((13, 11, 20, 14), fill=(214, 196, 150, 255))            # 纏布
+    d.line([(13, 12), (20, 13)], fill=(170, 150, 110, 255))
+    d.polygon([(11, 11), (13, 5), (16, 0), (18, 4), (21, 3), (22, 11)], fill=(240, 120, 40, 255))   # 火焰
+    d.polygon([(14, 11), (15, 6), (17, 3), (19, 7), (19, 11)], fill=(255, 214, 90, 255))
+    d.point((17, 8), fill=(255, 250, 220, 255))
+    return im, (16, 24), "hand", "火把"
+
+
+def acc_taro_leaf():
+    """芋頭葉雨傘：台灣小朋友下雨天會拿芋頭葉擋雨"""
+    im = Image.new("RGBA", (36, 58), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.line([(18, 12), (17, 57)], fill=(120, 168, 92, 255), width=2)     # 長長的葉柄
+    d.polygon([(1, 9), (6, 3), (14, 0), (22, 0), (30, 3), (35, 9), (30, 13), (18, 14), (6, 13)],
+              fill=(92, 156, 82, 255))                                 # 大大的心形葉子
+    d.polygon([(16, 13), (18, 9), (20, 13)], fill=(0, 0, 0, 0))
+    for x in (6, 12, 24, 30):                                          # 葉脈
+        d.line([(18, 10), (x, 4 if 8 < x < 28 else 7)], fill=(142, 196, 112, 255))
+    d.point([(10, 3), (11, 3)], fill=(170, 214, 140, 255))
+    return im, (17, 53), "hand", "芋頭葉雨傘"
+
+
+def acc_lantern():
+    im, d = acc_img()
+    d.arc((11, 0, 21, 8), 180, 360, fill=(70, 50, 40, 255), width=2)    # 提把
+    d.rectangle((11, 4, 21, 6), fill=(70, 50, 40, 255))
+    d.rectangle((12, 6, 20, 16), fill=(255, 214, 120, 255))             # 暖暖的燈光
+    d.rectangle((14, 8, 18, 14), fill=(255, 246, 210, 255))
+    d.line([(12, 6), (12, 16)], fill=(70, 50, 40, 255))
+    d.line([(20, 6), (20, 16)], fill=(70, 50, 40, 255))
+    d.rectangle((11, 16, 21, 18), fill=(70, 50, 40, 255))
+    return im, (16, 2), "hand", "提燈"
+
+
 ACCESSORIES = {
     "knit_beanie": acc_knit_beanie, "straw_hat": acc_straw_hat, "party_hat": acc_party_hat,
     "flower_crown": acc_flower_crown, "little_crown": acc_little_crown,
@@ -1062,6 +1250,8 @@ ACCESSORIES = {
     "balloon": acc_balloon, "bubble_tea": acc_bubble_tea, "ice_cream": acc_ice_cream,
     "fish_plush": acc_fish_plush, "toothbrush": acc_toothbrush, "lollipop": acc_lollipop,
     "sunflower": acc_sunflower,
+    "explorer_hat": acc_explorer_hat, "goggles": acc_goggles, "horn": acc_horn,
+    "torch": acc_torch, "taro_leaf": acc_taro_leaf, "lantern": acc_lantern,
 }
 
 
@@ -1192,6 +1382,193 @@ def make_egg(folder):
     outline(top).save(f"{folder}/egg_top.png")
 
 
+# ======================= 冒險道具（全部原創像素圖）=======================
+INK = (60, 44, 36, 255)
+
+
+def _canvas(w=24, h=24):
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    return im, ImageDraw.Draw(im)
+
+
+def ing_mushroom():
+    im, d = _canvas()
+    d.rectangle((9, 12, 14, 20), fill=(240, 228, 200, 255))
+    d.chord((3, 3, 21, 21), 180, 360, fill=(166, 110, 70, 255))
+    for x, y in ((8, 7), (14, 6), (17, 10)):
+        d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(236, 210, 170, 255))
+    d.line([(4, 12), (20, 12)], fill=(130, 82, 52, 255))
+    return im
+
+
+def ing_berry():
+    im, d = _canvas()
+    for x, y in ((8, 14), (15, 14), (11, 9)):
+        d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=(208, 50, 62, 255))
+        d.point((x - 2, y - 2), fill=(255, 190, 190, 255))
+    d.polygon([(11, 5), (16, 1), (19, 4), (14, 6)], fill=(96, 160, 80, 255))
+    return im
+
+
+def ing_herb():
+    im, d = _canvas()
+    d.line([(12, 22), (12, 6)], fill=(90, 140, 70, 255), width=2)
+    for (x0, y0, x1, y1) in ((3, 6, 12, 12), (12, 2, 21, 8), (4, 13, 12, 19), (12, 10, 20, 16)):
+        d.ellipse((x0, y0, x1, y1), fill=(116, 178, 92, 255))
+        d.line([((x0 + x1) // 2 - 2, (y0 + y1) // 2), ((x0 + x1) // 2 + 2, (y0 + y1) // 2)], fill=(160, 210, 130, 255))
+    return im
+
+
+def ing_fish():
+    im, d = _canvas()
+    d.ellipse((2, 7, 17, 17), fill=(126, 164, 192, 255))
+    d.polygon([(16, 12), (22, 6), (22, 18)], fill=(100, 138, 168, 255))
+    d.line([(5, 14), (14, 14)], fill=(200, 220, 232, 255))
+    d.point((6, 10), fill=INK)
+    d.line([(10, 8), (11, 16)], fill=(104, 140, 168, 255))
+    return im
+
+
+def ing_honey():
+    im, d = _canvas()
+    d.rounded_rectangle((5, 8, 19, 21), radius=4, fill=(236, 170, 50, 255))
+    d.rectangle((6, 4, 18, 8), fill=(214, 196, 150, 255))               # 布蓋子
+    d.line([(6, 8), (18, 8)], fill=(150, 100, 50, 255))
+    d.line([(8, 11), (8, 17)], fill=(255, 220, 130, 255))
+    d.polygon([(13, 8), (15, 8), (14, 12)], fill=(236, 170, 50, 255))   # 蜂蜜滴下來
+    return im
+
+
+def ing_potato():
+    im, d = _canvas()
+    d.ellipse((2, 7, 22, 18), fill=(160, 64, 84, 255))                  # 紅皮地瓜
+    d.ellipse((15, 8, 22, 17), fill=(250, 200, 90, 255))                # 切口是黃色的
+    d.line([(1, 12), (3, 12)], fill=(120, 50, 60, 255))
+    d.point([(7, 10), (10, 14), (12, 9)], fill=(120, 46, 64, 255))
+    return im
+
+
+def ing_cricket():
+    im, d = _canvas()
+    d.ellipse((6, 10, 18, 16), fill=(96, 70, 44, 255))
+    d.ellipse((3, 10, 9, 15), fill=(80, 56, 36, 255))
+    d.line([(4, 11), (1, 3)], fill=(80, 56, 36, 255))                   # 觸角
+    d.line([(5, 11), (5, 2)], fill=(80, 56, 36, 255))
+    d.line([(14, 15), (20, 20), (22, 15)], fill=(80, 56, 36, 255))      # 大後腿
+    d.line([(9, 15), (8, 20)], fill=(80, 56, 36, 255))
+    d.point((5, 12), fill=(250, 240, 200, 255))
+    return im
+
+
+INGREDIENT_ART = {"mushroom": ing_mushroom, "berry": ing_berry, "herb": ing_herb, "fish": ing_fish,
+                  "honey": ing_honey, "potato": ing_potato, "cricket": ing_cricket}
+
+# 料理圖示：(盛裝方式, 食物顏色們, 有沒有冒煙)
+DISH_ART = {
+    "skewer":        ("stick", [(166, 110, 70), (166, 110, 70), (166, 110, 70)], True),
+    "roast_fish":    ("plate", [(196, 150, 100)], True),
+    "herb_fish":     ("plate", [(196, 150, 100), (116, 178, 92)], True),
+    "soup":          ("bowl",  [(170, 120, 74), (116, 178, 92)], True),
+    "honey_potato":  ("plate", [(244, 170, 60), (250, 200, 90)], True),
+    "roast_potato":  ("plate", [(160, 64, 84), (250, 200, 90)], True),
+    "berry_honey":   ("bowl",  [(208, 50, 62), (236, 170, 50)], False),
+    "roast_berry":   ("stick", [(208, 50, 62), (208, 50, 62), (208, 50, 62)], True),
+    "honey_candy":   ("plate", [(244, 190, 70), (255, 220, 120)], False),
+    "herb_tea":      ("cup",   [(150, 190, 110)], True),
+    "roast_cricket": ("stick", [(96, 70, 44), (96, 70, 44)], True),
+    "big_pot":       ("bowl",  [(208, 50, 62), (116, 178, 92), (244, 170, 60), (166, 110, 70)], True),
+    "mixed":         ("plate", [(208, 120, 80), (116, 178, 92), (240, 210, 150)], True),
+    "dubious":       ("plate", [(70, 52, 80)], False),
+}
+
+
+def dish_icon(kind, foods, steam):
+    im, d = _canvas()
+    foods = [f + (255,) for f in foods]
+    if kind == "plate":
+        d.ellipse((1, 14, 22, 22), fill=(246, 242, 232, 255))
+        d.ellipse((4, 15, 19, 20), fill=(226, 220, 206, 255))
+        for k, c in enumerate(foods):
+            x = 6 + k * 4
+            d.ellipse((x - 1, 9 + (k % 2) * 2, x + 8 - len(foods) * 2, 18), fill=c)
+    elif kind == "bowl":
+        d.chord((2, 4, 21, 22), 0, 180, fill=(196, 120, 76, 255))
+        d.ellipse((2, 9, 21, 15), fill=foods[0])
+        for k, c in enumerate(foods[1:]):
+            d.ellipse((6 + k * 4, 10, 9 + k * 4, 13), fill=c)
+        d.line([(5, 17), (18, 17)], fill=(220, 150, 100, 255))
+    elif kind == "cup":
+        d.rounded_rectangle((5, 9, 17, 21), radius=3, fill=(246, 242, 232, 255))
+        d.ellipse((6, 9, 16, 12), fill=foods[0])
+        d.arc((14, 11, 21, 18), 270, 90, fill=(246, 242, 232, 255), width=2)
+    else:                                                              # 串燒
+        d.line([(3, 21), (20, 4)], fill=(196, 160, 110, 255), width=2)
+        for k, c in enumerate(foods):
+            x, y = 7 + k * 4, 17 - k * 4
+            d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=c)
+    if kind == "plate" and foods[0][:3] == (70, 52, 80):                # 黑漆漆的料理：冒紫色的煙
+        for x, y in ((8, 6), (13, 3), (16, 7)):
+            d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(140, 110, 160, 200))
+    elif steam:
+        for x in (8, 13):
+            d.line([(x, 7), (x + 1, 5), (x, 3), (x + 1, 1)], fill=(255, 255, 255, 200))
+    return im
+
+
+def make_adventure_items(folder):
+    os.makedirs(folder, exist_ok=True)
+    for k, fn in INGREDIENT_ART.items():
+        add_outline(fn(), INK).save(f"{folder}/ing_{k}.png")
+    for k, (kind, foods, steam) in DISH_ART.items():
+        add_outline(dish_icon(kind, foods, steam), INK).save(f"{folder}/dish_{k}.png")
+    # 營火：石頭圍一圈、交叉的木柴、跳動的火焰（4 格）
+    for f in range(4):
+        im, d = _canvas(32, 32)
+        for x in (5, 11, 17, 23):
+            d.ellipse((x - 1, 25, x + 6, 30), fill=(150, 146, 140, 255))
+        d.line([(7, 27), (24, 20)], fill=(120, 80, 46, 255), width=3)
+        d.line([(7, 20), (24, 27)], fill=(104, 68, 40, 255), width=3)
+        sway = [0, 1, 0, -1][f]
+        tip = [3, 1, 4, 2][f]
+        d.polygon([(9, 24), (11, 15), (14 + sway, 8), (16 + sway, tip), (19, 10), (22, 16), (23, 24)], fill=(240, 120, 40, 255))
+        d.polygon([(12, 24), (14, 17), (16 + sway, tip + 7), (19, 17), (20, 24)], fill=(255, 200, 80, 255))
+        d.polygon([(14, 24), (16 + sway, tip + 13), (18, 24)], fill=(255, 246, 200, 255))
+        for x, y in (((8, 6), (24, 9)), ((10, 9), (21, 4)), ((25, 6), (7, 3)), ((22, 2), (11, 7)))[f]:
+            d.point((x, y), fill=(255, 200, 90, 255))
+        add_outline(im, INK).save(f"{folder}/campfire_{f}.png")
+    # 料理鍋：鐵鍋放在石頭上，下面有火（2 格）
+    for f in range(2):
+        im, d = _canvas(32, 32)
+        d.polygon([(10, 30), (16, 25 - f), (22, 30)], fill=(240, 120, 40, 255))
+        d.chord((4, 6, 28, 30), 0, 180, fill=(58, 56, 64, 255))
+        d.rectangle((3, 16, 29, 18), fill=(80, 78, 88, 255))
+        d.ellipse((6, 13, 26, 19), fill=(214, 180, 120, 255))
+        for x, y in (((10, 15), (18, 16)), ((14, 14), (21, 15)))[f]:
+            d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(250, 226, 170, 255))
+        d.line([(8, 22), (12, 24)], fill=(100, 98, 110, 255))
+        add_outline(im, INK).save(f"{folder}/cookpot_{f}.png")
+    # 迷路的光芽：小小的兩片葉子、頂端一顆會發光的芽（2 格）
+    for f in range(2):
+        im, d = _canvas(16, 16)
+        if f:
+            d.ellipse((3, 0, 13, 9), fill=(255, 246, 170, 110))
+        d.line([(8, 15), (8, 7)], fill=(110, 160, 80, 255))
+        d.ellipse((2, 8, 8, 12), fill=(126, 190, 96, 255))
+        d.ellipse((8, 7, 14, 11), fill=(126, 190, 96, 255))
+        d.ellipse((6, 2, 10, 7), fill=(255, 236, 120, 255) if f else (240, 214, 100, 255))
+        d.point((7, 3), fill=WHITE)
+        add_outline(im, (70, 90, 50, 255)).save(f"{folder}/sprout_{f}.png")
+    # 試煉徽章：一塊圓角石板，上面一圈發光的螺旋紋（原創，不是任何遊戲的眼睛紋章）
+    im, d = _canvas()
+    d.rounded_rectangle((3, 2, 20, 21), radius=5, fill=(120, 132, 138, 255))
+    d.rounded_rectangle((5, 4, 18, 19), radius=4, fill=(96, 108, 116, 255))
+    import math as _m
+    pts = [(11.5 + (0.6 * a) * _m.cos(a), 11.5 + (0.6 * a) * _m.sin(a)) for a in [k * 0.35 for k in range(1, 30)]]
+    d.line(pts, fill=(110, 230, 210, 255), width=1)
+    d.point((11, 11), fill=(220, 255, 250, 255))
+    add_outline(im, INK).save(f"{folder}/badge.png")
+
+
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}
 
 # 角色專屬動作：(id, 選單名稱, 格數, 每格停幾個 tick(30 FPS), 只播一次)
@@ -1217,7 +1594,7 @@ if __name__ == "__main__":
         meta["actions"] = [{"id": a, "label": lb, "frames": n, "hold": h, "once": o}
                            for a, lb, n, h, o in ACTIONS[species]]
         for acc in ("base", "overear", "wired"):
-            for outfit in ("none", "short", "long"):
+            for outfit in OUTFITS:
                 folder = f"{out}/{species}/" + (acc if outfit == "none" else f"{acc}_{outfit}")
                 os.makedirs(folder, exist_ok=True)
                 for st, n in FRAMES.items():
@@ -1245,4 +1622,5 @@ if __name__ == "__main__":
     make_egg(f"{out}/items")
     make_gift(f"{out}/items")
     make_capsule(f"{out}/items")
+    make_adventure_items(f"{out}/items")
     make_accessories(f"{out}/accessories")

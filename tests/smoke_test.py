@@ -813,6 +813,259 @@ if st_adv is None:
 else:
     st_file.write_text(st_adv, encoding="utf-8")
 
+# v1.16.0 冒險第二彈：冒險裝備、愛心與體力、摔落傷害、料理、試煉、光芽、營火、時光倒流
+st_adv2 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_adv2) if st_adv2 else {}
+for k_ in ("adv", "gems", "quests", "daily"):
+    st0.pop(k_, None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.reload_adv()
+pet.bubble.hide(); pet.fan = None
+check(pet.adv["hp"] == 6 and pet.adv["hearts"] == 3 and pet.adv["bag"] == {}, "一開始要有 3 顆心、空的食材袋")
+# 冒險裝備：三隻角色、三種耳機都有三套衣服的圖
+for ch in ("gecko", "cat", "tooth"):
+    for o in ("cloak", "ranger", "snow"):
+        for acc in ("base", "overear", "wired"):
+            fol = d.SPRITE_DIR / ch / f"{acc}_{o}"
+            check((fol / "idle_0.png").exists() and (fol / "cheer_1.png").exists(), f"{ch} 缺少 {acc}_{o} 的圖")
+    check((d.SPRITE_DIR / ch / "base_cloak" / ("sleep_11.png" if ch == "tooth" else "sleep_1.png")).exists(), f"{ch} 斗篷缺睡覺圖")
+pet.finish_switch("gecko"); pet.bubble.hide()
+for o in ("cloak", "ranger", "snow"):
+    pet.set_outfit_mode(o)
+    frames_, st_ = pet.pick_frames()
+    check(pet.outfit == o and frames_ is not None, f"換不上 {o}")
+    pet.repaint()
+check(d.S["outfit_mode"] == "snow", "選的衣服沒有存起來")
+pet.set_outfit_mode("auto")
+pet.on_weather(10.0)
+check(pet.outfit == "snow", f"冒險風 10 度應該穿雪原毛裘，結果 {pet.outfit}")
+d.save_setting("ui_theme", "classic"); pet.refresh_outfit(react=False)
+check(pet.outfit == "long", "經典風天冷還是長袖")
+d.save_setting("ui_theme", "adventure"); pet.on_weather(25.0)
+check(pet.outfit == "short", "25 度要短袖")
+for aid in ("explorer_hat", "goggles", "horn", "torch", "taro_leaf", "lantern"):
+    check(aid in pet.acc_items, f"缺少冒險配件 {aid}")
+check(pet.acc_items["taro_leaf"]["pm"].height() > pet.acc_items["taro_leaf"]["pm"].width(), "芋頭葉雨傘要是長長的")
+# 料理組合
+check(d.cook(["fish", "herb"]) == "herb_fish" and d.cook(["herb", "mushroom", "mushroom"]) == "soup", "料理組合不對")
+check(d.cook(["cricket"]) == "roast_cricket" and d.cook(["cricket", "berry"]) == "dubious", "蟲子料理不對")
+check(d.cook(["berry", "fish", "mushroom", "potato"]) == "big_pot" and d.cook(["berry", "fish"]) == "mixed", "大鍋菜或什錦料理不對")
+check(d.cook(["honey"]) == "honey_candy" and d.cook(["potato", "honey"]) == "honey_potato" and d.cook([]) is None, "蜂蜜料理不對")
+check(all(not d.item_pm(f"dish_{k}").isNull() for k in d.DISHES) and all(not d.item_pm(f"ing_{k}").isNull() for k in d.INGREDIENTS),
+      "料理或食材圖片少了")
+check(all(not d.item_pm(n).isNull() for n in ("campfire_3", "cookpot_1", "sprout_1", "badge")), "營火、鍋子、光芽、徽章圖片少了")
+# 撿食材（離開電腦、專注時不撿）
+pet.next_forage, pet.focus, pet.state = 0, None, "idle"
+ing_ = pet.check_forage(now=time.time(), idle=0)
+check(ing_ in d.INGREDIENTS and pet.adv["bag"].get(ing_) == 1 and pet.fan is not None, "撿食材失敗")
+check(pet.check_forage(now=time.time(), idle=0) is None, "撿完要等一段時間才能再撿")
+pet.fan = None; pet.bubble.hide()
+pet.next_forage = 0
+check(pet.check_forage(now=time.time(), idle=999) is None, "離開電腦時不該撿食材")
+# 料理鍋：放食材 → 煮 → 吃
+pet.adv["bag"] = {"fish": 2, "herb": 1, "honey": 1, "potato": 1, "cricket": 1, "berry": 1}
+pet.save_adv()
+ck_ = d.CookDialog(pet); ck_.show(); app.processEvents()
+check(ck_.add("fish") and ck_.add("fish") and ck_.add("herb") and not ck_.add("fish") and not ck_.add("mushroom"), "放食材進鍋子不對")
+dish_ = ck_.start_cook(instant=True)
+check(dish_ == "herb_fish" and pet.adv["bag"].get("fish", 0) == 0 and pet.adv["dishes"]["herb_fish"] == [3]
+      and "herb_fish" in pet.adv["recipes"], f"煮出來的料理不對 {dish_} {pet.adv}")
+check("腳步輕快" in pet.dish_effect_text("herb_fish") and "15 分鐘" in pet.dish_effect_text("herb_fish"), pet.dish_effect_text("herb_fish"))
+ck_.repaint()
+pet.adv["hp"] = 1
+check(ck_.eat("herb_fish") and pet.adv["hp"] == 6 and pet.buff_on("speed") and "herb_fish" not in pet.adv["dishes"], "吃料理沒有補血或效果")
+check(json.loads(st_file.read_text(encoding="utf-8"))["adv"]["hp"] == 6, "愛心沒有存起來")
+ck_.add("honey"); ck_.add("potato")
+ck_.start_cook()
+for _ in range(40):
+    if not ck_.timer.isActive():
+        break
+    ck_._anim()
+check(ck_.result == "honey_potato" and not ck_.timer.isActive(), "料理鍋動畫煮完沒有結果")
+ck_.keep()
+check(pet.adv["dishes"].get("honey_potato") == [2], "先收著的料理不見了")
+ck_.close()
+# 角色的口味：齒吃甜的會發抖；小咪最愛魚
+pet.finish_switch("tooth"); pet.bubble.hide()
+check(pet.eat("honey_potato") and pet.state == "shiver" and "蛀牙" in pet.bubble.text, "齒吃甜的要發抖")
+pet.finish_switch("cat"); pet.bubble.hide()
+aff0 = pet.affection()
+pet.adv["dishes"] = {"roast_fish": [2]}
+check(pet.eat("roast_fish") and pet.affection() == aff0 + 3, "小咪吃魚沒有加親密度")
+check(not pet.eat("roast_fish"), "沒有料理還能吃")
+# 大鍋菜：補滿＋金色愛心；受傷先扣金色愛心
+pet.adv["dishes"] = {"big_pot": [4]}
+pet.adv["hp"] = 2
+pet.eat("big_pot")
+check(pet.adv["hp"] == 6 and pet.adv["extra"] == 4, f"大鍋菜沒有補滿或沒有金色愛心 {pet.adv}")
+pet.state = "idle"
+pet.hurt(1)
+check(pet.adv["hp"] == 6 and pet.adv["extra"] == 3 and pet.dizzy > 0, "受傷要先扣金色愛心")
+pet.repaint()
+pet.adv["extra"] = 0
+# 摔落傷害：關掉滑翔翼從最上面掉下來 → 少心、頭暈、塵土
+d.save_setting("glider_enabled", False)
+geo_ = pet.screen_geo()
+pet.dizzy, pet.state, pet.trail = 0, "idle", []
+pet.bubble.hide()
+pet.move(geo_.center().x(), geo_.top())
+pet.set_state("fall")
+hp0 = pet.adv["hp"]
+for _ in range(400):
+    pet.tick()
+    if pet.state != "fall":
+        break
+check(pet.adv["hp"] == hp0 - 1 and pet.dust > 0 and pet.dizzy > 0, f"從很高摔下來沒有受傷 {hp0}->{pet.adv['hp']}")
+check(pet.bubble.isVisible() and pet.bubble.on_click is not None, "受傷時要能點對話框倒轉時間")
+pet.repaint()
+check(pet.landing_damage(geo_.height() * 0.3, geo_.height()) == 0, "低的地方掉下來不該受傷")
+# 時光倒流：回到 5 秒前（空中），剛剛那一下不算
+check(pet.start_rewind() and pet.rewind is not None, "時光倒流沒有開始")
+pet.repaint()
+for _ in range(400):
+    pet.tick()
+    if pet.rewind is None:
+        break
+check(pet.rewind is None and pet.adv["hp"] == hp0 and pet.y() < geo_.top() + 60 and pet.state == "fall",
+      f"時光倒流沒有回到高處或傷沒有恢復 {pet.adv['hp']} {pet.y()}")
+for _ in range(400):
+    pet.tick()
+    if pet.state != "fall":
+        break
+check(not d.Pet.start_rewind(type("P", (), {"rewind": None, "hatch": None, "trail": [], "state": "idle"})()),
+      "沒有紀錄時不能倒轉")
+# 體力：滑翔用掉體力，用完收起滑翔翼；斗篷、精力料理比較省
+d.save_setting("glider_enabled", True)
+pet.outfit = "none"
+pet.adv["buffs"] = {}
+k0 = pet.stamina_drain()
+pet.outfit = "cloak"
+check(abs(pet.stamina_drain() - k0 * 0.6) < 1e-9, "斗篷沒有省體力")
+pet.adv["buffs"]["stamina"] = time.time() + 60
+check(abs(pet.stamina_drain() - k0 * 0.3) < 1e-9, "精力料理沒有省體力")
+pet.adv["buffs"].pop("stamina")
+pet.outfit = "none"
+pet.adv["hp"] = 6
+pet.move(geo_.center().x(), geo_.top() + 10)
+pet.state, pet.gliding, pet.stamina, pet.vy = "fall", True, 0.001, 4
+pet.tick()
+check(not pet.gliding and pet.stamina == 0, "體力用完要收起滑翔翼")
+pet.repaint()
+for _ in range(400):
+    pet.tick()
+    if pet.state != "fall":
+        break
+for _ in range(80):
+    pet.tick()
+check(pet.stamina > 0.99, f"落地後體力要補回來 {pet.stamina}")
+# 累倒與叫醒
+pet.adv["hp"], pet.state = 1, "idle"
+pet.bubble.hide()
+pet.hurt(1)
+check(pet.state == "faint" and pet.adv["hp"] == 0, "愛心用完要累倒")
+check(pet.pick_frames()[0] is not None, "累倒找不到圖")
+pet.repaint()
+check(not pet.do_action("groom"), "累倒時不能做招牌動作")
+pet.petted()
+check(pet.state == "happy" and pet.adv["hp"] == 2, "摸頭要能叫醒")
+# 愛心自己恢復；天冷沒穿暖會發抖
+pet.adv["hp"], pet.regen_acc = 4, 0
+d.save_setting("heart_regen_minutes", 2)
+pet.check_life(); pet.check_life()
+check(pet.adv["hp"] == 5, "愛心沒有自己恢復")
+pet.temperature, pet.outfit, pet.cold_said, pet.focus, pet.state = 8.0, "short", 0, None, "idle"
+pet.bubble.hide()
+pet.check_life()
+check(pet.shiver > 0 and pet.bubble.isVisible(), "天冷沒穿暖沒有發抖")
+pet.repaint()
+pet.shiver, pet.cold_said, pet.outfit = 0, 0, "snow"
+pet.check_life()
+check(pet.shiver == 0, "穿毛裘不該發抖")
+pet.temperature = 25.0
+# 今日試煉 → 徽章 → 換能力
+pet.adv["badges"], pet.adv["trial_date"] = 3, ""
+pet.save_adv()
+td_ = pet.open_trial()
+check(td_ is not None and len(td_.qs) == 3, "今日試煉打不開或題數不對")
+if td_ is not None:
+    for _ in range(len(td_.qs)):
+        q_ = td_.qs[td_.i]
+        td_.choose(q_["opts"].index(q_["answer"]))
+        td_.next_q()
+check(pet.adv["badges"] == 4 and pet.trial_done_today() and pet.fan is not None, "試煉通過沒有給徽章")
+check(pet.open_trial() is None, "一天只能試煉一次")
+ud_ = d.UpgradeDialog(pet); ud_.show(); app.processEvents()
+check(ud_.heart_btn.isEnabled() and ud_.stam_btn.isEnabled(), "徽章夠了要能換")
+ud_.pick("heart")
+check(pet.adv["hearts"] == 4 and pet.adv["hp"] == 8 and pet.adv["badges"] == 0, "換愛心上限失敗")
+check(not pet.upgrade("stamina"), "徽章不夠還能換")
+pet.adv["badges"] = 4
+check(pet.upgrade("stamina") and pet.adv["stamina"] == 1 and pet.glide_ticks() > d.GLIDE_SECONDS * d.FPS, "換體力失敗")
+check(not pet.finish_trial(1, 3) and pet.adv["badges"] == 0, "答錯太多不該給徽章")
+pet.fan = None; pet.bubble.hide()
+# 迷路的光芽
+pet.next_seed, pet.seed = 0, None
+sd_ = pet.check_seeds(now=time.time(), idle=0)
+check(sd_ is not None and sd_.isVisible(), "光芽沒有出現")
+if sd_ is not None:
+    sd_.repaint()
+    g0, n0 = d.gems(), pet.adv["seeds"]
+    sd_.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+    check(pet.adv["seeds"] == n0 + 1 and d.gems() == g0 + 3, "收集光芽沒有加數量或晶石")
+    for _ in range(25):
+        if pet.seed is None:
+            break
+        sd_.tick()
+    check(pet.seed is None, "收集完光芽要消失")
+check(pet.check_seeds(now=time.time(), idle=0) is None, "光芽要隔一段時間才會再出現")
+check(d.seed_title(10) == "尋寶新手" and d.seed_title(0) == "", "光芽稱號不對")
+pet.fan = None; pet.bubble.hide()
+# 營火：晚上睡覺時出現，白天或醒來收起來
+pet.state, pet.idle_time = "sleep", d.SLEEP_AFTER * d.FPS + 10
+check(pet.check_campfire(d.datetime.datetime(2026, 12, 21, 22, 30)) and pet.campfire.isVisible(), "晚上睡覺沒有營火")
+pet.campfire.tick(); pet.campfire.repaint()
+pet.choose_next()
+check(pet.state in ("sleep", "idle"), "有營火時不該亂跑")
+check(not pet.check_campfire(d.datetime.datetime(2026, 12, 21, 14, 0)) and pet.campfire is None, "白天要把營火收起來")
+pet.state = "sleep"
+pet.check_campfire(d.datetime.datetime(2026, 12, 21, 23, 0))
+pet.idle_time = 0
+check(not pet.check_campfire(d.datetime.datetime(2026, 12, 21, 23, 0)), "醒來要收起營火")
+# 遊俠皮甲：任務多 3 晶石
+st0 = json.loads(st_file.read_text(encoding="utf-8"))
+st0.pop("quests", None)
+st0["gems"] = 0
+st0["water"] = {"date": today_.isoformat(), "cups": 4}
+st0["daily"] = {"date": today_.isoformat(), "pet": 5, "gift": 1}
+st0["jlpt_shown"] = today_.isoformat()
+st0.setdefault("focus_stats", {})[today_.isoformat()] = {"rounds": 2, "minutes": 50}
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.outfit = "ranger"
+pet.check_quests(announce=False)
+check(d.gems() == 3 * (d.QUEST_REWARD + 3) + d.QUEST_BONUS, f"遊俠皮甲的任務加成不對 {d.gems()}")
+# 選單、冒險日誌
+menu_ = d.build_menu(pet)
+am_ = next((a.menu() for a in menu_.actions() if a.text().startswith("冒險（")), None)
+check(am_ is not None and any(t.text().startswith("料理鍋") for t in am_.actions())
+      and any("今日試煉" in t.text() for t in am_.actions()) and any("時光倒流" in t.text() for t in am_.actions()),
+      "選單缺少冒險子選單")
+outm = next(a.menu() for a in menu_.actions() if a.text() == "衣服")
+check(sum(1 for a in outm.actions() if a.text().split("：")[0] in ("旅人斗篷", "遊俠皮甲", "雪原毛裘")) == 3, "衣服選單缺少冒險裝備")
+qd_ = d.QuestDialog(pet); qd_.show(); app.processEvents()
+check("試煉徽章" in qd_.adv_label.text() and "料理圖鑑" in qd_.adv_label.text(), "冒險日誌沒有顯示愛心、徽章、圖鑑")
+qd_.close()
+check("愛心" in pet.status_text(), "狀態列沒有愛心")
+d.save_setting("heart_regen_minutes", 5)
+pet.set_outfit_mode("none")
+pet.fan = None; pet.bubble.hide(); pet.dizzy = 0; pet.hud_t = 0
+pet.state = "idle"
+pet.finish_switch("gecko")
+if st_adv2 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_adv2, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc

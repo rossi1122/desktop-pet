@@ -168,5 +168,65 @@
    27
   ],
   "added": "2026-12-21"
+ },
+ {
+  "id": "explorer_hat",
+  "name": "皮革探險帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "goggles",
+  "name": "旅行護目鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "horn",
+  "name": "旅人角笛",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "torch",
+  "name": "火把",
+  "slot": "hand",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "taro_leaf",
+  "name": "芋頭葉雨傘",
+  "slot": "hand",
+  "pivot": [
+   17,
+   53
+  ],
+  "added": "2026-12-21"
+ },
+ {
+  "id": "lantern",
+  "name": "提燈",
+  "slot": "hand",
+  "pivot": [
+   16,
+   2
+  ],
+  "added": "2026-12-21"
  }
 ]

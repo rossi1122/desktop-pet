@@ -32,10 +32,11 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
-                           QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage)
+                           QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
+                           QRadialGradient)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
-                               QScrollArea, QFrame, QFileDialog)
+                               QScrollArea, QFrame, QFileDialog, QGridLayout)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -104,6 +105,20 @@ DEFAULT_SETTINGS = {
     "_glider 說明": "把寵物從高處放開時，會撐開原創的條紋滑翔翼慢慢飄下來",
     "quests_enabled": True,
     "_quests 說明": "冒險日誌：每天 3 個小任務（喝水、專注、摸頭、單字、禮物），完成拿晶石，可以在晶石商店換配件",
+    "hearts_enabled": True,
+    "_hearts 說明": "愛心與體力：從很高的地方摔下來會少半顆心、愛心用完會累倒休息；滑翔會用掉體力；吃料理可以補",
+    "heart_regen_minutes": 5,
+    "_heart_regen_minutes 說明": "每幾分鐘自己恢復半顆心",
+    "cold_temp": 15,
+    "_cold_temp 說明": "低於這個溫度算「天冷」：冒險風的自動穿衣會換上雪原毛裘，沒穿保暖衣服又沒吃暖呼呼的料理會發抖",
+    "forage_enabled": True,
+    "forage_minutes": 25,
+    "_forage 說明": "散步時大約每 25 分鐘撿到一個食材（蘑菇、紅莓、香草、河魚、蜂蜜、地瓜、蟋蟀），可以放進料理鍋",
+    "seeds_enabled": True,
+    "seed_minutes": 40,
+    "_seeds 說明": "桌面邊邊偶爾冒出會發光的小芽（迷路的光芽），點一下收集；專注模式、全螢幕、離開電腦時不會出現",
+    "campfire_enabled": True,
+    "_campfire 說明": "晚上 9 點到早上 5 點寵物睡覺時，旁邊會升起營火（點營火可以煮東西）",
     "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送)，也可以從右鍵 → 切換角色 → 換場動畫 選",
     "size": 192,
     "pixel_art": True,
@@ -538,16 +553,27 @@ def mark_seen():
 
 
 # ======================= 天氣 → 衣服 =======================
-OUTFIT_NAMES = {"auto": "依溫度自動", "short": "短袖", "long": "長袖", "none": "不穿"}
+OUTFIT_NAMES = {"auto": "依溫度自動", "short": "短袖", "long": "長袖", "none": "不穿",
+                "cloak": "旅人斗篷", "ranger": "遊俠皮甲", "snow": "雪原毛裘"}
+ADVENTURE_OUTFITS = {             # 冒險裝備的套裝效果
+    "cloak": "滑翔時體力少用 40%、飄得更慢",
+    "ranger": "更常撿到食材、發現光芽；每個任務多 3 晶石",
+    "snow": "天冷不會發抖、冷天愛心恢復快一倍",
+}
 WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
                "&current=temperature_2m&timezone=Asia%2FTaipei")
 
 
-def outfit_for_temp(temp, threshold=None):
+def outfit_for_temp(temp, threshold=None, cold=None):
     if temp is None:
         return "none"
     threshold = S["temp_threshold"] if threshold is None else threshold
-    return "short" if temp >= threshold else "long"
+    cold = float(S["cold_temp"]) if cold is None else cold
+    if temp >= threshold:
+        return "short"
+    if adventure() and temp < cold:              # 冒險風：天冷換上雪原毛裘（像遊戲裡的禦寒衣物）
+        return "snow"
+    return "long"
 
 
 def fetch_temperature():
@@ -3114,11 +3140,22 @@ class QuestDialog(MovableCard):
         row.addWidget(self.gem_label)
         row.addStretch()
         lay.addLayout(row)
+        a = pet.adv
+        title = seed_title(int(a["seeds"]))
+        self.adv_label = QLabel(
+            (f"愛心 <span style='color:#C8414B;'>{hearts_text(a)}</span>　體力 {a['stamina']} 段<br>" if S["hearts_enabled"] else "")
+            + f"試煉徽章 {a['badges']} / {BADGES_PER_UPGRADE}　光芽 {a['seeds']} 顆" + (f"（{title}）" if title else "")
+            + f"<br>料理圖鑑 {len([k for k in a['recipes'] if k in DISHES])} / {len(DISHES)} 道")
+        self.adv_label.setTextFormat(Qt.RichText)
+        self.adv_label.setStyleSheet("font-size: 13px; color:#4E4632;")
+        lay.addWidget(self.adv_label)
         shop = QPushButton("晶石商店")
         shop.clicked.connect(lambda: (self.accept(), show_dialog(ShopDialog(pet))))
+        pot = QPushButton("料理鍋")
+        pot.clicked.connect(lambda: (self.accept(), show_dialog(CookDialog(pet))))
         close = secondary(QPushButton("關閉"))
         close.clicked.connect(self.reject)
-        button_row(lay, shop, close)
+        button_row(lay, shop, pot, close)
 
 
 class ShopDialog(MovableCard):
@@ -3246,13 +3283,13 @@ def make_quiz(words, bank, n):
 
 
 class QuizDialog(MovableCard):
-    def __init__(self, pet, words):
+    def __init__(self, pet, words, n=None, title="本週日語考卷", icon=None):
         super().__init__(None)
         self.pet = pet
         bank = jlpt_words() or words
-        self.qs = make_quiz(words, bank, int(S["jlpt_quiz_questions"]))
+        self.qs = make_quiz(words, bank, int(n or S["jlpt_quiz_questions"]))
         self.i, self.score, self.wrong = 0, 0, []
-        self.lay = dialog_frame(self, "本週日語考卷", pet_icon_pixmap(pet), 440)
+        self.lay = dialog_frame(self, title, icon or pet_icon_pixmap(pet), 440)
         self.progress = QLabel()
         self.progress.setStyleSheet("color:#8A6A5E;")
         self.lay.addWidget(self.progress)
@@ -3404,6 +3441,441 @@ def gems():
     return int(load_json(STATE_FILE, {}).get("gems", 0))
 
 
+# ======================= 冒險第二彈：愛心、體力、料理、試煉、光芽、營火 =======================
+# 機制參考三款遊戲的「玩法類型」（愛心容器、體力圈、摔落傷害、料理組合、每日試煉、收集品、營火、倒轉時間），
+# 名稱、圖案、配色全部原創；不用任何角色、道具名稱、紋章或音效。
+ADV_DEFAULT = {"hp": 6, "hearts": 3, "stamina": 0, "extra": 0, "badges": 0, "trial_date": "",
+               "seeds": 0, "bag": {}, "dishes": {}, "recipes": [], "buffs": {}}
+MAX_HEARTS, MAX_STAMINA, BADGES_PER_UPGRADE = 10, 5, 4
+GLIDE_SECONDS = 7.0                       # 體力 0 段時可以滑翔幾秒，每升一段 +30%
+POT_MAX = 5                               # 一次最多放 5 個食材
+INGREDIENTS = {"mushroom": "林間蘑菇", "berry": "紅莓", "herb": "香草", "fish": "河魚",
+               "honey": "蜂蜜", "potato": "地瓜", "cricket": "蟋蟀"}
+BUFFS = {"speed": "腳步輕快", "warm": "暖呼呼", "glow": "閃閃發光", "stamina": "精力充沛"}
+BUFF_DESC = {"speed": "走路變快", "warm": "不怕冷", "glow": "全身亮晶晶", "stamina": "滑翔體力少用一半"}
+DISHES = {        # id: (名稱, 每個食材補幾個半顆心, 效果, 每個食材幾分鐘)
+    "skewer":        ("蘑菇串燒", 2, None, 0),
+    "roast_fish":    ("烤河魚", 2, None, 0),
+    "roast_potato":  ("烤地瓜", 2, None, 0),
+    "roast_berry":   ("烤紅莓", 1, None, 0),
+    "honey_candy":   ("蜂蜜糖", 2, None, 0),
+    "herb_tea":      ("香草茶", 1, "warm", 3),
+    "herb_fish":     ("香草烤魚", 2, "speed", 5),
+    "soup":          ("香草蘑菇湯", 2, "warm", 5),
+    "honey_potato":  ("蜜地瓜", 2, "stamina", 5),
+    "berry_honey":   ("蜂蜜燉莓果", 1, "glow", 5),
+    "roast_cricket": ("烤蟋蟀", 1, None, 0),
+    "big_pot":       ("冒險家大鍋菜", 0, "hearty", 0),
+    "mixed":         ("什錦料理", 2, None, 0),
+    "dubious":       ("黑漆漆的料理", 0, None, 0),
+}
+FAVORITE_DISH = {"gecko": {"roast_cricket"}, "cat": {"roast_fish", "herb_fish"}, "tooth": {"herb_tea"}}
+SWEET_DISH = {"honey_candy", "berry_honey", "honey_potato"}
+SEED_TITLES = [(1, "光芽見習生"), (10, "尋寶新手"), (30, "光芽收集家"), (60, "森林的好朋友"), (100, "傳說的尋寶者")]
+_ITEM_PM = {}
+
+
+def item_pm(name, size=None):
+    """sprites/items 裡的小圖（食材、料理、營火…），放大時保持像素感"""
+    key = (name, size)
+    if key not in _ITEM_PM:
+        pm = QPixmap(str(CHEST_DIR / f"{name}.png"))
+        if size and not pm.isNull():
+            pm = pm.scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
+        _ITEM_PM[key] = pm
+    return _ITEM_PM[key]
+
+
+def adv_state(st=None):
+    st = st if st is not None else load_json(STATE_FILE, {})
+    a = json.loads(json.dumps(ADV_DEFAULT))
+    a.update(st.get("adv", {}))
+    return a
+
+
+def cook(ings):
+    """把食材下鍋 → 料理 id。順序不重要；蟲子和一般食物混在一起會失敗（黑漆漆的料理）"""
+    ings = [i for i in ings if i in INGREDIENTS]
+    if not ings:
+        return None
+    kinds = set(ings)
+    if "cricket" in kinds:
+        return "roast_cricket" if kinds == {"cricket"} else "dubious"
+    if len(kinds) >= 4:
+        return "big_pot"
+    for need, dish in (({"fish", "herb"}, "herb_fish"), ({"mushroom", "herb"}, "soup"),
+                       ({"potato", "honey"}, "honey_potato"), ({"berry", "honey"}, "berry_honey")):
+        if need <= kinds:
+            return dish
+    if len(kinds) == 1:
+        return {"mushroom": "skewer", "fish": "roast_fish", "potato": "roast_potato", "berry": "roast_berry",
+                "honey": "honey_candy", "herb": "herb_tea"}[ings[0]]
+    return "mixed"
+
+
+def hearts_text(a):
+    full, half = divmod(int(a["hp"]), 2)
+    empty = int(a["hearts"]) - full - half
+    return "♥" * full + ("♡" if half else "") + "·" * max(0, empty) + (" ＋" + "♥" * (int(a["extra"]) // 2) if a["extra"] else "")
+
+
+def heart_pixmap(size=32):
+    """像素愛心圖示（升級時舉起來）"""
+    rows = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
+    img = QImage(9, 8, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            if ch == "1":
+                img.setPixelColor(c + 1, r + 1, QColor(222, 58, 70))
+    for x, y in ((2, 2), (3, 2)):
+        img.setPixelColor(x, y, QColor(255, 220, 220))
+    return QPixmap.fromImage(img).scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
+
+
+def stamina_pixmap(size=32):
+    """體力圈圖示"""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    w = size * 0.16
+    p.setPen(QPen(QColor(40, 34, 28, 200), w))
+    p.drawEllipse(QRectF(w, w, size - 2 * w, size - 2 * w))
+    p.setPen(QPen(QColor(240, 204, 92), w * 0.7, Qt.SolidLine, Qt.FlatCap))
+    p.drawArc(QRectF(w, w, size - 2 * w, size - 2 * w), 90 * 16, -300 * 16)
+    p.end()
+    return pm
+
+
+def seed_title(n):
+    t = ""
+    for k, name in SEED_TITLES:
+        if n >= k:
+            t = name
+    return t
+
+
+class GlowSeed(QWidget):
+    """迷路的光芽：在桌面邊邊一閃一閃，點一下收集；4 分鐘沒點就消失"""
+    LIFE = 4 * 60 * FPS
+
+    def __init__(self, pet, pos=None):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.pet = pet
+        self.sz = 16 * max(2, round(SIZE / 40))
+        self.setFixedSize(self.sz, self.sz)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("咦？這裡有東西在發光…")
+        self.t, self.popped = 0, 0
+        geo = pet.screen_geo()
+        if pos is None:
+            spots = [(random.randint(geo.left(), geo.right() - self.sz), geo.bottom() - self.sz + 1),   # 地上
+                     (geo.left() + 4, random.randint(geo.top() + 40, geo.bottom() - self.sz)),          # 左邊
+                     (geo.right() - self.sz - 4, random.randint(geo.top() + 40, geo.bottom() - self.sz)),  # 右邊
+                     (random.choice([geo.left() + 4, geo.right() - self.sz - 4]), geo.top() + 4)]        # 角落
+            far = [s for s in spots if abs(s[0] - pet.x()) > SIZE * 2] or spots
+            pos = random.choice(far)
+        self.move(int(pos[0]), int(pos[1]))
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+
+    def tick(self):
+        self.t += 1
+        if self.popped:
+            self.popped += 1
+            if self.popped > 18:
+                self.remove()
+                return
+        elif self.t > self.LIFE:
+            self.remove()
+            return
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        k = 1.0 - (self.popped / 18 if self.popped else 0)
+        fade = min(1.0, (self.LIFE - self.t) / (FPS * 3)) if not self.popped else 1.0
+        p.setOpacity(max(0.0, min(1.0, k * fade)))
+        if not self.popped:
+            pm = item_pm(f"sprout_{(self.t // 12) % 2}", self.sz)
+            if not pm.isNull():
+                p.drawPixmap(0, int(-math.sin(self.t * 0.08) * self.sz * 0.04), pm)
+        p.setPen(QPen(QColor(255, 236, 140), max(1, self.sz // 16)))
+        for i in range(3):                                           # 小星光
+            ph = (self.t * 0.05 + i * 2.1)
+            r = self.sz * (0.2 + 0.25 * self.popped / 18 if self.popped else 0.32)
+            x = self.sz / 2 + math.cos(ph) * r
+            y = self.sz * 0.35 + math.sin(ph) * r * 0.6
+            s = self.sz * 0.05 * (1 + (self.t // 6 + i) % 2)
+            p.drawLine(QPointF(x - s, y), QPointF(x + s, y))
+            p.drawLine(QPointF(x, y - s), QPointF(x, y + s))
+        p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton or self.popped:
+            return
+        self.popped = 1
+        self.pet.collect_seed()
+
+    def remove(self):
+        self.timer.stop()
+        if self.pet.seed is self:
+            self.pet.seed = None
+        self.close()
+        self.deleteLater()
+
+
+class Campfire(QWidget):
+    """晚上睡覺時旁邊的營火：火焰跳動＋暖暖的光，點一下可以煮東西"""
+    def __init__(self, pet):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.pet = pet
+        self.cs = 32 * max(2, min(3, round(SIZE / 64) + 1))
+        self.setFixedSize(self.cs, self.cs)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("營火（點一下在火邊煮東西）")
+        self.t = 0
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+        self.place()
+
+    def place(self):
+        geo = self.pet.screen_geo()
+        right = self.pet.x() + SIZE + self.cs < geo.right()
+        x = self.pet.x() + SIZE - self.cs // 6 if right else self.pet.x() - self.cs + self.cs // 6
+        self.move(int(x), geo.bottom() - self.cs + 1)
+
+    def tick(self):
+        self.t += 1
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        glow = QRadialGradient(QPointF(self.cs / 2, self.cs * 0.7), self.cs * 0.5)
+        a = 70 + int(20 * math.sin(self.t * 0.15))
+        glow.setColorAt(0, QColor(255, 180, 80, a))
+        glow.setColorAt(1, QColor(255, 140, 40, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(self.cs / 2, self.cs * 0.7), self.cs * 0.5, self.cs * 0.42)
+        pm = item_pm(f"campfire_{(self.t // 5) % 4}", self.cs)
+        if not pm.isNull():
+            p.drawPixmap(0, 0, pm)
+        p.setBrush(QColor(255, 200, 90, 200))
+        for i in range(3):                                          # 往上飄的火星
+            ph = (self.t + i * 23) % 70
+            p.drawEllipse(QPointF(self.cs * (0.4 + 0.1 * i) + math.sin(ph * 0.2) * 3, self.cs * 0.35 - ph * self.cs / 120),
+                          self.cs / 40 + 0.5, self.cs / 40 + 0.5)
+        p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            show_dialog(CookDialog(self.pet))
+
+    def remove(self):
+        self.timer.stop()
+        self.close()
+        self.deleteLater()
+
+
+class CookDialog(MovableCard):
+    """料理鍋：從食材袋挑最多 5 個下鍋 → 煮出料理 → 馬上吃或收進料理袋；還有料理圖鑑"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        self.pot = []
+        self.result = None
+        lay = dialog_frame(self, "料理鍋<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"挑 1～{POT_MAX} 個食材下鍋，試試看會煮出什麼</span>", item_pm("cookpot_0", 64), 440)
+        self.scroll = FitScroll(QWidget(), 0.62)
+        lay.addWidget(self.scroll, 1)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._anim)
+        self.anim_t = 0
+        self.refresh()
+
+    def _icon_btn(self, pm, text, slot, enabled=True):
+        b = QPushButton(text)
+        b.setIcon(QIcon(pm))
+        b.setIconSize(QSize(28, 28))
+        b.setEnabled(enabled)
+        b.setStyleSheet("QPushButton { padding: 4px 10px; font-size: 13px; }")
+        b.clicked.connect(slot)
+        return b
+
+    def refresh(self):
+        """每次都換一張新的內容（舊的整張丟掉），版面才不會被擠壞"""
+        pos = self.scroll.verticalScrollBar().value()
+        self.box = QWidget()
+        self.box.setObjectName("cookbox")
+        self.box.setStyleSheet("QWidget#cookbox { background: transparent; }")
+        self.v = QVBoxLayout(self.box)
+        self.v.setContentsMargins(0, 0, 6, 0)
+        self.v.setSpacing(6)
+        a = self.pet.adv
+        bag = a["bag"]
+        self.ing_btns = {}
+        self.v.addWidget(QLabel("<b>食材袋</b>"))
+        grid = QGridLayout()
+        left = {k: bag.get(k, 0) - self.pot.count(k) for k in INGREDIENTS}
+        for n, (k, name) in enumerate(INGREDIENTS.items()):
+            b = self._icon_btn(item_pm(f"ing_{k}", 28), f"{name} ×{left[k]}", lambda _=False, kk=k: self.add(kk),
+                               left[k] > 0 and len(self.pot) < POT_MAX and self.result is None)
+            self.ing_btns[k] = b
+            grid.addWidget(b, n // 2, n % 2)
+        self.v.addLayout(grid)
+        if not any(bag.values()):
+            tip = QLabel("食材袋是空的。散步時會撿到食材，收集光芽也有機會拿到喔！")
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color:#6A5A40; font-size: 13px;")
+            self.v.addWidget(tip)
+        row = QHBoxLayout()
+        self.pot_label = QLabel()
+        self.pot_label.setPixmap(item_pm(f"cookpot_{(self.anim_t // 4) % 2}", 56))
+        row.addWidget(self.pot_label)
+        names = "、".join(INGREDIENTS[k] for k in self.pot) or "（還沒放東西）"
+        lab = QLabel(f"鍋子裡：{names}")
+        lab.setWordWrap(True)
+        row.addWidget(lab, 1)
+        self.v.addLayout(row)
+        if self.result:
+            dish = self.result
+            name, heal, eff, mins = DISHES[dish]
+            r = QHBoxLayout()
+            ic = QLabel()
+            ic.setPixmap(item_pm(f"dish_{dish}", 48))
+            r.addWidget(ic)
+            r.addWidget(QLabel(f"<b>煮好了：「{name}」</b><br><span style='color:#6A5A40;'>{self.pet.dish_effect_text(dish)}</span>"), 1)
+            self.v.addLayout(r)
+            eat = QPushButton(f"給{char_name(self.pet.character)}吃")
+            eat.clicked.connect(lambda: self.eat(dish))
+            keep = secondary(QPushButton("先收進料理袋"))
+            keep.clicked.connect(self.keep)
+            button_row(self.v, eat, keep)
+        else:
+            self.cook_btn = QPushButton("開始料理！")
+            self.cook_btn.setEnabled(bool(self.pot) and not self.timer.isActive())
+            self.cook_btn.clicked.connect(self.start_cook)
+            empty = secondary(QPushButton("把食材拿出來"))
+            empty.setEnabled(bool(self.pot) and not self.timer.isActive())
+            empty.clicked.connect(self.clear_pot)
+            button_row(self.v, self.cook_btn, empty)
+        dishes = {k: v for k, v in a["dishes"].items() if v and k in DISHES}
+        if dishes:
+            self.v.addWidget(QLabel("<b>料理袋</b>"))
+            for k, n in dishes.items():
+                self.v.addWidget(self._icon_btn(item_pm(f"dish_{k}", 28), f"吃「{DISHES[k][0]}」（還有 {len(n)} 份）",
+                                                lambda _=False, kk=k: self.eat(kk, from_bag=True)))
+        found = [k for k in DISHES if k in a["recipes"]]
+        book = QLabel(f"<b>料理圖鑑</b>　已發現 {len(found)} / {len(DISHES)} 道<br>"
+                      + "<span style='color:#6A5A40; font-size:13px;'>"
+                      + "、".join(DISHES[k][0] if k in found else "？？？" for k in DISHES) + "</span>")
+        book.setWordWrap(True)
+        self.v.addWidget(book)
+        self.scroll.setWidget(self.box)                # 舊的內容由 QScrollArea 自己刪掉
+        self.scroll.viewport().setAutoFillBackground(False)
+        self.scroll.updateGeometry()
+        self.scroll.verticalScrollBar().setValue(pos)
+
+    def add(self, ing):
+        if self.result or len(self.pot) >= POT_MAX or self.pet.adv["bag"].get(ing, 0) <= self.pot.count(ing):
+            return False
+        self.pot.append(ing)
+        self.refresh()
+        return True
+
+    def clear_pot(self):
+        self.pot = []
+        self.refresh()
+
+    def start_cook(self, instant=False):
+        if not self.pot or self.result:
+            return None
+        if instant:
+            return self.finish_cook()
+        self.anim_t = 0
+        self.timer.start(70)
+        self.refresh()
+        return None
+
+    def _anim(self):
+        if not self.timer.isActive():
+            return
+        self.anim_t += 1
+        self.pot_label.setPixmap(item_pm(f"cookpot_{(self.anim_t // 2) % 2}", 56))
+        self.pot_label.setContentsMargins(int(3 * math.sin(self.anim_t * 1.3)), 0, 0, 0)   # 鍋子咕嘟咕嘟抖
+        if self.anim_t >= 18:
+            self.timer.stop()
+            self.finish_cook()
+
+    def finish_cook(self):
+        self.result = self.pet.cook_now(self.pot)
+        self.pot = []
+        self.refresh()
+        return self.result
+
+    def keep(self):
+        self.result = None
+        self.refresh()
+
+    def eat(self, dish, from_bag=False):
+        ok = self.pet.eat(dish)
+        if ok and not from_bag:
+            self.result = None
+        self.refresh()
+        return ok
+
+
+class TrialDialog(QuizDialog):
+    """今日試煉：古老石室裡的 3 道日語題，答對 2 題以上拿到一個試煉徽章（一天一次）"""
+    def __init__(self, pet):
+        today = datetime.date.today()
+        words = words_for_week(today) or (jlpt_words() or [])[:21]
+        super().__init__(pet, words, 3, "今日試煉<br><span style='font-size:13px; font-weight:normal;'>"
+                                        "答對 2 題以上，就能拿到試煉徽章</span>", item_pm("badge", 64))
+
+    def finish(self):
+        self.pet.finish_trial(self.score, len(self.qs))
+        self.accept()
+
+
+class UpgradeDialog(MovableCard):
+    """集滿 4 個試煉徽章 → 換「愛心上限 +1」或「體力 +1 段」"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        a = pet.adv
+        lay = dialog_frame(self, f"試煉徽章 {a['badges']} 個<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"每 {BADGES_PER_UPGRADE} 個可以換一次能力</span>", item_pm("badge", 64), 400)
+        self.heart_btn = QPushButton(f"愛心上限 +1（現在 {a['hearts']} 顆）")
+        self.heart_btn.setEnabled(a["badges"] >= BADGES_PER_UPGRADE and a["hearts"] < MAX_HEARTS)
+        self.heart_btn.clicked.connect(lambda: self.pick("heart"))
+        self.stam_btn = QPushButton(f"體力 +1 段（現在 {a['stamina']} 段）")
+        self.stam_btn.setEnabled(a["badges"] >= BADGES_PER_UPGRADE and a["stamina"] < MAX_STAMINA)
+        self.stam_btn.clicked.connect(lambda: self.pick("stamina"))
+        lay.addWidget(self.heart_btn)
+        lay.addWidget(self.stam_btn)
+        close = secondary(QPushButton("之後再換"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+
+    def pick(self, kind):
+        ok = self.pet.upgrade(kind)
+        self.accept()
+        return ok
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -3513,6 +3985,18 @@ class Pet(QWidget):
         self.hearts = []
         self.fan = None                                    # 獲得寶物的演出
         self.gliding, self.glide_ok, self.dust = False, False, 0   # 滑翔翼
+        # 冒險第二彈：愛心、體力、暈眩、發抖、倒轉時間、光芽、營火
+        self.adv = adv_state()
+        self.stamina, self.stam_show = 1.0, 0
+        self.fall_from = 0
+        self.dizzy, self.hud_t, self.shiver = 0, 0, 0
+        self.last_hurt = None
+        self.regen_acc, self.cold_said = 0.0, 0.0
+        self.trail, self.rewind, self.rewind_t = [], None, 0
+        self.seed, self.campfire = None, None
+        _now = time.time()
+        self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
+        self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
         self.hatch = None                                  # 孵蛋換場動畫進行中時是 dict
         self.state = "idle"
         self.state_left = FPS * 2
@@ -3620,6 +4104,7 @@ class Pet(QWidget):
                 f"配件：{ACCESSORY_NAMES[self.accessory]}（{ACCESSORY_NAMES[self.acc_mode]}）\n"
                 f"{S['weather_city']}氣溫：{temp} → {OUTFIT_NAMES[self.outfit]}\n"
                 f"親密度 ♥ {self.affection()}"
+                + (f"\n愛心 {hearts_text(self.adv)}" if S["hearts_enabled"] and adventure() else "")
                 + (f"\n♪ {self.music['title']} — {self.music['artist']}" if self.music_playing() else ""))
 
     # ---------- 切換角色（孵蛋動畫）----------
@@ -3812,7 +4297,9 @@ class Pet(QWidget):
 
     def petted(self):
         self.idle_time = 0
-        if self.state != "sleep" or not self.meta.get("sleep_is_spin"):
+        if self.state == "faint":                                # 摸摸頭就醒過來了
+            self.revive()
+        elif self.state != "sleep" or not self.meta.get("sleep_is_spin"):
             self.set_state("happy", 1.4)
         for k in range(3):
             side = -1 if k % 2 == 0 else 1                       # 從頭的兩側冒出來
@@ -3997,6 +4484,7 @@ class Pet(QWidget):
 
     def set_outfit_mode(self, mode):
         self.outfit_mode = mode
+        save_setting("outfit_mode", mode)
         self.refresh_outfit()
 
     # ---------- 寶箱 ----------
@@ -4528,6 +5016,8 @@ class Pet(QWidget):
         self.state_left = int(seconds * FPS)
         if state == "walk":
             self.direction = random.choice([-1, 1])
+        elif state == "fall":
+            self.fall_from = self.y()                # 從哪裡開始掉（算摔落傷害）
 
     # ---------- 角色專屬動作 ----------
     def actions(self):
@@ -4540,7 +5030,7 @@ class Pet(QWidget):
 
     def do_action(self, aid):
         a = self.action(aid)
-        if not a or self.hatch or self.state in ("drag", "fall"):
+        if not a or self.hatch or self.state in ("drag", "fall", "faint"):
             return False
         frames = a.get("frames", 4) * a.get("hold", 6)
         secs = frames / FPS + 0.7 if a.get("once") else max(2.0, frames * 3 / FPS)
@@ -4549,6 +5039,12 @@ class Pet(QWidget):
         return True
 
     def choose_next(self):
+        if self.state == "faint":
+            self.revive()
+            return
+        if self.campfire is not None:                               # 營火旁邊：繼續休息不亂跑
+            self.set_state("idle" if self.meta.get("sleep_is_spin") else "sleep", random.uniform(4, 8))
+            return
         if self.focus and self.focus.get("mode") == "focus" and random.random() < 0.75:
             self.set_state("idle", random.uniform(4, 8))             # 專注時安靜待著，不太走動
             return
@@ -4593,6 +5089,18 @@ class Pet(QWidget):
         if self.dust:
             self.dust -= 1
         self.update_notes()
+        if self.rewind is not None:                     # 時光倒流中：沿著剛剛的路倒著走回去
+            self.tick_rewind()
+            return
+        for k in ("dizzy", "hud_t", "shiver"):
+            if getattr(self, k):
+                setattr(self, k, getattr(self, k) - 1)
+        if not self.gliding and self.state != "fall":
+            if self.stamina < 1.0:                      # 落地後體力圈慢慢補滿
+                self.stamina = min(1.0, self.stamina + 1.0 / (1.5 * FPS))
+                self.stam_show = 20
+            elif self.stam_show:
+                self.stam_show -= 1
         geo = self.screen_geo()
         x, y = self.x(), self.y()
         ground = self.ground_y()
@@ -4617,17 +5125,32 @@ class Pet(QWidget):
         elif self.state == "fall":
             if self.gliding or (S["glider_enabled"] and self.glide_ok and self.vy > 3):
                 self.gliding = True                      # 從高處落下 → 撐開滑翔翼慢慢飄
-                self.vy = min(self.vy + GRAVITY * 0.2, SIZE / 64 * 1.3)
+                if S["hearts_enabled"]:                  # 滑翔會用掉體力，用完就收起來掉下去
+                    self.stamina -= self.stamina_drain()
+                    self.stam_show = 20
+                    if self.stamina <= 0:
+                        self.stamina = 0.0
+                        self.gliding = self.glide_ok = False
+                        self.fall_from = y
+                        self.speak("沒力氣了～！", 2)
+            if self.gliding:
+                self.vy = min(self.vy + GRAVITY * 0.2, SIZE / 64 * (0.9 if self.outfit == "cloak" else 1.3))
                 x = max(geo.left(), min(x + self.direction * SIZE / 64 * 0.6, geo.right() - SIZE))
             else:
                 self.vy += GRAVITY
             y += self.vy
             if y >= ground:
                 y, self.vy = ground, 0
-                if self.gliding:
+                drop = ground - self.fall_from
+                hard = not self.gliding and S["hearts_enabled"] and drop >= 0.55 * geo.height()
+                if self.gliding or hard:
                     self.dust = 16
                 self.gliding = self.glide_ok = False
                 self.set_state("idle", 1)
+                if hard:
+                    self.landing_damage(drop, geo.height())
+                elif S["hearts_enabled"] and int(self.adv["hp"]) <= 0:
+                    self.revive()
         else:
             if y < ground - 1:
                 self.vy = 0
@@ -4635,7 +5158,7 @@ class Pet(QWidget):
             else:
                 y = ground
                 if self.state == "walk":
-                    x += self.direction * WALK_SPEED * (1.6 if self.busy else 1)
+                    x += self.direction * WALK_SPEED * (1.6 if self.busy else 1) * (1.7 if self.buff_on("speed") else 1)
                     if x <= geo.left():
                         x, self.direction = geo.left(), 1
                     elif x + SIZE >= geo.right():
@@ -4651,6 +5174,7 @@ class Pet(QWidget):
                     self.choose_next()
 
         self.move(int(x), int(y))
+        self.record_trail()
         self.update()
 
     # ---------- 繪圖 ----------
@@ -4660,6 +5184,8 @@ class Pet(QWidget):
             else [self.accessory, "base"]
         order += list(self.variants)
         states = [self.state, FALLBACK.get(self.state), "idle"]
+        if self.state == "faint":                       # 累倒：趴著（齒沒有睡覺圖 → 用嚇到的樣子）
+            states = ["fall", "idle"] if self.meta.get("sleep_is_spin") else ["sleep", "idle"]
         for var in order:
             sprites = self.variants.get(var)
             if not sprites:
@@ -4691,15 +5217,32 @@ class Pet(QWidget):
                 p.translate(SIZE / 2, -TOP * 0.6)
                 p.rotate(3 * math.sin(self.frame * 0.12))
                 p.translate(-SIZE / 2, TOP * 0.6)
+            if self.shiver and (self.frame // 2) % 2:        # 冷到發抖
+                p.translate(SIZE / 64, 0)
             self.paint_fanfare(p, back=True)
-            self.paint_character(p)
+            if self.buff_on("glow"):
+                self.paint_glow(p, back=True)
+            if self.rewind is not None:                    # 時光倒流：整隻染成金色
+                p.drawImage(QPointF(0, -TOP), self.tint(self.char_image(), QColor(255, 206, 110), 120))
+            else:
+                self.paint_character(p)
             if self.gliding:
                 self.paint_glider(p)
             if self.dust:
                 self.paint_dust(p)
+            if self.buff_on("glow"):
+                self.paint_glow(p, back=False)
+            if self.dizzy or self.state == "faint":
+                self.paint_dizzy(p)
+            if self.shiver:
+                self.paint_breath(p)
+            if self.rewind is not None:
+                self.paint_rewind(p)
             self.paint_fanfare(p, back=False)
             self.paint_hearts(p)
             self.paint_notes(p)
+            self.paint_hud(p)
+            self.paint_stamina(p)
         p.end()
 
     # ---------- 冒險風：獲得寶物、滑翔翼、落地塵土 ----------
@@ -4804,7 +5347,7 @@ class Pet(QWidget):
             if qid not in q["done"] and qid in QUESTS and quest_progress(qid, st, today) >= QUESTS[qid][2]:
                 q["done"].append(qid)
                 newly.append(qid)
-        gained = QUEST_REWARD * len(newly)
+        gained = (QUEST_REWARD + (3 if self.outfit == "ranger" else 0)) * len([x for x in newly if x in QUESTS])
         if all(x in q["done"] for x in q["ids"]) and "bonus" not in q["done"]:
             q["done"].append("bonus")
             gained += QUEST_BONUS
@@ -4833,6 +5376,493 @@ class Pet(QWidget):
         it = self.acc_items[aid]
         self.fanfare(it["pm"], f"獲得了「{it['name']}」！")
         return True
+
+    # ---------- 冒險第二彈：愛心與體力 ----------
+    def save_adv(self):
+        st = load_json(STATE_FILE, {})
+        st["adv"] = self.adv
+        save_json(STATE_FILE, st)
+
+    def reload_adv(self):
+        self.adv = adv_state()
+
+    def buff_on(self, name, now=None):
+        return self.adv["buffs"].get(name, 0) > (now or time.time())
+
+    def max_hp(self):
+        return 2 * int(self.adv["hearts"])
+
+    def show_hud(self, seconds=3.0):
+        self.hud_t = int(seconds * FPS)
+
+    def hurt(self, halves, why=""):
+        """少幾個半顆心：先扣金色愛心；扣光就累倒"""
+        if not S["hearts_enabled"] or halves <= 0 or self.state == "faint":
+            return False
+        a = self.adv
+        absorb = min(int(a["extra"]), halves)
+        a["extra"] = int(a["extra"]) - absorb
+        a["hp"] = max(0, int(a["hp"]) - (halves - absorb))
+        self.last_hurt = (time.time(), halves - absorb, absorb)
+        self.save_adv()
+        self.show_hud()
+        if a["hp"] <= 0:
+            self.faint()
+        else:
+            self.dizzy = int(1.6 * FPS)
+            self.set_state("idle", 1.6)
+            lost = "半顆" if halves == 1 else f"{halves / 2:g} 顆"
+            self.speak(why or f"好痛…少了{lost}心\n（點我可以倒轉時間）", 5, on_click=self.start_rewind)
+        if self.on_status_changed:
+            self.on_status_changed()
+        return True
+
+    def heal(self, halves, quiet=False):
+        a = self.adv
+        before = int(a["hp"])
+        a["hp"] = min(self.max_hp(), before + max(0, int(halves)))
+        if a["hp"] != before:
+            self.save_adv()
+            if not quiet:
+                self.show_hud()
+        return a["hp"] - before
+
+    def faint(self):
+        self.adv["hp"] = 0
+        self.save_adv()
+        self.gliding = self.glide_ok = False
+        self.set_state("faint", 12)
+        self.speak("累倒了…讓我休息一下下\n（摸摸頭可以叫醒我）", 5, on_click=self.start_rewind)
+
+    def revive(self):
+        self.adv["hp"] = max(int(self.adv["hp"]), 2)
+        self.save_adv()
+        self.show_hud()
+        self.set_state("happy", 1.5)
+        self.speak("休息好了！再出發吧！", 3)
+
+    def glide_ticks(self):
+        return GLIDE_SECONDS * FPS * (1 + 0.3 * int(self.adv["stamina"]))
+
+    def stamina_drain(self):
+        k = 1.0 / self.glide_ticks()
+        if self.outfit == "cloak":
+            k *= 0.6
+        if self.buff_on("stamina"):
+            k *= 0.5
+        return k
+
+    def landing_damage(self, drop, screen_h):
+        """沒撐滑翔翼從很高的地方掉下來：超過半個螢幕少半顆心，快一整個螢幕少一顆"""
+        if not S["hearts_enabled"] or screen_h <= 0 or drop < 0.55 * screen_h:
+            return 0
+        dmg = 2 if drop >= 0.85 * screen_h else 1
+        self.hurt(dmg)
+        return dmg
+
+    def is_cold(self):
+        return self.temperature is not None and self.temperature < float(S["cold_temp"])
+
+    COLD_LINES = {"gecko": "守宮是冷血動物，好冷…動作都變慢了，可以幫我換上雪原毛裘嗎？",
+                  "cat": "好冷喔…想窩在暖暖的地方，或來一碗香草蘑菇湯",
+                  "tooth": "冷到牙齒一直打顫…（我就是牙齒）"}
+
+    def check_life(self, now=None):
+        """每分鐘：慢慢恢復愛心、清掉過期的料理效果、天冷沒穿暖會發抖"""
+        if not S["hearts_enabled"] or not adventure():
+            return
+        now = now or time.time()
+        a = self.adv
+        old = [k for k, t in a["buffs"].items() if t <= now]
+        for k in old:
+            a["buffs"].pop(k)
+        if old:
+            self.save_adv()
+        if self.state != "faint" and int(a["hp"]) < self.max_hp():
+            self.regen_acc += 2.0 if (self.is_cold() and self.outfit == "snow") else 1.0
+            if self.regen_acc >= float(S["heart_regen_minutes"]):
+                self.regen_acc = 0.0
+                self.heal(1, quiet=True)
+        if (self.is_cold() and self.outfit != "snow" and not self.buff_on("warm", now)
+                and now - self.cold_said > 20 * 60 and not self.focusing() and not self.hatch
+                and self.state not in ("drag", "fall", "faint")):
+            self.cold_said = now
+            self.shiver = 3 * FPS
+            self.speak(self.COLD_LINES.get(self.character, "好冷…"), 6)
+
+    def adventure_minute(self):
+        self.check_life()
+        self.check_forage()
+        self.check_seeds()
+
+    # ---------- 食材與料理 ----------
+    def random_ingredient(self):
+        return random.choices(list(INGREDIENTS), weights=[3, 3, 3, 2, 2, 3, 2])[0]
+
+    def add_ingredient(self, ing, n=1):
+        bag = self.adv["bag"]
+        bag[ing] = bag.get(ing, 0) + n
+        self.save_adv()
+
+    def check_forage(self, now=None, idle=None):
+        """散步時偶爾撿到食材（離開電腦、專注、全螢幕時不會）"""
+        if not S["forage_enabled"] or not adventure():
+            return None
+        now = now or time.time()
+        if now < self.next_forage:
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if self.hatch or self.fs_hidden or self.focusing() or idle > 300 or self.state in ("drag", "fall", "faint"):
+            return None
+        mult = 0.7 if self.outfit == "ranger" else 1.0
+        self.next_forage = now + float(S["forage_minutes"]) * 60 * mult * random.uniform(0.7, 1.3)
+        ing = self.random_ingredient()
+        self.add_ingredient(ing)
+        self.fanfare(item_pm(f"ing_{ing}", 64), f"撿到了「{INGREDIENTS[ing]}」！\n（右鍵 → 冒險 → 料理鍋）")
+        return ing
+
+    def cook_now(self, pot):
+        bag = self.adv["bag"]
+        need = {k: pot.count(k) for k in set(pot)}
+        if not pot or len(pot) > POT_MAX or any(bag.get(k, 0) < n for k, n in need.items()):
+            return None
+        dish = cook(pot)
+        if dish is None:
+            return None
+        for k, n in need.items():
+            bag[k] -= n
+            if bag[k] <= 0:
+                bag.pop(k)
+        a = self.adv
+        a["dishes"].setdefault(dish, []).append(len(pot))     # 記住用了幾個食材（越多效果越強）
+        if dish not in a["recipes"]:
+            a["recipes"].append(dish)
+        self.save_adv()
+        return dish
+
+    def dish_effect_text(self, dish, n=None):
+        lst = self.adv["dishes"].get(dish) or [1]
+        n = n or lst[-1]
+        name, heal, eff, mins = DISHES[dish]
+        parts = []
+        if dish == "dubious":
+            parts.append("恢復半顆心（味道很神秘…）")
+        elif heal:
+            parts.append(f"恢復 {heal * n / 2:g} 顆心")
+        if eff == "hearty":
+            parts.append(f"補滿愛心，再加 {max(1, n // 2):g} 顆金色愛心")
+        elif eff in BUFFS:
+            parts.append(f"{BUFFS[eff]}（{BUFF_DESC[eff]}）{min(30, mins * n)} 分鐘")
+        return "、".join(parts)
+
+    def eat(self, dish):
+        a = self.adv
+        lst = a["dishes"].get(dish) or []
+        if dish not in DISHES or not lst:
+            return False
+        n = lst[-1]
+        text = self.dish_effect_text(dish, n)
+        lst.pop()
+        if not lst:
+            a["dishes"].pop(dish, None)
+        name, heal, eff, mins = DISHES[dish]
+        if self.state == "faint":
+            a["hp"] = max(int(a["hp"]), 2)
+        if dish == "dubious":
+            self.heal(1)
+        elif heal:
+            self.heal(heal * n)
+        if eff == "hearty":
+            a["hp"] = self.max_hp()
+            a["extra"] = max(int(a["extra"]), 2 * max(1, n // 2))
+            self.show_hud(4)
+        elif eff in BUFFS:
+            a["buffs"][eff] = time.time() + min(30, mins * n) * 60
+        self.save_adv()
+        self.idle_time = 0
+        fav = dish in FAVORITE_DISH.get(self.character, set())
+        if self.character == "tooth" and dish in SWEET_DISH and self.action("shiver"):
+            self.do_action("shiver")
+            line = f"好甜…會蛀牙啦！（還是吃掉了）\n{text}"
+        elif dish == "dubious":
+            self.dizzy = FPS
+            self.set_state("idle", 1.5)
+            line = f"這是…什麼味道…\n{text}"
+        elif fav:
+            st = load_json(STATE_FILE, {})
+            aff = st.setdefault("affection", {})
+            aff[self.character] = aff.get(self.character, 0) + 3
+            save_json(STATE_FILE, st)
+            self.set_state("happy", 2)
+            line = f"「{name}」是我最愛吃的！好幸福～\n{text}（親密度 +3）"
+        else:
+            self.set_state("happy", 1.5)
+            line = f"「{name}」好好吃！\n{text}"
+        self.speak(line, 6)
+        if self.on_status_changed:
+            self.on_status_changed()
+        return True
+
+    # ---------- 今日試煉、徽章換能力 ----------
+    def trial_done_today(self):
+        return self.adv.get("trial_date") == datetime.date.today().isoformat()
+
+    def open_trial(self):
+        if self.trial_done_today():
+            self.speak("今天的試煉已經完成了，明天再來吧！", 3)
+            return None
+        dlg = TrialDialog(self)
+        if not dlg.qs:
+            dlg.deleteLater()
+            self.speak("找不到日語單字，試煉石室打不開…", 3)
+            return None
+        show_dialog(dlg)
+        return dlg
+
+    def finish_trial(self, score, total):
+        a = self.adv
+        a["trial_date"] = datetime.date.today().isoformat()
+        passed = total > 0 and score >= max(1, total - 1)
+        if passed:
+            a["badges"] = int(a["badges"]) + 1
+        self.save_adv()
+        if passed:
+            left = BADGES_PER_UPGRADE - a["badges"]
+            more = f"（再 {left} 個可以換能力）" if left > 0 else "（可以換能力了！）"
+            self.fanfare(item_pm("badge", 64), f"試煉通過！答對 {score}/{total}\n獲得「試煉徽章」{more}")
+            if left <= 0:
+                QTimer.singleShot(2600, lambda: show_dialog(UpgradeDialog(self)))
+        else:
+            self.set_state("idle", 2)
+            self.speak(f"答對 {score}/{total}，差一點點！明天再來挑戰～", 5)
+        return passed
+
+    def upgrade(self, kind):
+        a = self.adv
+        if int(a["badges"]) < BADGES_PER_UPGRADE:
+            return False
+        if kind == "heart" and int(a["hearts"]) < MAX_HEARTS:
+            a["hearts"] = int(a["hearts"]) + 1
+            a["hp"] = 2 * a["hearts"]
+            text, pm = f"愛心上限 +1！現在有 {a['hearts']} 顆心", heart_pixmap(64)
+        elif kind == "stamina" and int(a["stamina"]) < MAX_STAMINA:
+            a["stamina"] = int(a["stamina"]) + 1
+            self.stamina = 1.0
+            text, pm = f"體力 +1 段！滑翔可以飛更久了（{a['stamina']} 段）", stamina_pixmap(64)
+        else:
+            return False
+        a["badges"] = int(a["badges"]) - BADGES_PER_UPGRADE
+        self.save_adv()
+        self.show_hud(4)
+        self.fanfare(pm, text)
+        return True
+
+    # ---------- 迷路的光芽 ----------
+    def check_seeds(self, now=None, idle=None):
+        if not S["seeds_enabled"] or not adventure() or self.seed is not None:
+            return None
+        now = now or time.time()
+        if now < self.next_seed:
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if self.hatch or self.fs_hidden or self.focusing() or idle > 300 or quest_progress("seed_spawn") >= 6:
+            return None
+        mult = 0.7 if self.outfit == "ranger" else 1.0
+        self.next_seed = now + float(S["seed_minutes"]) * 60 * mult * random.uniform(0.7, 1.3)
+        bump_daily("seed_spawn")
+        self.seed = GlowSeed(self)
+        self.seed.show()
+        if S["chatter_enabled"]:
+            self.speak("咦？桌面上好像有什麼東西在發光…找找看！", 5)
+        return self.seed
+
+    def collect_seed(self):
+        a = self.adv
+        a["seeds"] = int(a["seeds"]) + 1
+        n = a["seeds"]
+        ing = self.random_ingredient() if random.random() < 0.5 else None
+        if ing:
+            a["bag"][ing] = a["bag"].get(ing, 0) + 1
+        self.save_adv()
+        st = load_json(STATE_FILE, {})
+        st["gems"] = int(st.get("gems", 0)) + 3
+        save_json(STATE_FILE, st)
+        title = next((t for k, t in SEED_TITLES if k == n), "")
+        text = (f"找到迷路的光芽！（第 {n} 顆）晶石 +3" + (f"\n還撿到「{INGREDIENTS[ing]}」" if ing else "")
+                + (f"\n獲得稱號「{title}」！" if title else ""))
+        self.fanfare(item_pm("sprout_1", 64), text)
+        return n
+
+    # ---------- 營火 ----------
+    def check_campfire(self, now=None):
+        now = now or datetime.datetime.now()
+        night = now.hour >= 21 or now.hour < 5
+        want = (S["campfire_enabled"] and adventure() and night and not self.hatch and not self.fs_hidden
+                and self.state in ("sleep", "idle") and self.idle_time > SLEEP_AFTER * FPS)
+        if want and self.campfire is None:
+            self.campfire = Campfire(self)
+            self.campfire.show()
+        elif not want and self.campfire is not None:
+            self.campfire.remove()
+            self.campfire = None
+        elif self.campfire is not None:
+            self.campfire.place()
+        return self.campfire is not None
+
+    # ---------- 時光倒流 ----------
+    def record_trail(self):
+        if self.rewind is None and not self.hatch:
+            self.trail.append((self.x(), self.y(), self.direction))
+            if len(self.trail) > FPS * 5:
+                del self.trail[0]
+
+    def start_rewind(self):
+        if self.rewind is not None or self.hatch or len(self.trail) < FPS // 2 or self.state == "drag":
+            return False
+        self.rewind, self.trail, self.rewind_t = list(self.trail), [], 0
+        self.gliding = self.glide_ok = False
+        self.vy = 0
+        self.bubble.hide()
+        return True
+
+    def tick_rewind(self):
+        self.rewind_t += 1
+        pos = None
+        for _ in range(2):                              # 兩倍速倒帶
+            if self.rewind:
+                pos = self.rewind.pop()
+        if pos:
+            self.move(int(pos[0]), int(pos[1]))
+            self.direction = pos[2]
+        if not self.rewind:
+            self.rewind = None
+            self.vy = 0
+            msg = "時光倒流！回到 5 秒前～"
+            lh = self.last_hurt
+            if lh and time.time() - lh[0] < 10:          # 剛剛摔傷的那一下不算
+                a = self.adv
+                a["hp"] = min(self.max_hp(), int(a["hp"]) + lh[1])
+                a["extra"] = int(a["extra"]) + lh[2]
+                self.last_hurt = None
+                self.dizzy = 0
+                self.save_adv()
+                self.show_hud()
+                msg = "時光倒流！剛剛摔的不算～"
+            self.set_state("fall" if self.y() < self.ground_y() - 1 else "happy", 1.2)
+            self.speak(msg, 3)
+        self.update()
+
+    # ---------- 冒險第二彈的畫面 ----------
+    HEART = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
+
+    def paint_hud(self, p):
+        """愛心列：受傷、補血、升級時在頭上出現幾秒"""
+        if not self.hud_t or not S["hearts_enabled"]:
+            return
+        a = self.adv
+        hearts, extra, hp = int(a["hearts"]), int(a["extra"]), int(a["hp"])
+        n = hearts + (extra + 1) // 2
+        px = max(1.0, min(SIZE * 0.92 / (n * 8), SIZE / 64 * 1.6))
+        x0, y0 = (SIZE - n * 8 * px) / 2, -TOP + 2
+        p.save()
+        p.setOpacity(min(1.0, self.hud_t / 15))
+        for i in range(n):
+            gold = i >= hearts
+            fill = min(2, extra - 2 * (i - hearts)) if gold else max(0, min(2, hp - 2 * i))
+            on = QColor(244, 196, 64) if gold else QColor(222, 58, 70)
+            for r, row in enumerate(self.HEART):
+                for c, ch in enumerate(row):
+                    if ch == "1":
+                        col = on if (fill == 2 or (fill == 1 and c < 4)) else QColor(52, 40, 36, 170)
+                        p.fillRect(QRectF(x0 + i * 8 * px + c * px, y0 + r * px, px, px), col)
+            if fill:
+                p.fillRect(QRectF(x0 + i * 8 * px + px, y0 + px, px, px), QColor(255, 236, 236))
+        p.restore()
+
+    def paint_stamina(self, p):
+        """體力圈：滑翔時在旁邊出現，快用完會閃紅色"""
+        if not S["hearts_enabled"] or not (self.gliding or self.stam_show):
+            return
+        r = SIZE * 0.1
+        cx = SIZE - r - 3 if self.direction > 0 else r + 3
+        cy = SIZE * 0.2
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(1.0 if self.gliding else min(1.0, self.stam_show / 12))
+        p.setPen(QPen(QColor(40, 34, 28, 170), r * 0.6))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        low = self.stamina < 0.25 and (self.frame // 4) % 2
+        p.setPen(QPen(QColor(232, 84, 64) if low else QColor(240, 204, 92), r * 0.42, Qt.SolidLine, Qt.FlatCap))
+        p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), 90 * 16, int(-360 * 16 * max(0.0, self.stamina)))
+        p.restore()
+
+    def head_y(self):
+        anchors = self.meta.get("anchors", {})
+        head = next(iter(anchors.values()), {}).get("head", [32, 9]) if anchors else [32, 9]
+        return SIZE * head[1] / 64
+
+    def paint_dizzy(self, p):
+        cy = self.head_y() - SIZE * 0.04
+        p.save()
+        p.setPen(QPen(QColor(255, 214, 80), max(1.5, SIZE / 50)))
+        for i in range(3):
+            ang = self.frame * 0.18 + i * 2.09
+            x, y, s = SIZE / 2 + math.cos(ang) * SIZE * 0.22, cy + math.sin(ang) * SIZE * 0.06, SIZE * 0.04
+            p.drawLine(QPointF(x - s, y), QPointF(x + s, y))
+            p.drawLine(QPointF(x, y - s), QPointF(x, y + s))
+        p.restore()
+
+    def paint_glow(self, p, back):
+        """閃閃發光（吃了蜂蜜燉莓果）：身體周圍一閃一閃的星光"""
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if back:
+            g = QRadialGradient(QPointF(SIZE / 2, SIZE * 0.6), SIZE * 0.55)
+            g.setColorAt(0, QColor(255, 240, 170, 70))
+            g.setColorAt(1, QColor(255, 240, 170, 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(QPointF(SIZE / 2, SIZE * 0.6), SIZE * 0.55, SIZE * 0.45)
+        else:
+            p.setPen(QPen(QColor(255, 236, 140), max(1.2, SIZE / 64)))
+            for i, (fx, fy) in enumerate(((0.12, 0.4), (0.86, 0.3), (0.2, 0.85), (0.82, 0.78), (0.5, 0.12))):
+                k = (self.frame // 5 + i * 3) % 8
+                if k < 4:
+                    s = SIZE * 0.025 * (1 + (k % 2))
+                    x, y = SIZE * fx, SIZE * fy
+                    p.drawLine(QPointF(x - s, y), QPointF(x + s, y))
+                    p.drawLine(QPointF(x, y - s), QPointF(x, y + s))
+        p.restore()
+
+    def paint_breath(self, p):
+        """冷到發抖：嘴巴前面冒出白白的霧"""
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        k = (self.frame % 30) / 30
+        mx = SIZE * (0.62 if self.direction > 0 else 0.38) + self.direction * k * SIZE * 0.12
+        my = SIZE * 0.42 - k * SIZE * 0.08
+        p.setBrush(QColor(235, 245, 255, int(170 * (1 - k))))
+        p.drawEllipse(QPointF(mx, my), SIZE * (0.03 + 0.04 * k), SIZE * (0.025 + 0.03 * k))
+        p.restore()
+
+    def paint_rewind(self, p):
+        """時光倒流：金色的圈圈逆時針轉、光點往回飄"""
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        t = self.rewind_t
+        p.setPen(QPen(QColor(255, 214, 120, 200), max(1.5, SIZE / 48)))
+        r = SIZE * 0.46
+        for k in range(3):
+            start = int((-t * 12 + k * 120) * 16)
+            p.drawArc(QRectF(SIZE / 2 - r, SIZE * 0.55 - r, 2 * r, 2 * r), start, 60 * 16)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 236, 170, 200))
+        for i in range(6):
+            ph = (t * 2 + i * 9) % 40
+            p.drawEllipse(QPointF(SIZE * (0.15 + 0.14 * i), SIZE * 0.9 - ph * SIZE / 50), SIZE / 45, SIZE / 45)
+        p.restore()
 
     def paint_egg(self, p, name, dx=0.0, dy=0.0, scale=1.0, opacity=1.0, rot=0.0):
         pm = self.eggs.get(name)
@@ -5227,6 +6257,47 @@ class Pet(QWidget):
 
 
 # ======================= 選單 =======================
+def add_adventure_menu(menu, pet):
+    """右鍵 → 冒險：愛心、料理鍋、今日試煉、徽章、時光倒流、光芽"""
+    am = menu.addMenu("冒險（愛心・料理・試煉）")
+    a = pet.adv
+    now = time.time()
+    if S["hearts_enabled"]:
+        info = QAction(f"愛心 {hearts_text(a)}　體力 {a['stamina']} 段", am)
+        info.setEnabled(False)
+        am.addAction(info)
+    buffs = [f"{BUFFS[k]}（剩 {int((t - now) // 60) + 1} 分）" for k, t in a["buffs"].items() if t > now and k in BUFFS]
+    if buffs:
+        b = QAction("料理效果：" + "、".join(buffs), am)
+        b.setEnabled(False)
+        am.addAction(b)
+    am.addSeparator()
+    n_ing = sum(a["bag"].values())
+    n_dish = sum(len(v) for v in a["dishes"].values())
+    ck = QAction(f"料理鍋（食材 {n_ing} 個、料理 {n_dish} 份）", am)
+    ck.triggered.connect(lambda: show_dialog(CookDialog(pet)))
+    am.addAction(ck)
+    done = pet.trial_done_today()
+    tr = QAction("今日試煉（已完成，明天再來）" if done else "今日試煉（3 題日語，拿試煉徽章）", am)
+    tr.setEnabled(not done)
+    tr.triggered.connect(pet.open_trial)
+    am.addAction(tr)
+    ready = int(a["badges"]) >= BADGES_PER_UPGRADE
+    bd = QAction(f"試煉徽章 {a['badges']} / {BADGES_PER_UPGRADE}" + ("（可以換能力！）" if ready else ""), am)
+    bd.setEnabled(ready)
+    bd.triggered.connect(lambda: show_dialog(UpgradeDialog(pet)))
+    am.addAction(bd)
+    rw = QAction("時光倒流（倒轉回 5 秒前的位置）", am)
+    rw.setEnabled(len(pet.trail) >= FPS // 2)
+    rw.triggered.connect(pet.start_rewind)
+    am.addAction(rw)
+    title = seed_title(int(a["seeds"]))
+    sd = QAction(f"迷路的光芽 {a['seeds']} 顆" + (f"（稱號：{title}）" if title else ""), am)
+    sd.setEnabled(False)
+    am.addAction(sd)
+    return am
+
+
 def build_menu(pet: Pet, updater=None, parent=None):
     menu = QMenu(parent)
     for text, func in (("跳一下", lambda: pet.set_state("happy", 1.5)),
@@ -5401,6 +6472,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
         ql = QAction(f"冒險日誌（晶石 {gems()}，今天還有 {left} 個任務）", menu)
         ql.triggered.connect(lambda: show_dialog(QuestDialog(pet)))
         menu.addAction(ql)
+    if adventure():
+        add_adventure_menu(menu, pet)
     aff = QAction(f"親密度 ♥ {pet.affection()}（在頭上來回摸摸可以增加）", menu)
     aff.setEnabled(False)
     menu.addAction(aff)
@@ -5479,6 +6552,16 @@ def build_menu(pet: Pet, updater=None, parent=None):
         act.triggered.connect(lambda _=False, m=mode: pet.set_outfit_mode(m))
         og.addAction(act)
         out_menu.addAction(act)
+    out_menu.addSeparator()
+    head = QAction("冒險裝備（套裝效果）", out_menu)
+    head.setEnabled(False)
+    out_menu.addAction(head)
+    for mode, bonus in ADVENTURE_OUTFITS.items():
+        act = QAction(f"{OUTFIT_NAMES[mode]}：{bonus}", out_menu, checkable=True)
+        act.setChecked(pet.outfit_mode == mode)
+        act.triggered.connect(lambda _=False, m=mode: pet.set_outfit_mode(m))
+        og.addAction(act)
+        out_menu.addAction(act)
 
     cached = load_json(STATE_FILE, {}).get("stock_data")
     if cached:
@@ -5509,7 +6592,9 @@ def build_menu(pet: Pet, updater=None, parent=None):
                        ("cpu_sense", "電腦忙碌感應（冒汗）"), ("say_inbox", "讓其他程式透過 say.txt 叫我說話"),
                        ("spotify_enabled", "連結 Spotify（偵測正在播的歌）"),
                        ("us_stock_chest", "美股收盤寶箱（台積電 ADR、費半）"),
-                       ("glider_enabled", "從高處放開時撐滑翔翼"), ("quests_enabled", "冒險日誌（每日任務）")):
+                       ("glider_enabled", "從高處放開時撐滑翔翼"), ("quests_enabled", "冒險日誌（每日任務）"),
+                       ("hearts_enabled", "愛心與體力（會摔傷、會累）"), ("forage_enabled", "散步時撿食材"),
+                       ("seeds_enabled", "桌面上的發光小芽"), ("campfire_enabled", "晚上睡覺時升營火")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
@@ -5676,6 +6761,12 @@ def main():
         fs_timer = QTimer(app)                        # 全螢幕時躲起來（每 1.5 秒看一次）
         fs_timer.timeout.connect(pet.check_fullscreen)
         fs_timer.start(1500)
+        adv_timer = QTimer(app)                       # 冒險：愛心恢復、撿食材、光芽（每分鐘）
+        adv_timer.timeout.connect(pet.adventure_minute)
+        adv_timer.start(60 * 1000)
+        camp_timer = QTimer(app)                      # 晚上的營火（每 2 秒看一次）
+        camp_timer.timeout.connect(pet.check_campfire)
+        camp_timer.start(2000)
     if os.environ.get("DESKTOPPET_NO_TIMERS") != "1" and os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
         QTimer.singleShot(12000, pet.sync_yt_subs)    # 連結帳號後同步全部訂閱（每 12 小時）
         sub_timer = QTimer(app)

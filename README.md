@@ -37,6 +37,11 @@
 | `ui_theme` | 介面風格：`adventure` 冒險風（預設）/ `classic` 原本的奶油橘 |
 | `glider_enabled` | 從高處放開時撐滑翔翼 |
 | `quests_enabled` | 冒險日誌（每日任務＋晶石） |
+| `hearts_enabled`、`heart_regen_minutes` | 愛心與體力（摔落傷害、累倒、滑翔體力圈）、幾分鐘恢復半顆心（預設 5） |
+| `cold_temp` | 低於幾度算天冷（預設 15）：冒險風自動穿雪原毛裘，沒穿暖會發抖 |
+| `forage_enabled`、`forage_minutes` | 散步時撿食材、大約幾分鐘一個（預設 25） |
+| `seeds_enabled`、`seed_minutes` | 桌面上的「迷路的光芽」、大約幾分鐘冒一顆（預設 40，一天最多 6 顆） |
+| `campfire_enabled` | 晚上 9 點到早上 5 點睡覺時升營火 |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
@@ -45,7 +50,7 @@
 | `device_rules` | 自訂耳機判斷，例如 `[["WH-1000XM5", "overear"], ["Realtek", "wired"]]` |
 | `auto_update` | `true` / `false` 是否自動更新 |
 | `update_check_hours` | 幾小時檢查一次更新 |
-| `outfit_mode` | `auto` 依溫度 / `short` 短袖 / `long` 長袖 / `none` 不穿 |
+| `outfit_mode` | `auto` 依溫度 / `short` 短袖 / `long` 長袖 / `none` 不穿 / 冒險裝備 `cloak` 旅人斗篷、`ranger` 遊俠皮甲、`snow` 雪原毛裘 |
 | `weather_city`、`latitude`、`longitude` | 查氣溫的地點（預設台南） |
 | `temp_threshold` | 大於等於這個溫度穿短袖，低於穿長袖（預設 20） |
 | `stock_chest` | `true` / `false` 是否顯示台股收盤寶箱 |
