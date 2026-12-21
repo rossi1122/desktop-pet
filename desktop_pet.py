@@ -120,6 +120,13 @@ DEFAULT_SETTINGS = {
     "weather_check_minutes": 30,
     "stock_chest": True,
     "stocks": [["0050", "元大台灣50"], ["2330", "台積電"]],
+    "us_stock_chest": True,
+    "us_stocks": [["TSM", "台積電 ADR"], ["^SOX", "費城半導體指數"]],
+    "_us_stocks 說明": "美股收盤寶箱要看的代號（Yahoo Finance 的代號，指數前面有 ^），格式 [代號, 名稱]",
+    "us_stock_drop_time": "07:30",
+    "_us_stock_drop_time 說明": "美股收盤（台灣時間清晨 4～5 點）後，早上幾點掉下美股寶箱",
+    "us_adr_premium": True,
+    "_us_adr_premium 說明": "台積電 ADR 換算成台股每股價格，順便算 ADR 溢價（1 股 ADR = 5 股台積電）",
     "chatter_enabled": True,
     "chatter_minutes": 20,
     "_chatter 說明": "寵物偶爾在頭上冒對話泡泡，說符合自己個性的話（專注模式中不會吵你）",
@@ -668,10 +675,151 @@ def stock_check_due(cached_date, now=None):
     return now.hour * 60 + now.minute >= hhmm(S["stock_drop_time"], 13 * 60 + 40)
 
 
+# ======================= 美股收盤（台積電 ADR、費城半導體指數）=======================
+YAHOO_CHART = "https://{host}/v8/finance/chart/{sym}?range=10d&interval=1d"
+FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={start}"
+FRED_IDS = {"^SOX": "NASDAQSOX"}             # 費半指數的官方備援資料（美國聖路易聯邦準備銀行 FRED）
+ADR_RATIO = {"TSM": ("2330", 5)}            # 1 股台積電 ADR = 5 股台積電普通股
+
+
+def fetch_text(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) desktop-pet",
+                                               "Accept": "application/json,text/csv,*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def nth_sunday(year, month, n):
+    d = datetime.date(year, month, 1)
+    d += datetime.timedelta(days=(6 - d.weekday()) % 7)
+    return d + datetime.timedelta(weeks=n - 1)
+
+
+def ny_offset(utc_dt):
+    """美東時間和 UTC 差幾小時：夏令時間（3 月第 2 個週日～11 月第 1 個週日）-4，其他 -5"""
+    y = utc_dt.year
+    start = datetime.datetime.combine(nth_sunday(y, 3, 2), datetime.time(7, 0), datetime.timezone.utc)   # 美東 02:00 = UTC 07:00
+    end = datetime.datetime.combine(nth_sunday(y, 11, 1), datetime.time(6, 0), datetime.timezone.utc)    # 美東 02:00 = UTC 06:00
+    return -4 if start <= utc_dt < end else -5
+
+
+def ny_now(utc_dt=None):
+    utc_dt = utc_dt or datetime.datetime.now(datetime.timezone.utc)
+    return (utc_dt + datetime.timedelta(hours=ny_offset(utc_dt))).replace(tzinfo=None)
+
+
+def us_expected_session(utc_dt=None):
+    """已經收盤的最新一個美股交易日（美東日期 YYYYMMDD；國定假日不知道，拿不到新資料就沿用舊的）"""
+    n = ny_now(utc_dt)
+    d = n.date()
+    if n.hour * 60 + n.minute < 16 * 60 + 10:          # 美東 16:10 前今天還沒收盤
+        d -= datetime.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= datetime.timedelta(days=1)
+    return d.strftime("%Y%m%d")
+
+
+def us_check_due(cached_date, now=None):
+    """台灣時間過了掉寶箱時間（預設 07:30），而且還沒拿到最新一個美股交易日的收盤價"""
+    now = now or datetime.datetime.now(TW_TZ)
+    if cached_date == us_expected_session(now.astimezone(datetime.timezone.utc)):
+        return False
+    return now.hour * 60 + now.minute >= hhmm(S["us_stock_drop_time"], 7 * 60 + 30)
+
+
+def _item(code, name, date, close, prev, currency=""):
+    change = close - prev
+    return {"code": code, "name": name, "date": date, "close": close, "change": change,
+            "pct": change / prev * 100 if prev else 0.0, "currency": currency}
+
+
+def parse_yahoo_chart(js, code, name, utc_now=None):
+    """Yahoo Finance 日線 → 最新一個「已收盤」交易日的收盤價和漲跌（盤中那一根不算）"""
+    res = (js.get("chart") or {}).get("result") or []
+    if not res:
+        return None
+    res = res[0]
+    meta = res.get("meta", {})
+    off = int(meta.get("gmtoffset", -5 * 3600))
+    closes = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    bars = [(t, c) for t, c in zip(res.get("timestamp") or [], closes) if c is not None]
+    utc_now = utc_now or datetime.datetime.now(datetime.timezone.utc)
+    local_now = utc_now.replace(tzinfo=None) + datetime.timedelta(seconds=off)
+    day = lambda t: (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=t + off)).date()
+    if bars and day(bars[-1][0]) == local_now.date() and local_now.hour * 60 + local_now.minute < 16 * 60 + 10:
+        bars = bars[:-1]                                # 今天還沒收盤
+    if len(bars) < 2:
+        return None
+    cur = meta.get("currency", "")
+    return _item(code, name, day(bars[-1][0]).strftime("%Y%m%d"), float(bars[-1][1]), float(bars[-2][1]),
+                 "" if code.startswith("^") else cur)
+
+
+def parse_fred_csv(text, code, name):
+    """FRED 的 CSV（日期,數值；沒資料的日子是 .）→ 最新兩天"""
+    rows = []
+    for line in text.strip().splitlines()[1:]:
+        parts = line.split(",")
+        if len(parts) >= 2:
+            try:
+                rows.append((parts[0].strip(), float(parts[1])))
+            except ValueError:
+                continue
+    if len(rows) < 2:
+        return None
+    return _item(code, name, rows[-1][0].replace("-", ""), rows[-1][1], rows[-2][1])
+
+
+def fetch_us_quote(code, name):
+    sym = urllib.parse.quote(code)
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            info = parse_yahoo_chart(json.loads(fetch_text(YAHOO_CHART.format(host=host, sym=sym))), code, name)
+            if info:
+                return info
+        except Exception as err:
+            print(f"[美股] {code} 從 {host} 讀取失敗：", err)
+    if code in FRED_IDS:                                 # 指數的備援：FRED 官方資料（會晚一點更新）
+        try:
+            start = (datetime.date.today() - datetime.timedelta(days=20)).isoformat()
+            return parse_fred_csv(fetch_text(FRED_CSV.format(sid=FRED_IDS[code], start=start)), code, name)
+        except Exception as err:
+            print(f"[美股] {code} 從 FRED 讀取失敗：", err)
+    return None
+
+
+def adr_premium(item, rate, tw_data):
+    """台積電 ADR 換算台股每股價格與溢價：ADR × 匯率 ÷ 5，對比台股收盤"""
+    if item["code"] not in ADR_RATIO or not rate or not tw_data:
+        return None
+    tw_code, ratio = ADR_RATIO[item["code"]]
+    tw = next((x for x in tw_data.get("items", []) if x.get("code") == tw_code), None)
+    if not tw or not tw.get("close"):
+        return None
+    per_share = item["close"] * rate / ratio
+    return {"per_share": per_share, "premium": (per_share / tw["close"] - 1) * 100, "rate": rate,
+            "tw_close": tw["close"], "tw_date": tw.get("date") or tw_data.get("date", "")}
+
+
+def fetch_us_stocks():
+    items = [x for x in (fetch_us_quote(c, n) for c, n in S["us_stocks"]) if x]
+    if not items:
+        return None
+    if S["us_adr_premium"] and any(x["code"] in ADR_RATIO for x in items):
+        fx = fetch_us_quote("TWD=X", "美元兌台幣")
+        tw_data = load_json(STATE_FILE, {}).get("stock_data")
+        for x in items:
+            prem = adr_premium(x, fx["close"] if fx else None, tw_data)
+            if prem:
+                x["adr"] = prem
+    return {"date": max(x["date"] for x in items), "items": items, "market": "us"}
+
+
 class InfoFetcher(QObject):
     """在背景執行緒抓天氣和股價，抓到後用 signal 通知主畫面"""
     weather = Signal(float)
     stocks = Signal(dict)
+    us_stocks = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -715,6 +863,24 @@ class InfoFetcher(QObject):
                 save_json(STATE_FILE, st)
                 self.stocks.emit(data)
         self._bg("stocks", job)
+
+    def check_us_stocks(self, force=False):
+        cached = load_json(STATE_FILE, {}).get("us_stock_data")
+        if not force and not us_check_due(cached and cached.get("date")):
+            return
+        if not force and time.time() - getattr(self, "last_us_try", 0) < 30 * 60:
+            return                                   # 拿不到新資料（例如美國放假）時，30 分鐘後再試
+        self.last_us_try = time.time()
+
+        def job():
+            data = fetch_us_stocks()
+            if data:
+                print(f"[美股] {data['date']} " + "、".join(f"{x['code']} {x['close']}" for x in data["items"]))
+                st = load_json(STATE_FILE, {})
+                st["us_stock_data"] = data
+                save_json(STATE_FILE, st)
+                self.us_stocks.emit(data)
+        self._bg("us_stocks", job)
 
 
 # ======================= 台股寶箱 =======================
@@ -809,9 +975,11 @@ class DropBox(QWidget):
 
 
 class Chest(DropBox):
-    """台股收盤寶箱"""
+    """收盤寶箱：台股掉在寵物右邊，美股掉在左邊"""
     def __init__(self, pet, data):
-        super().__init__(pet, "chest", "台股收盤寶箱，點我打開！", side=1)
+        self.us = data.get("market") == "us"
+        super().__init__(pet, "chest", ("美股" if self.us else "台股") + "收盤寶箱，點我打開！",
+                         side=-1 if self.us else 1)
         self.data = data
 
     def on_open(self):
@@ -821,10 +989,13 @@ class Chest(DropBox):
 
     def finish(self):
         st = load_json(STATE_FILE, {})
-        st["chest_opened_date"] = self.data["date"]
+        st["us_chest_opened_date" if self.us else "chest_opened_date"] = self.data["date"]
         save_json(STATE_FILE, st)
         self.remove()
-        self.pet.chest = None
+        if self.us:
+            self.pet.us_chest = None
+        else:
+            self.pet.chest = None
 
 
 class WordCapsule(DropBox):
@@ -971,8 +1142,9 @@ def card_widget(dialog, min_width=380):
 class StockDialog(QDialog):
     def __init__(self, data, icon_pm=None):
         super().__init__(None)
-        self.setWindowTitle("台股收盤寶箱")
-        lay = card_widget(self, 360)
+        us = data.get("market") == "us"
+        self.setWindowTitle("美股收盤寶箱" if us else "台股收盤寶箱")
+        lay = card_widget(self, 380 if us else 360)
         head = QHBoxLayout()
         chest_pm = QPixmap(str(CHEST_DIR / "chest_open.png"))
         if not chest_pm.isNull():
@@ -981,8 +1153,8 @@ class StockDialog(QDialog):
             head.addWidget(ic)
         dt = datetime.datetime.strptime(data["date"], "%Y%m%d")
         wd = "一二三四五六日"[dt.weekday()]
-        t = QLabel(f"台股收盤寶箱<br><span style='font-size:14px; font-weight:normal;'>"
-                   f"{dt.year}/{dt.month:02d}/{dt.day:02d}（{wd}）收盤</span>")
+        t = QLabel(f"{'美股' if us else '台股'}收盤寶箱<br><span style='font-size:14px; font-weight:normal;'>"
+                   f"{dt.year}/{dt.month:02d}/{dt.day:02d}（{wd}）{'美東時間' if us else ''}收盤</span>")
         t.setTextFormat(Qt.RichText)
         t.setStyleSheet("font-size: 19px; font-weight: bold;")
         head.addWidget(t, 1)
@@ -997,15 +1169,27 @@ class StockDialog(QDialog):
                 color, sign = "#1E9A4A", f"▼ {abs(ch):,.2f}（{pct:.2f}%）"  # 綠跌
             else:
                 color, sign = "#777777", "— 0.00（0.00%）"
+            unit = {"USD": "US$ "}.get(x.get("currency", ""), "")
             rows += (f"<tr><td style='padding:6px 10px 6px 0;'><b>{x['name']}</b><br>"
-                     f"<span style='color:#8A6A5E;'>{x['code']}</span></td>"
+                     f"<span style='color:#8A6A5E;'>{x['code'].lstrip('^')}</span></td>"
                      f"<td align='right' style='padding:6px 0;'><span style='font-size:20px; font-weight:bold;'>"
-                     f"{x['close']:,.2f}</span><br><span style='color:{color}; font-weight:bold;'>{sign}</span></td></tr>")
+                     f"{unit}{x['close']:,.2f}</span><br><span style='color:{color}; font-weight:bold;'>{sign}</span></td></tr>")
+            adr = x.get("adr")
+            if adr:                                                   # 台積電 ADR 溢價
+                pc = "#D6303A" if adr["premium"] >= 0 else "#1E9A4A"
+                td = str(adr.get("tw_date", ""))
+                td = f"{td[4:6]}/{td[6:8]}" if len(td) == 8 else td
+                rows += (f"<tr><td colspan='2' style='padding:0 0 8px 0; font-size:12px; color:#6A4E44;'>"
+                         f"換算台股每股 NT${adr['per_share']:,.1f}（匯率 {adr['rate']:.3f}），"
+                         f"比台股收盤 {adr['tw_close']:,.0f}（{td}）"
+                         f"<span style='color:{pc}; font-weight:bold;'> 溢價 {adr['premium']:+.2f}%</span></td></tr>")
         body = QLabel(f"<table width='100%'>{rows}</table>")
         body.setTextFormat(Qt.RichText)
         body.setStyleSheet("font-size: 14px;")
         lay.addWidget(body)
-        note = QLabel("資料來源：臺灣證券交易所")
+        note = QLabel("資料來源：Yahoo Finance（費半指數備援：FRED）。紅漲綠跌，跟台股一樣" if us
+                      else "資料來源：臺灣證券交易所")
+        note.setWordWrap(True)
         note.setStyleSheet("font-size: 11px; color: #A08878;")
         lay.addWidget(note)
 
@@ -3062,6 +3246,7 @@ class Pet(QWidget):
         self.outfit = "none"
         self.refresh_outfit(react=False)
         self.chest = None
+        self.us_chest = None
 
         geo = self.screen_geo()
         self.move(geo.center().x() - SIZE // 2, self.ground_y())
@@ -3531,6 +3716,18 @@ class Pet(QWidget):
         if (force or (data["date"] == today and data["date"] > opened)) and self.chest is None:
             self.chest = Chest(self, data)
             self.chest.show()
+
+    def on_us_stocks(self, data, force=False, utc_now=None):
+        """美股收盤寶箱：最新一個已收盤的交易日、還沒打開過才掉"""
+        if not S["us_stock_chest"] and not force:
+            return False
+        opened = load_json(STATE_FILE, {}).get("us_chest_opened_date") or ""
+        latest = data["date"] >= us_expected_session(utc_now) or force
+        if latest and (force or data["date"] > opened) and self.us_chest is None:
+            self.us_chest = Chest(self, dict(data, market="us"))
+            self.us_chest.show()
+            return True
+        return False
 
     # ---------- 對話泡泡、喝水、電腦忙碌、快速開啟、say.txt ----------
     def speak(self, text, seconds=7, on_click=None):
@@ -4825,8 +5022,13 @@ def build_menu(pet: Pet, updater=None, parent=None):
     cached = load_json(STATE_FILE, {}).get("stock_data")
     if cached:
         again = QAction("再看一次台股收盤", menu)
-        again.triggered.connect(lambda: StockDialog(cached, pet_icon_pixmap(pet)).exec())
+        again.triggered.connect(lambda: show_dialog(StockDialog(cached, pet_icon_pixmap(pet))))
         menu.addAction(again)
+    us_cached = load_json(STATE_FILE, {}).get("us_stock_data")
+    if us_cached:
+        again_us = QAction("再看一次美股收盤（台積電 ADR、費半）", menu)
+        again_us.triggered.connect(lambda: show_dialog(StockDialog(dict(us_cached, market="us"), pet_icon_pixmap(pet))))
+        menu.addAction(again_us)
     menu.addSeparator()
 
     set_menu = menu.addMenu("設定")
@@ -4836,7 +5038,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
     set_menu.addAction(auto)
     for key, label in (("chatter_enabled", "偶爾說說話（對話泡泡）"), ("water_enabled", "喝水提醒"),
                        ("cpu_sense", "電腦忙碌感應（冒汗）"), ("say_inbox", "讓其他程式透過 say.txt 叫我說話"),
-                       ("spotify_enabled", "連結 Spotify（偵測正在播的歌）")):
+                       ("spotify_enabled", "連結 Spotify（偵測正在播的歌）"),
+                       ("us_stock_chest", "美股收盤寶箱（台積電 ADR、費半）")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
@@ -4967,6 +5170,15 @@ def main():
             s_timer = QTimer(app)
             s_timer.timeout.connect(fetcher.check_stocks)
             s_timer.start(60 * 1000)
+        fetcher.us_stocks.connect(pet.on_us_stocks)
+        if S["us_stock_chest"]:
+            us_cached = load_json(STATE_FILE, {}).get("us_stock_data")
+            if us_cached:                                # 最新的美股寶箱還沒打開 → 開機就掉下來
+                QTimer.singleShot(6000, lambda: pet.on_us_stocks(us_cached))
+            QTimer.singleShot(10000, fetcher.check_us_stocks)
+            us_timer = QTimer(app)
+            us_timer.timeout.connect(fetcher.check_us_stocks)
+            us_timer.start(5 * 60 * 1000)
 
     # 每 30 分鐘的禮物、每天的日語單字
     if os.environ.get("DESKTOPPET_NO_TIMERS") != "1":

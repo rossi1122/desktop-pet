@@ -47,6 +47,10 @@
 | `temp_threshold` | 大於等於這個溫度穿短袖，低於穿長袖（預設 20） |
 | `stock_chest` | `true` / `false` 是否顯示台股收盤寶箱 |
 | `stocks` | 寶箱裡要顯示的股票，例如 `[["0050", "元大台灣50"], ["2330", "台積電"]]` |
+| `us_stock_chest` | `true` / `false` 是否顯示美股收盤寶箱 |
+| `us_stocks` | 美股寶箱要看的代號（Yahoo Finance 代號，指數前面加 ^），預設 `[["TSM", "台積電 ADR"], ["^SOX", "費城半導體指數"]]` |
+| `us_stock_drop_time` | 美股收盤後早上幾點掉寶箱（預設 `"07:30"`） |
+| `us_adr_premium` | 台積電 ADR 換算台股價格和溢價 |
 | `chatter_enabled`、`chatter_minutes` | 是否偶爾冒對話泡泡、大約幾分鐘說一次（預設 20） |
 | `water_enabled`、`water_minutes`、`water_goal` | 喝水提醒、幾分鐘提醒一次（預設 60）、一天目標幾杯（預設 8） |
 | `cpu_sense`、`cpu_busy_percent` | 電腦忙碌感應、CPU 超過幾 % 算很忙（預設 85） |
@@ -149,6 +153,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫，不需要帳號）
 - 臺灣證券交易所（每日收盤價）
+- Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 - YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）
 

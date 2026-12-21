@@ -713,6 +713,87 @@ if st_yt is None:
 else:
     st_file.write_text(st_yt, encoding="utf-8")
 
+# v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
+st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+UTC = d.datetime.timezone.utc
+DT = lambda *a: d.datetime.datetime(*a, tzinfo=UTC)
+check(d.ny_offset(DT(2026, 3, 8, 6, 59)) == -5 and d.ny_offset(DT(2026, 3, 8, 7, 0)) == -4
+      and d.ny_offset(DT(2026, 11, 1, 5, 59)) == -4 and d.ny_offset(DT(2026, 11, 1, 6, 0)) == -5, "美東夏令時間判斷錯誤")
+check(d.us_expected_session(DT(2026, 12, 22, 21, 20)) == "20261222" and d.us_expected_session(DT(2026, 12, 22, 21, 0)) == "20261221"
+      and d.us_expected_session(DT(2026, 12, 19, 15, 0)) == "20261218" and d.us_expected_session(DT(2026, 12, 21, 3, 0)) == "20261218",
+      "最新美股交易日判斷錯誤")
+TWT = lambda *a: d.datetime.datetime(*a, tzinfo=d.TW_TZ)
+check(d.us_check_due("20261218", TWT(2026, 12, 22, 7, 40)) and not d.us_check_due("20261221", TWT(2026, 12, 22, 7, 40))
+      and not d.us_check_due("20261218", TWT(2026, 12, 22, 7, 0)), "美股寶箱時間判斷錯誤")
+def bars(days, closes, off=-18000):
+    ts = [int((d.datetime.datetime(*dd, 9, 30) - d.datetime.datetime(1970, 1, 1)).total_seconds()) - off for dd in days]
+    return {"chart": {"result": [{"meta": {"currency": "USD", "gmtoffset": off}, "timestamp": ts,
+                                  "indicators": {"quote": [{"close": closes}]}}], "error": None}}
+js_ = bars([(2026, 12, 17), (2026, 12, 18), (2026, 12, 21)], [300.0, 305.0, 310.0])
+q_ = d.parse_yahoo_chart(js_, "TSM", "台積電 ADR", DT(2026, 12, 21, 23, 40))
+check(q_ and q_["date"] == "20261221" and q_["close"] == 310.0 and q_["change"] == 5.0 and q_["currency"] == "USD", f"Yahoo 解析錯誤 {q_}")
+q_ = d.parse_yahoo_chart(js_, "TSM", "台積電 ADR", DT(2026, 12, 21, 18, 0))
+check(q_ and q_["date"] == "20261218" and q_["close"] == 305.0, f"盤中還沒收盤的那一根不該算 {q_}")
+check(d.parse_yahoo_chart(bars([(2026, 12, 17), (2026, 12, 18)], [1.0, None]), "X", "X", DT(2026, 12, 30)) is None,
+      "資料不夠時要回傳 None")
+f_ = d.parse_fred_csv("observation_date,NASDAQSOX\n2026-12-17,10180.03\n2026-12-18,10194.41\n2026-12-21,.\n", "^SOX", "費半")
+check(f_ and f_["date"] == "20261218" and abs(f_["change"] - 14.38) < 1e-6 and f_["currency"] == "", f"FRED 解析錯誤 {f_}")
+# 抓資料：Yahoo 費半失敗 → 改用 FRED；台積電 ADR 換算台股溢價
+st0 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+st0["stock_data"] = {"date": "20261104", "items": [{"code": "2330", "name": "台積電", "close": 1500.0, "date": "20261104"}]}
+st0.pop("us_stock_data", None); st0.pop("us_chest_opened_date", None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+old_days = [(2026, 11, 2), (2026, 11, 3), (2026, 11, 4)]
+urls_ = []
+def fake_text(url, timeout=15):
+    urls_.append(url)
+    if "chart/TSM" in url:
+        return json.dumps(bars(old_days, [290.0, 295.0, 300.0]))
+    if "chart/TWD%3DX" in url:
+        return json.dumps(bars(old_days, [31.0, 31.2, 31.5]))
+    if "fredgraph.csv?id=NASDAQSOX" in url:
+        return "observation_date,NASDAQSOX\n2026-11-03,9000\n2026-11-04,9180\n"
+    raise OSError("blocked")
+real_ft = d.fetch_text
+d.fetch_text = fake_text
+usd = d.fetch_us_stocks()
+d.fetch_text = real_ft
+check(usd and usd["market"] == "us" and usd["date"] == "20261104" and [x["code"] for x in usd["items"]] == ["TSM", "^SOX"],
+      f"美股資料不對 {usd}")
+check(any("query2.finance.yahoo.com" in u and "%5ESOX" in u for u in urls_) and any("fredgraph" in u for u in urls_),
+      "Yahoo 失敗時沒有換主機、沒有改用 FRED")
+adr_ = usd["items"][0].get("adr")
+check(adr_ and abs(adr_["per_share"] - 300 * 31.5 / 5) < 1e-6 and abs(adr_["premium"] - (1890 / 1500 - 1) * 100) < 1e-6,
+      f"ADR 溢價算錯 {adr_}")
+check(abs(usd["items"][1]["pct"] - 2.0) < 1e-9, "費半漲跌幅算錯")
+# 寶箱：最新交易日才掉、掉在寵物左邊、打開後記住、不重複掉
+utc_after = DT(2026, 11, 5, 1, 0)           # 美東 11/4 晚上 → 最新交易日 11/4
+pet.us_chest = None
+pet.move(pet.screen_geo().center().x() - d.SIZE // 2, pet.y())   # 放中間，寶箱才有空間掉在左邊
+check(pet.on_us_stocks(usd, utc_now=utc_after) and pet.us_chest is not None and pet.us_chest.x() < pet.x()
+      and "美股" in pet.us_chest.toolTip(), "美股寶箱沒有掉下來（或位置不對）")
+sdlg = d.StockDialog(pet.us_chest.data)
+txt_ = " ".join(l.text() for l in sdlg.findChildren(d.QLabel))
+check("美股收盤寶箱" in txt_ and "US$ 300.00" in txt_ and "溢價 +26.00%" in txt_ and "美東時間" in txt_ and "SOX" in txt_,
+      f"美股寶箱內容不對 {txt_[:300]}")
+sdlg.close()
+for _ in range(200):
+    pet.us_chest.tick()
+pet.us_chest.finish()
+check(pet.us_chest is None and json.loads(st_file.read_text(encoding="utf-8")).get("us_chest_opened_date") == "20261104",
+      "打開美股寶箱後沒有記住")
+check(not pet.on_us_stocks(usd, utc_now=utc_after), "同一天的美股寶箱不該再掉一次")
+check(not pet.on_us_stocks(usd, utc_now=DT(2026, 11, 6, 1, 0)) and pet.us_chest is None, "舊的收盤資料不該掉寶箱")
+st1 = json.loads(st_file.read_text(encoding="utf-8"))
+st1["us_stock_data"] = usd
+st_file.write_text(json.dumps(st1, ensure_ascii=False), encoding="utf-8")
+menu_ = d.build_menu(pet)
+check(any("再看一次美股收盤" in a.text() for a in menu_.actions()), "右鍵選單沒有「再看一次美股收盤」")
+if st_us is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_us, encoding="utf-8")
+
 # v1.13.0 YouTube 帳號連結：Google 登入（PKCE＋127.0.0.1）、自動更新憑證、同步全部訂閱、按讚、存進清單、選讀書歌單、頻道數據
 st_ya = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 import urllib.request as _ur2, urllib.parse as _up2
