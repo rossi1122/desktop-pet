@@ -26,6 +26,8 @@
 | `gift_enabled`、`gift_interval_minutes` | 是否掉禮物、幾分鐘掉一個（預設 30） |
 | `jlpt_enabled`、`jlpt_daily_popup` | 日語單字功能、每天是否掉「單字扭蛋」 |
 | `jlpt_drop_time` | 單字扭蛋幾點掉下來（預設 `"09:00"`） |
+| `jp_voice` | 日語單字旁邊的「念給我聽」按鈕（Windows 內建的日文語音，不連網；沒有日文語音要先在 Windows 設定新增「日本語」語音） |
+| `word_note` | 單字小抽考：每天下午 2～7 點寵物舉便條考你一個學過的單字（錯題本優先） |
 | `focus_minutes`、`focus_long_minutes` | 專注模式的兩種長度（預設 25、50 分鐘） |
 | `break_minutes` | 專注完休息幾分鐘（預設 5） |
 | `focus_gift` | 專注完是否掉禮物獎勵 |

@@ -34,7 +34,7 @@ import re
 import html
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate, QTime
+from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate, QTime, QLocale
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
                            QRadialGradient, QPolygonF)
@@ -86,6 +86,10 @@ DEFAULT_SETTINGS = {
     "gift_interval_minutes": 30,
     "jlpt_enabled": True,
     "jlpt_daily_popup": True,
+    "jp_voice": True,
+    "_jp_voice 說明": "日語單字旁邊的「念給我聽」按鈕：用 Windows 內建的日文語音念讀音和例句（不連網；沒有日文語音的話到 Windows 設定 → 時間與語言 → 語音 新增「日本語」）",
+    "word_note": True,
+    "_word_note 說明": "單字小抽考：每天下午（14～19 點）寵物舉一張便條考你一個學過的單字，錯題本裡的優先；點便條看答案",
     "_jlpt_daily_popup 說明": "每天早上掉下「單字扭蛋」，點開看今天的 3 個單字",
     "jlpt_drop_time": "09:00",
     "focus_minutes": 25,
@@ -3523,12 +3527,12 @@ class DailyWordsDialog(MovableCard):
         lay = dialog_frame(self, f"今天的日語單字<br><span style='font-size:13px; font-weight:normal;'>"
                                  f"{day.month}/{day.day}　第 {n} 天</span>", pet_icon_pixmap(pet), 420)
         if words:
-            body = QLabel("<hr style='border:0;'>".join(word_block(w) for w in words))
+            for w in words:
+                lay.addWidget(word_row(pet, w))
         else:
             body = QLabel("新的單字還在準備中，明天再來看看吧！")
-        body.setTextFormat(Qt.RichText)
-        body.setWordWrap(True)
-        lay.addWidget(body)
+            body.setWordWrap(True)
+            lay.addWidget(body)
         ok = QPushButton("記住了！")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
@@ -3585,9 +3589,9 @@ def make_quiz(words, bank, n):
 
 
 class QuizDialog(MovableCard):
-    def __init__(self, pet, words, n=None, title="本週日語考卷", icon=None):
+    def __init__(self, pet, words, n=None, title="本週日語考卷", icon=None, record=True):
         super().__init__(None)
-        self.pet = pet
+        self.pet, self.record = pet, record
         bank = jlpt_words() or words
         self.qs = make_quiz(words, bank, int(n or S["jlpt_quiz_questions"]))
         self.i, self.score, self.wrong = 0, 0, []
@@ -3646,6 +3650,7 @@ class QuizDialog(MovableCard):
             if o == q["answer"]:
                 self.style_opt(b, "right")
         w = q["word"]
+        mark_word(w, picked == q["answer"])                 # 錯題本：答錯加進去、答對慢慢拿掉
         if picked == q["answer"]:
             self.score += 1
             self.feedback.setText("<span style='color:#1E9A4A;'><b>答對了！</b></span>")
@@ -3664,11 +3669,12 @@ class QuizDialog(MovableCard):
             self.finish()
 
     def finish(self):
-        st = load_json(STATE_FILE, {})
-        hist = st.get("quiz_history", [])
-        hist.append({"date": datetime.date.today().isoformat(), "score": self.score, "total": len(self.qs)})
-        st["quiz_history"] = hist[-52:]
-        save_json(STATE_FILE, st)
+        if self.record:                                       # 錯題複習不算進考卷成績
+            st = load_json(STATE_FILE, {})
+            hist = st.get("quiz_history", [])
+            hist.append({"date": datetime.date.today().isoformat(), "score": self.score, "total": len(self.qs)})
+            st["quiz_history"] = hist[-52:]
+            save_json(STATE_FILE, st)
         keep_open(QuizResultDialog(self.pet, self.score, len(self.qs), self.wrong))
         self.pet.set_state("happy", 2)
         self.accept()
@@ -3694,6 +3700,325 @@ class QuizResultDialog(MovableCard):
         ok = QPushButton("完成")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
+
+
+# ======================= 日語學習加強：念給我聽、錯題本、考卷成績、單字小抽考 =======================
+WRONG_KEEP = 60                 # 錯題本最多記 60 個單字
+SCORE_SHOW = 12                 # 成績圖表顯示最近 12 次
+WORD_NOTE_HOURS = (14, 19)      # 單字小抽考便條：下午 2 點到 7 點之間
+VOICE_HELP = ("電腦還沒有日文語音…\n到 Windows 設定 → 時間與語言 → 語音 → 新增語音，"
+              "加「日本語」就可以念給你聽了")
+SCORE_COLOR = "#7A5AC8"
+_TTS = None
+
+
+def jp_voice():
+    """Windows 內建的日文語音（不連網）；電腦沒有日文語音就回傳 None"""
+    global _TTS
+    if _TTS is not None:
+        return _TTS
+    try:
+        from PySide6.QtTextToSpeech import QTextToSpeech
+    except ImportError:
+        return None
+    for eng in QTextToSpeech.availableEngines():
+        if eng == "mock":
+            continue
+        try:
+            t = QTextToSpeech(eng)
+            locs = [loc for loc in t.availableLocales() if loc.language() == QLocale.Japanese]
+        except Exception:
+            continue
+        if locs:
+            t.setLocale(locs[0])
+            _TTS = t
+            return t
+    return None
+
+
+def speak_japanese(w):
+    """念單字的讀音，再念例句"""
+    tts = jp_voice()
+    if tts is None:
+        return False
+    text = w.get("reading") or w.get("word", "")
+    if w.get("example"):
+        text += "。" + w["example"]
+    tts.say(text)
+    return True
+
+
+def read_aloud(pet, w):
+    if not speak_japanese(w):
+        pet.speak(VOICE_HELP, 8)
+        return False
+    return True
+
+
+def word_row(pet, w, note=""):
+    """一個單字＋「念給我聽」按鈕"""
+    box = QWidget()
+    h = QHBoxLayout(box)
+    h.setContentsMargins(0, 0, 0, 0)
+    lb = QLabel(word_block(w) + (f"<span style='color:#A0524A; font-size:12px;'>{note}</span>" if note else ""))
+    lb.setTextFormat(Qt.RichText)
+    lb.setWordWrap(True)
+    h.addWidget(lb, 1)
+    if S["jp_voice"]:
+        b = secondary(QPushButton("念給我聽"))
+        b.setObjectName("voice")
+        b.clicked.connect(lambda: read_aloud(pet, w))
+        h.addWidget(b, 0, Qt.AlignTop)
+    return box
+
+
+def word_by_text(word, bank=None):
+    bank = jlpt_words() if bank is None else bank
+    return next((w for w in bank if w.get("word") == word), None)
+
+
+def mark_word(w, right, day=None):
+    """錯題本：答錯 +1、答對 -1（減到 0 就拿掉）；回傳現在錯了幾次"""
+    st = load_json(STATE_FILE, {})
+    book = st.setdefault("quiz_wrong", {})
+    key = w.get("word", "")
+    if right:
+        if key not in book:
+            return 0
+        book[key]["n"] = int(book[key].get("n", 1)) - 1
+        if book[key]["n"] <= 0:
+            book.pop(key)
+    else:
+        e = book.setdefault(key, {"n": 0})
+        e["n"] = int(e.get("n", 0)) + 1
+        e["last"] = (day or datetime.date.today()).isoformat()
+    if len(book) > WRONG_KEEP:                          # 太多就先拿掉錯最少、最久以前的
+        for k in sorted(book, key=lambda k: (int(book[k].get("n", 0)), book[k].get("last", "")))[:len(book) - WRONG_KEEP]:
+            book.pop(k)
+    save_json(STATE_FILE, st)
+    return int(book.get(key, {}).get("n", 0))
+
+
+def wrong_words(limit=None):
+    """錯題本的單字：錯越多次越前面，一樣多就最近錯的在前面"""
+    book = load_json(STATE_FILE, {}).get("quiz_wrong", {})
+    bank = jlpt_words()
+    keys = sorted(book, key=lambda k: book[k].get("last", ""), reverse=True)
+    keys.sort(key=lambda k: -int(book[k].get("n", 0)))
+    out = [(w, int(book[k]["n"])) for k in keys for w in [word_by_text(k, bank)] if w]
+    return out[:limit] if limit else out
+
+
+def quiz_scores(limit=SCORE_SHOW):
+    hist = [h for h in load_json(STATE_FILE, {}).get("quiz_history", []) if int(h.get("total", 0)) > 0]
+    return hist[-limit:]
+
+
+def score_summary(hist):
+    if not hist:
+        return "還沒有考卷成績：每週日的單字考卷做完就會記在這裡"
+    pcts = [h["score"] / h["total"] for h in hist]
+    last, best = hist[-1], max(hist, key=lambda h: h["score"] / h["total"])
+    return (f"最近一次 {last['score']} / {last['total']} 題・最高 {best['score']} / {best['total']} 題・"
+            f"平均答對 {round(100 * sum(pcts) / len(pcts))}%")
+
+
+class ScoreChart(QWidget):
+    """考卷答對率的長條圖（最近 12 次）：細長條、圓頭、滑鼠移上去看分數"""
+    def __init__(self, hist):
+        super().__init__()
+        self.hist = list(hist)
+        self.color = QColor(SCORE_COLOR)
+        self.setMinimumSize(340, 150)
+        self.setMouseTracking(True)
+
+    def pcts(self):
+        return [h["score"] / h["total"] for h in self.hist]
+
+    def plot_rect(self):
+        top = 26 + 14
+        return QRectF(8, top, self.width() - 16, self.height() - top - 22)
+
+    def bar_rects(self):
+        pr = self.plot_rect()
+        n = max(1, len(self.hist))
+        col = pr.width() / max(n, 7)
+        w = min(22.0, col * 0.5)
+        return [QRectF(pr.x() + col * i + (col - w) / 2, pr.bottom() - pr.height() * v, w, pr.height() * v)
+                for i, v in enumerate(self.pcts())]
+
+    def column_at(self, x):
+        for i, r in enumerate(self.bar_rects()):
+            if r.left() - 8 <= x <= r.right() + 8:
+                return i
+        return None
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        ink, soft = QColor(theme()["text"]), QColor(theme()["text"])
+        soft.setAlpha(150)
+        f = p.font()
+        f.setPixelSize(13)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(ink)
+        p.drawText(QRectF(8, 0, self.width() - 16, 22), Qt.AlignLeft | Qt.AlignVCenter, "答對率（%）")
+        pcts = self.pcts()
+        if pcts:
+            f.setBold(False)
+            p.setFont(f)
+            p.drawText(QRectF(8, 0, self.width() - 16, 22), Qt.AlignRight | Qt.AlignVCenter,
+                       f"平均 {round(100 * sum(pcts) / len(pcts))}%")
+        pr = self.plot_rect()
+        grid = QColor(185, 174, 144)
+        p.setPen(QPen(grid, 1, Qt.DotLine))                         # 100% 的淡淡虛線
+        p.drawLine(QPointF(pr.left(), pr.top() + 0.5), QPointF(pr.right(), pr.top() + 0.5))
+        p.setPen(QPen(grid, 1))
+        p.drawLine(QPointF(pr.left(), pr.bottom() + 0.5), QPointF(pr.right(), pr.bottom() + 0.5))
+        f.setPixelSize(11)
+        p.setFont(f)
+        rects = self.bar_rects()
+        best = max(range(len(pcts)), key=lambda i: pcts[i]) if pcts else None
+        for i, r in enumerate(rects):
+            if r.height() > 0:
+                rad = min(4.0, r.width() / 2, r.height())
+                path = QPainterPath()
+                path.moveTo(r.left(), r.bottom())
+                path.lineTo(r.left(), r.top() + rad)
+                path.quadTo(r.left(), r.top(), r.left() + rad, r.top())
+                path.lineTo(r.right() - rad, r.top())
+                path.quadTo(r.right(), r.top(), r.right(), r.top() + rad)
+                path.lineTo(r.right(), r.bottom())
+                path.closeSubpath()
+                p.fillPath(path, self.color)
+            last = i == len(rects) - 1
+            if i == best or last:                                   # 只標最高和最近一次
+                h = self.hist[i]
+                p.setPen(ink)
+                p.drawText(QRectF(r.center().x() - 30, r.top() - 15, 60, 14), Qt.AlignCenter, f"{h['score']}/{h['total']}")
+            dd = datetime.date.fromisoformat(self.hist[i]["date"])
+            fb = p.font()
+            fb.setBold(last)
+            p.setFont(fb)
+            p.setPen(ink if last else soft)
+            p.drawText(QRectF(r.center().x() - 22, pr.bottom() + 3, 44, 16), Qt.AlignCenter, f"{dd.month}/{dd.day}")
+            fb.setBold(False)
+            p.setFont(fb)
+        p.end()
+
+    def tip_text(self, i):
+        h = self.hist[i]
+        dd = datetime.date.fromisoformat(h["date"])
+        return f"{dd.month}/{dd.day}（週{WEEKDAY_NAMES[dd.weekday()]}）考卷：{h['score']} / {h['total']} 題（{round(100 * h['score'] / h['total'])}%）"
+
+    def mouseMoveEvent(self, e):
+        i = self.column_at(e.position().x())
+        if i is None:
+            QToolTip.hideText()
+            return
+        QToolTip.showText(e.globalPosition().toPoint(), self.tip_text(i), self)
+
+
+class ScoreDialog(MovableCard):
+    """右鍵 → 日語單字 → 考卷成績：最近 12 次每週考卷的答對率"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        hist = quiz_scores()
+        lay = dialog_frame(self, f"日語考卷成績<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"最近 {len(hist)} 次每週考卷</span>", pet_icon_pixmap(pet), 440)
+        summary = QLabel(score_summary(hist))
+        summary.setWordWrap(True)
+        summary.setStyleSheet("font-size: 13px;")
+        lay.addWidget(summary)
+        self.chart = ScoreChart(hist) if hist else None
+        if self.chart:
+            lay.addWidget(self.chart)
+        n = len(wrong_words())
+        self.book_btn = secondary(QPushButton(f"錯題本（{n} 個單字）"))
+        self.book_btn.setEnabled(n > 0)
+        self.book_btn.clicked.connect(lambda: (self.accept(), show_dialog(WrongBookDialog(pet))))
+        close = QPushButton("關閉")
+        close.clicked.connect(self.reject)
+        button_row(lay, self.book_btn, close)
+
+
+class WrongBookDialog(MovableCard):
+    """錯題本：考卷、試煉、小抽考答錯的單字；之後答對就慢慢消失"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        self.items = wrong_words(20)
+        lay = dialog_frame(self, f"錯題本<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"答錯的單字會記在這裡，之後答對就會慢慢消失</span>", item_pm("note", 64), 460)
+        body = QWidget()
+        v = QVBoxLayout(body)
+        v.setContentsMargins(0, 0, 6, 0)
+        if self.items:
+            for w, n in self.items:
+                v.addWidget(word_row(pet, w, f"錯了 {n} 次"))
+        else:
+            empty = QLabel("錯題本是空的，全部都記住了！")
+            empty.setWordWrap(True)
+            v.addWidget(empty)
+        lay.addWidget(FitScroll(body, 0.6), 1)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        self.quiz_btn = QPushButton(f"考錯題（{min(10, len(self.items))} 題）")
+        self.quiz_btn.setEnabled(bool(self.items))
+        self.quiz_btn.clicked.connect(self.start_quiz)
+        button_row(lay, close, self.quiz_btn)
+
+    def start_quiz(self):
+        self.accept()
+        words = [w for w, _ in self.items]
+        return keep_open(QuizDialog(self.pet, words, n=min(10, len(words)), title="錯題複習", record=False))
+
+
+class FlashCardDialog(MovableCard):
+    """單字小抽考：先看單字想一想，再翻答案；忘了就加進錯題本"""
+    def __init__(self, pet, w):
+        super().__init__(None)
+        self.pet, self.w = pet, w
+        lay = dialog_frame(self, "單字小抽考<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "先想一想，再看答案</span>", item_pm("note", 64), 400)
+        self.q = QLabel(f"<div style='text-align:center;'><b>{jp_html(w['word'], 34)}</b></div>")
+        self.q.setTextFormat(Qt.RichText)
+        lay.addWidget(self.q)
+        self.ans = QLabel(word_block(w))
+        self.ans.setTextFormat(Qt.RichText)
+        self.ans.setWordWrap(True)
+        self.ans.hide()
+        lay.addWidget(self.ans)
+        self.voice = secondary(QPushButton("念給我聽"))
+        self.voice.clicked.connect(lambda: read_aloud(pet, w))
+        self.voice.setVisible(bool(S["jp_voice"]))
+        self.show_btn = QPushButton("看答案")
+        self.show_btn.clicked.connect(self.reveal)
+        self.forgot = secondary(QPushButton("忘了"))
+        self.forgot.clicked.connect(lambda: self.answer(False))
+        self.got = QPushButton("記得！")
+        self.got.clicked.connect(lambda: self.answer(True))
+        self.forgot.hide()
+        self.got.hide()
+        button_row(lay, self.voice, self.forgot, self.show_btn, self.got)
+
+    def reveal(self):
+        self.ans.show()
+        self.show_btn.hide()
+        self.forgot.show()
+        self.got.show()
+
+    def answer(self, right):
+        mark_word(self.w, right)
+        if right:
+            if self.pet.state not in ("drag", "fall", "climb"):
+                self.pet.set_state("happy", 1.5)
+            self.pet.speak("記得！好厲害～", 3)
+        else:
+            self.pet.speak("沒關係，加進錯題本了，下次再考你", 4)
+        self.accept()
 
 
 # ======================= 冒險日誌（每日任務）＋晶石 =======================
@@ -6538,6 +6863,8 @@ class Pet(QWidget):
             return "umbrella"
         if self.check_mood(now):
             return "mood"
+        if self.check_word_note():
+            return "word_note"
         if self.check_diary_week():
             return "diary"
         if S["water_enabled"] and now >= self.next_water:
@@ -8300,6 +8627,39 @@ class Pet(QWidget):
                 p.fillRect(QRectF(mp.x() + c["x"] * SIZE - cs / 2, rect.bottom() - s * 0.2 + c["y"], cs, cs),
                            QColor(170, 120, 70, 220))
         p.restore()
+
+    def pick_review_word(self, day=None):
+        """要考的單字：錯題本裡錯最多的前 3 個隨機一個；錯題本空的就從以前學過的挑"""
+        wrong = wrong_words(3)
+        if wrong:
+            return random.choice(wrong)[0]
+        learned = jlpt_words()[:max(0, jlpt_day_index(day)) * 3]       # 今天以前學過的
+        return random.choice(learned) if learned else None
+
+    def check_word_note(self, now=None, idle=None):
+        """每天下午一次：寵物舉著便條考你一個單字，點便條看答案"""
+        if not (S["word_note"] and S["jlpt_enabled"]) or self.hatch or self.fs_hidden or self.focusing() \
+                or self.game is not None or self.state in ("drag", "fall", "climb", "faint"):
+            return None
+        now = datetime.datetime.now() if now is None else now
+        if not (WORD_NOTE_HOURS[0] <= now.hour < WORD_NOTE_HOURS[1]):
+            return None
+        idle = idle_seconds() if idle is None else idle
+        if idle > 60:
+            return None
+        st = load_json(STATE_FILE, {})
+        if st.get("word_note_day") == now.date().isoformat():
+            return None
+        w = self.pick_review_word(now.date())
+        if w is None:
+            return None
+        st["word_note_day"] = now.date().isoformat()
+        save_json(STATE_FILE, st)
+        self.bubble.hide()
+        self.fanfare(item_pm("note", 64))
+        self.speak(f"單字小抽考！\n「{w['word']}」是什麼意思？\n（點我看答案）", 60,
+                   on_click=lambda: show_dialog(FlashCardDialog(self, w)))
+        return w["word"]
 
     def check_mood(self, now=None, idle=None):
         """每分鐘：把心情存起來；肚子餓或很無聊時說一聲（餓了 3 小時、無聊 2 小時最多一次）"""
@@ -10255,6 +10615,24 @@ def build_menu(pet: Pet, updater=None, parent=None):
     a2.triggered.connect(lambda: pet.show_week_review())
     jp_menu.addAction(a1)
     jp_menu.addAction(a2)
+    rw = pet.pick_review_word()
+    a3 = QAction("單字小抽考（現在考我一個）", jp_menu)
+    a3.setEnabled(rw is not None)
+    a3.triggered.connect(lambda: show_dialog(FlashCardDialog(pet, rw)) if rw else None)
+    jp_menu.addAction(a3)
+    a4 = QAction(f"考卷成績（{len(quiz_scores())} 次）", jp_menu)
+    a4.triggered.connect(lambda: show_dialog(ScoreDialog(pet)))
+    jp_menu.addAction(a4)
+    nw = len(wrong_words())
+    a5 = QAction(f"錯題本（{nw} 個單字）", jp_menu)
+    a5.triggered.connect(lambda: show_dialog(WrongBookDialog(pet)))
+    jp_menu.addAction(a5)
+    jp_menu.addSeparator()
+    for key, label in (("jp_voice", "「念給我聽」按鈕（Windows 日文語音）"), ("word_note", "每天下午的單字小抽考便條")):
+        tg = QAction(label, jp_menu, checkable=True)
+        tg.setChecked(bool(S[key]))
+        tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
+        jp_menu.addAction(tg)
     bank = jlpt_words()
     k = max(0, jlpt_day_index()) * 3
     if bank:

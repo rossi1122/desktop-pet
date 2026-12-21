@@ -2532,6 +2532,151 @@ else:
     st_file.write_text(st_look, encoding="utf-8")
 pet.reload_adv()
 
+# v1.27.0 日語學習加強：念給我聽（Windows 日文語音，測試用假的）、錯題本、考卷成績圖表、每天下午的單字小抽考便條
+st_jp = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+bank27 = d.jlpt_words()
+today27 = d.datetime.date.today()
+st0 = json.loads(st_jp) if st_jp else {}
+for k_ in ("quiz_wrong", "quiz_history", "word_note_day"):
+    st0.pop(k_, None)
+st0["jlpt_start"] = (today27 - d.datetime.timedelta(days=5)).isoformat()
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.bubble.hide(); pet.state = "idle"; pet.hatch = None; pet.focus = None
+real_voice27 = d.jp_voice
+# 念給我聽：念讀音再念例句；沒有日文語音就告訴你怎麼加
+class FakeVoice27:
+    def __init__(self):
+        self.said = []
+    def say(self, text):
+        self.said.append(text)
+fv27 = FakeVoice27()
+d.jp_voice = lambda: fv27
+w27 = bank27[3]
+check(d.speak_japanese(w27) and fv27.said[-1] == f"{w27['reading']}。{w27['example']}", f"念的內容不對 {fv27.said}")
+d.jp_voice = lambda: None
+check(not d.read_aloud(pet, w27) and "日文語音" in pet.bubble.text and "日本語" in pet.bubble.text, "沒有日文語音時沒有教怎麼加")
+pet.bubble.hide()
+d.jp_voice = lambda: fv27
+dw27 = d.DailyWordsDialog(pet, bank27[:3])
+vb27 = [b for b in dw27.findChildren(d.QPushButton) if b.text() == "念給我聽"]
+check(len(vb27) == 3, "今天的單字每個都要有「念給我聽」")
+vb27[1].click()
+check(fv27.said[-1].startswith(bank27[1]["reading"]), "按「念給我聽」沒有念那個單字")
+dw27.close()
+d.save_setting("jp_voice", False)
+dw27 = d.DailyWordsDialog(pet, bank27[:3])
+check(not [b for b in dw27.findChildren(d.QPushButton) if b.text() == "念給我聽"], "關掉「念給我聽」還有按鈕")
+dw27.close()
+d.save_setting("jp_voice", True)
+# 錯題本：答錯 +1、答對 -1，錯越多越前面
+check(d.mark_word(bank27[0], False) == 1 and d.mark_word(bank27[0], False) == 2 and d.mark_word(bank27[5], False) == 1,
+      "答錯沒有加進錯題本")
+check([w["word"] for w, _ in d.wrong_words()] == [bank27[0]["word"], bank27[5]["word"]], "錯題本順序不對")
+check(d.mark_word(bank27[0], True) == 1 and d.mark_word(bank27[5], True) == 0
+      and [w["word"] for w, _ in d.wrong_words()] == [bank27[0]["word"]], "答對沒有從錯題本拿掉")
+check(d.mark_word(bank27[9], True) == 0 and len(d.wrong_words()) == 1, "沒錯過的單字答對不該加進錯題本")
+for k in range(d.WRONG_KEEP + 5):
+    d.mark_word(bank27[k % len(bank27)], False)
+check(len(d.load_json(d.STATE_FILE, {})["quiz_wrong"]) <= d.WRONG_KEEP, "錯題本太多沒有整理")
+st0 = d.load_json(d.STATE_FILE, {}); st0["quiz_wrong"] = {}; d.save_json(d.STATE_FILE, st0)
+# 考卷：答錯的進錯題本；錯題複習不算考卷成績
+qd27 = d.QuizDialog(pet, bank27[:6], n=4)
+for _ in range(len(qd27.qs)):
+    q = qd27.qs[qd27.i]
+    wrong_k = next(k for k, o in enumerate(q["opts"]) if o != q["answer"])
+    qd27.choose(wrong_k); qd27.next_q()
+check(len(d.wrong_words()) >= 1 and len(d.quiz_scores()) == 1 and d.quiz_scores()[-1]["score"] == 0,
+      "考卷答錯沒有進錯題本，或沒有記成績")
+for w_ in list(d._OPEN_WINDOWS):
+    w_.accept()
+book27 = d.WrongBookDialog(pet)
+check(book27.items and book27.quiz_btn.isEnabled() and "錯了" in " ".join(lb.text() for lb in book27.findChildren(d.QLabel)),
+      "錯題本視窗沒有列出單字")
+rq27 = book27.start_quiz()
+check(isinstance(rq27, d.QuizDialog) and rq27.record is False and len(rq27.qs) >= 1, "考錯題沒有打開錯題複習")
+for _ in range(len(rq27.qs)):
+    q = rq27.qs[rq27.i]
+    rq27.choose(q["opts"].index(q["answer"])); rq27.next_q()
+check(len(d.quiz_scores()) == 1, "錯題複習不該算進考卷成績")
+for w_ in list(d._OPEN_WINDOWS):
+    w_.accept()
+app.processEvents()
+st0 = d.load_json(d.STATE_FILE, {}); st0["quiz_wrong"] = {}; d.save_json(d.STATE_FILE, st0)
+empty27 = d.WrongBookDialog(pet)
+check(not empty27.quiz_btn.isEnabled(), "錯題本空的不能考錯題")
+empty27.close()
+# 考卷成績圖表：最近 12 次，滑鼠移上去看分數
+st0 = d.load_json(d.STATE_FILE, {})
+st0["quiz_history"] = [{"date": (today27 - d.datetime.timedelta(days=7 * k)).isoformat(), "score": 5 + k % 5, "total": 10}
+                       for k in range(14, -1, -1)] + [{"date": today27.isoformat(), "score": 0, "total": 0}]
+d.save_json(d.STATE_FILE, st0)
+hist27 = d.quiz_scores()
+check(len(hist27) == 12 and hist27[-1]["date"] == today27.isoformat(), "成績要顯示最近 12 次（0 題的不算）")
+check("平均答對" in d.score_summary(hist27) and "還沒有" in d.score_summary([]), "成績摘要不對")
+sd27 = d.ScoreDialog(pet); sd27.resize(440, 320); sd27.show(); app.processEvents()
+ch27 = sd27.chart
+check(ch27 is not None and len(ch27.bar_rects()) == 12, "成績圖表長條數量不對")
+r0 = ch27.bar_rects()
+check(all(r.bottom() == r0[0].bottom() for r in r0) and abs(r0[-1].height() - ch27.plot_rect().height() * 0.5) < 0.01,
+      "長條高度要照答對率、底部要對齊")
+check(ch27.column_at(r0[2].center().x()) == 2 and f"{hist27[2]['score']} / 10 題" in ch27.tip_text(2)
+      and ch27.column_at(-50) is None, "滑鼠移到長條上看不到分數")
+ch27.repaint()
+sd27.close()
+st0 = d.load_json(d.STATE_FILE, {}); st0["quiz_history"] = []; d.save_json(d.STATE_FILE, st0)
+sd27 = d.ScoreDialog(pet)
+check(sd27.chart is None and not sd27.book_btn.isEnabled(), "沒有成績時不該畫圖")
+sd27.close()
+# 單字小抽考：每天下午一次；錯題本的單字優先；看答案後記得／忘了
+d.mark_word(bank27[7], False); d.mark_word(bank27[7], False)
+pick27 = pet.pick_review_word(today27)
+check(pick27["word"] == bank27[7]["word"], "小抽考要先考錯題本的單字")
+st0 = d.load_json(d.STATE_FILE, {}); st0["quiz_wrong"] = {}; d.save_json(d.STATE_FILE, st0)
+check(pet.pick_review_word(today27) in bank27[:15], "錯題本空的要從以前學過的單字挑")
+noon27 = d.datetime.datetime.combine(today27, d.datetime.time(15, 0))
+check(pet.check_word_note(noon27.replace(hour=11), idle=0) is None, "早上不該抽考")
+check(pet.check_word_note(noon27, idle=300) is None, "人不在電腦前不該抽考")
+pet.focus = {"mode": "focus", "end": time.time() + 600}
+check(pet.check_word_note(noon27, idle=0) is None, "專注時不該抽考")
+pet.focus = None
+got27 = pet.check_word_note(noon27, idle=0)
+check(got27 and "單字小抽考" in pet.bubble.text and got27 in pet.bubble.text and pet.bubble.on_click is not None,
+      f"下午沒有單字小抽考便條 {pet.bubble.text}")
+check(pet.check_word_note(noon27.replace(hour=17), idle=0) is None, "單字小抽考一天只有一次")
+pet.bubble.hide()
+fc27 = d.FlashCardDialog(pet, bank27[2])
+check(not fc27.ans.isVisibleTo(fc27) and fc27.show_btn.isVisibleTo(fc27) and not fc27.got.isVisibleTo(fc27), "還沒看答案就顯示了")
+fc27.reveal()
+check(fc27.ans.isVisibleTo(fc27) and fc27.got.isVisibleTo(fc27) and fc27.forgot.isVisibleTo(fc27), "看答案沒有顯示")
+fc27.answer(False)
+check(d.wrong_words()[0][0]["word"] == bank27[2]["word"] and "錯題本" in pet.bubble.text, "忘了沒有加進錯題本")
+fc27 = d.FlashCardDialog(pet, bank27[2]); fc27.reveal(); fc27.answer(True)
+check(not d.wrong_words() and "記得" in pet.bubble.text, "記得沒有從錯題本拿掉")
+fc27.voice.click()
+check(fv27.said[-1].startswith(bank27[2]["reading"]), "小抽考的「念給我聽」沒有念")
+pet.bubble.hide(); pet.state = "idle"
+st0 = d.load_json(d.STATE_FILE, {}); st0.pop("word_note_day", None); d.save_json(d.STATE_FILE, st0)
+d.save_setting("word_note", False)
+check(pet.check_word_note(noon27, idle=0) is None, "關掉單字小抽考還會考")
+d.save_setting("word_note", True)
+# 選單
+m27 = d.build_menu(pet)
+jp27 = next(a.menu() for a in m27.actions() if a.text() == "日語單字")
+jt27 = [a.text() for a in jp27.actions()]
+check("單字小抽考（現在考我一個）" in jt27 and any(t.startswith("考卷成績（") for t in jt27)
+      and any(t.startswith("錯題本（") for t in jt27) and "每天下午的單字小抽考便條" in jt27
+      and "「念給我聽」按鈕（Windows 日文語音）" in jt27, f"日語單字選單少了新功能 {jt27}")
+d.jp_voice = real_voice27
+pet.bubble.hide(); pet.state = "idle"
+for w_ in list(d._OPEN_WINDOWS):
+    w_.accept()
+app.processEvents()
+if st_jp is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_jp, encoding="utf-8")
+pet.reload_adv()
+
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
 UTC = d.datetime.timezone.utc
