@@ -2,7 +2,7 @@
 自動測試：每次推送新版本前一定要通過。
     QT_QPA_PLATFORM=offscreen python tests/smoke_test.py
 """
-import os, sys, json, py_compile
+import os, sys, json, py_compile, time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -200,6 +200,31 @@ if st_backup2 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_backup2, encoding="utf-8")
+
+# 番茄鐘專注模式
+st_backup3 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+before = d.focus_stats()["rounds"]
+pet.start_focus(25)
+pet.update_focus()
+check(pet.focus["mode"] == "focus" and pet.badge.isVisible() and "專注中" in pet.badge.text, "專注模式沒有開始")
+check(d.load_json(st_file, {}).get("focus", {}).get("mode") == "focus", "專注狀態沒有存起來（重開後會接不上）")
+pet.focus["end"] = time.time() - 1                   # 假裝 25 分鐘到了
+pet.update_focus()
+check(pet.focus["mode"] == "break" and "休息" in pet.badge.text, "專注結束後沒有進入休息")
+check(d.focus_stats()["rounds"] == before + 1, "專注輪數沒有記錄")
+pet.focus["end"] = time.time() - 1                   # 休息時間到
+pet.update_focus()
+check(pet.focus["mode"] == "done" and pet.badge.clickable, "休息結束後沒有出現「再來一輪」")
+pet.badge.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+check(pet.focus["mode"] == "focus", "點牌子沒有開始下一輪")
+pet.stop_focus()
+check(pet.focus is None and not pet.badge.isVisible(), "停止專注失敗")
+if pet.gift is not None:
+    pet.gift.remove(); pet.gift = None
+if st_backup3 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup3, encoding="utf-8")
 
 # 溫度 → 衣服
 check(d.outfit_for_temp(20, 20) == "short", "20 度要穿短袖")

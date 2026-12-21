@@ -72,6 +72,11 @@ DEFAULT_SETTINGS = {
     "jlpt_daily_popup": True,
     "_jlpt_daily_popup 說明": "每天早上掉下「單字扭蛋」，點開看今天的 3 個單字",
     "jlpt_drop_time": "09:00",
+    "focus_minutes": 25,
+    "focus_long_minutes": 50,
+    "break_minutes": 5,
+    "focus_gift": True,
+    "_focus 說明": "番茄鐘：右鍵 → 專注模式。專注完一輪會掉一個禮物（focus_gift），接著休息 break_minutes 分鐘",
     "stock_drop_time": "13:40",
     "_stock_drop_time 說明": "台股收盤（13:30）後幾點掉下寶箱，預設收盤後 10 分鐘",
     "jlpt_quiz_weekday": 6,
@@ -879,6 +884,60 @@ def keep_open(dlg):
     return dlg
 
 
+# ======================= 番茄鐘專注模式 =======================
+class FocusBadge(QWidget):
+    """飄在寵物頭上的小牌子：顯示專注／休息倒數；休息結束後可以點一下再來一輪"""
+    def __init__(self, pet):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.pet = pet
+        self.text = ""
+        self.color = QColor(240, 128, 36)
+        self.clickable = False
+        self.font_ = QFont()
+        self.font_.setFamilies(["Microsoft JhengHei", "Noto Sans CJK TC", "PingFang TC"])
+        self.font_.setBold(True)
+        self.font_.setPixelSize(13)
+
+    def set(self, text, color, clickable=False):
+        if text == self.text and color == self.color:
+            return
+        self.text, self.color, self.clickable = text, color, clickable
+        fm = QFontMetrics(self.font_)
+        self.setFixedSize(fm.horizontalAdvance(text) + 20, fm.height() + 10)
+        self.setCursor(Qt.PointingHandCursor if clickable else Qt.ArrowCursor)
+        self.update()
+
+    def follow(self):
+        self.move(int(self.pet.x() + SIZE / 2 - self.width() / 2), int(self.pet.y() - self.height() - 2))
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(self.color.darker(140), 2))
+        p.setBrush(self.color)
+        p.drawRoundedRect(QRectF(1, 1, self.width() - 2, self.height() - 2), 9, 9)
+        p.setPen(QColor(255, 255, 255))
+        p.setFont(self.font_)
+        p.drawText(self.rect(), Qt.AlignCenter, self.text)
+        p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.clickable:
+            self.pet.start_focus(self.pet.focus_last_minutes)
+
+
+def focus_stats(day=None):
+    day = (day or datetime.date.today()).isoformat()
+    return load_json(STATE_FILE, {}).get("focus_stats", {}).get(day, {"rounds": 0, "minutes": 0})
+
+
+def mmss(sec):
+    sec = max(0, int(sec + 0.999))
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
 # ======================= 配件與背包 =======================
 ACC_DIR = SPRITE_DIR / "accessories"
 SLOT_NAMES = {"head": "頭上", "face": "臉上", "neck": "脖子", "hand": "手上"}
@@ -1412,6 +1471,16 @@ class Pet(QWidget):
             self.audio_timer.start(2000)
         self.check_audio(first=True)
 
+        # 番茄鐘（重新啟動或自動更新後會接著倒數）
+        self.focus = None
+        self.focus_last_minutes = S["focus_minutes"]
+        self.badge = FocusBadge(self)
+        self.notify = None                         # 系統匣通知，main() 會設定
+        saved = load_json(STATE_FILE, {}).get("focus")
+        if saved and saved.get("end", 0) > time.time() and saved.get("mode") in ("focus", "break"):
+            self.focus = saved
+            self.focus_last_minutes = saved.get("minutes", S["focus_minutes"])
+
     # ---------- 配件 ----------
     def check_audio(self, first=False):
         name = current_audio_device()
@@ -1459,6 +1528,85 @@ class Pet(QWidget):
         save_setting("character", char)
         if self.on_status_changed:
             self.on_status_changed()
+
+    # ---------- 番茄鐘專注模式 ----------
+    def save_focus(self):
+        st = load_json(STATE_FILE, {})
+        if self.focus and self.focus.get("mode") in ("focus", "break"):
+            st["focus"] = self.focus
+        else:
+            st.pop("focus", None)
+        save_json(STATE_FILE, st)
+
+    def start_focus(self, minutes=None):
+        minutes = float(minutes or S["focus_minutes"])
+        self.focus_last_minutes = minutes
+        self.focus = {"mode": "focus", "minutes": minutes, "end": time.time() + minutes * 60}
+        self.save_focus()
+        self.set_state("happy", 1.2)
+        self.update_focus()
+
+    def stop_focus(self):
+        self.focus = None
+        self.save_focus()
+        self.badge.hide()
+
+    def say(self, title, msg):
+        if self.notify:
+            self.notify(title, msg)
+
+    def update_focus(self):
+        f = self.focus
+        if not f:
+            if self.badge.isVisible():
+                self.badge.hide()
+            return
+        left = f["end"] - time.time()
+        if f["mode"] == "focus":
+            if left <= 0:
+                self.finish_focus_round()
+                return
+            self.badge.set(f"專注中 {mmss(left)}", QColor(240, 128, 36))
+        elif f["mode"] == "break":
+            if left <= 0:
+                self.focus = {"mode": "done", "end": time.time() + 10 * 60}
+                self.save_focus()
+                self.set_state("happy", 1.5)
+                self.say(f"{char_name(self.character)}：休息結束", "點我頭上的牌子，再專注一輪吧！")
+                self.update_focus()
+                return
+            self.badge.set(f"休息一下 {mmss(left)}", QColor(64, 170, 140))
+        else:                                                    # done：等使用者點牌子
+            if left <= 0:
+                self.stop_focus()
+                return
+            self.badge.set("再來一輪？點我", QColor(110, 130, 220), clickable=True)
+        if not self.hatch:
+            self.badge.follow()
+            if not self.badge.isVisible():
+                self.badge.show()
+        else:
+            self.badge.hide()
+
+    def finish_focus_round(self):
+        minutes = self.focus.get("minutes", S["focus_minutes"])
+        st = load_json(STATE_FILE, {})
+        day = datetime.date.today().isoformat()
+        stats = st.setdefault("focus_stats", {}).setdefault(day, {"rounds": 0, "minutes": 0})
+        stats["rounds"] += 1
+        stats["minutes"] += round(minutes)
+        for old in sorted(st["focus_stats"])[:-60]:              # 只留最近 60 天
+            st["focus_stats"].pop(old, None)
+        save_json(STATE_FILE, st)
+        brk = float(S["break_minutes"])
+        self.focus = {"mode": "break", "minutes": minutes, "end": time.time() + brk * 60}
+        self.save_focus()
+        self.set_state("happy", 2.5)
+        self.say(f"{char_name(self.character)}：專注完成！",
+                 f"今天第 {stats['rounds']} 輪，共 {stats['minutes']} 分鐘。起來動一動，休息 {round(brk)} 分鐘吧！")
+        if S["focus_gift"] and S["gift_enabled"] and self.locked_items():
+            self.check_gift(force=True)                          # 專注獎勵：掉一個禮物
+        self.update_focus()
 
     # ---------- 背包與配件 ----------
     def inventory(self):
@@ -1617,6 +1765,9 @@ class Pet(QWidget):
             self.direction = random.choice([-1, 1])
 
     def choose_next(self):
+        if self.focus and self.focus.get("mode") == "focus" and random.random() < 0.75:
+            self.set_state("idle", random.uniform(4, 8))             # 專注時安靜待著，不太走動
+            return
         if self.meta.get("sleep_is_spin") and random.random() < 0.2:
             self.set_state("sleep", random.uniform(2, 4))          # 齒：原地轉圈圈
         elif self.idle_time > SLEEP_AFTER * FPS and random.random() < 0.5:
@@ -1629,6 +1780,8 @@ class Pet(QWidget):
     def tick(self):
         self.frame += 1
         self.idle_time += 1
+        if self.frame % 10 == 0:
+            self.update_focus()
         geo = self.screen_geo()
         x, y = self.x(), self.y()
         ground = self.ground_y()
@@ -1909,6 +2062,21 @@ def build_menu(pet: Pet, updater=None, parent=None):
         cg.addAction(act)
         ch_menu.addAction(act)
 
+    fmenu = menu.addMenu("專注模式（番茄鐘）")
+    for mins in (S["focus_minutes"], S["focus_long_minutes"]):
+        a = QAction(f"開始專注 {round(float(mins))} 分鐘", fmenu)
+        a.triggered.connect(lambda _=False, m=mins: pet.start_focus(m))
+        fmenu.addAction(a)
+    stop = QAction("停止專注", fmenu)
+    stop.setEnabled(pet.focus is not None)
+    stop.triggered.connect(pet.stop_focus)
+    fmenu.addAction(stop)
+    fmenu.addSeparator()
+    fs = focus_stats()
+    info = QAction(f"今天完成 {fs['rounds']} 輪，共 {fs['minutes']} 分鐘", fmenu)
+    info.setEnabled(False)
+    fmenu.addAction(info)
+
     bag = QAction("背包（換配件）", menu)
     bag.triggered.connect(lambda: open_backpack(pet))
     menu.addAction(bag)
@@ -2032,6 +2200,8 @@ def main():
 
     tray = QSystemTrayIcon(QIcon(pet_icon_pixmap(pet)), app)
     tray.setToolTip(pet.status_text())
+    pet.notify = lambda title, msg: tray.showMessage(title, msg, QIcon(pet_icon_pixmap(pet)), 8000)
+
     def on_status():
         tray.setToolTip(pet.status_text())
         tray.setIcon(QIcon(pet_icon_pixmap(pet)))

@@ -26,6 +26,9 @@
 | `gift_enabled`、`gift_interval_minutes` | 是否掉禮物、幾分鐘掉一個（預設 30） |
 | `jlpt_enabled`、`jlpt_daily_popup` | 日語單字功能、每天是否掉「單字扭蛋」 |
 | `jlpt_drop_time` | 單字扭蛋幾點掉下來（預設 `"09:00"`） |
+| `focus_minutes`、`focus_long_minutes` | 專注模式的兩種長度（預設 25、50 分鐘） |
+| `break_minutes` | 專注完休息幾分鐘（預設 5） |
+| `focus_gift` | 專注完是否掉禮物獎勵 |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
