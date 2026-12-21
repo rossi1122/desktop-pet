@@ -35,6 +35,7 @@ import re
 import html
 from pathlib import Path
 
+import house_fund                                  # 寵物買房基金（模擬股票交易遊戲）的計算
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate, QTime, QLocale
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
@@ -73,7 +74,8 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 API_URL = f"https://api.github.com/repos/{REPO}"
 ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
-PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json", "youtube_token.json"}
+PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json", "youtube_token.json",
+             "house_fund"}
 
 # ======================= 使用者設定（user_settings.json）=======================
 DEFAULT_SETTINGS = {
@@ -194,6 +196,16 @@ DEFAULT_SETTINGS = {
     "_us_stock_drop_time 說明": "美股收盤（台灣時間清晨 4～5 點）後，早上幾點掉下美股寶箱",
     "us_adr_premium": True,
     "_us_adr_premium 說明": "台積電 ADR 換算成台股每股價格，順便算 ADR 溢價（1 股 ADR = 5 股台積電）",
+    "house_enabled": True,
+    "_house 說明": "寵物買房基金（模擬股票交易遊戲）：本金 1,000 元遊戲幣，每個交易日 11:00 挑一支上市股票買零股、下一個交易日 10:00 賣掉，目標存到 10 萬元蓋房子。只用證交所的公開資料，不連券商、不會真的下單，不是投資建議",
+    "house_fee_discount": 0.6,
+    "_house_fee_discount 說明": "券商手續費折扣：0.6 = 6 折（元大電子下單：買 4,750 元收 4 元 ≈ 6 折）、1 = 不打折",
+    "house_fee_min": 1,
+    "_house_fee_min 說明": "零股手續費最低收幾元",
+    "house_slippage_pct": 0.1,
+    "_house_slippage_pct 說明": "零股價差（%）：零股常常買得比較貴、賣得比較便宜，買的時候多付、賣的時候少拿這麼多",
+    "house_rest_margin": 1.0,
+    "_house_rest_margin 說明": "預估漲幅低於「買賣成本 × 這個數字」就休息一天（1 = 賺不過成本就休息；調小會比較常買）",
     "chatter_enabled": True,
     "chatter_minutes": 20,
     "_chatter 說明": "寵物偶爾在頭上冒對話泡泡，說符合自己個性的話（專注模式中不會吵你）",
@@ -451,7 +463,8 @@ def download_and_apply(remote_version, sha=None):
         for must in ("desktop_pet.py", "launcher.pyw", "sprites"):
             if not (new / must).exists():
                 raise RuntimeError(f"缺少 {must}")
-        py_compile.compile(str(new / "desktop_pet.py"), doraise=True)
+        for py in new.glob("*.py"):                       # 主程式和 house_fund.py 等都要能編譯
+            py_compile.compile(str(py), doraise=True)
 
         # 備份目前版本（失敗時 launcher 會自動還原）
         if BACKUP_DIR.exists():
@@ -6242,6 +6255,678 @@ def draw_fallback(p: QPainter, frame: int):
 
 
 # ======================= 寵物視窗 =======================
+# ======================= 寵物買房基金（模擬股票交易遊戲）=======================
+# 計算（抓證交所資料、挑股票、算手續費、每週復盤和學習）在 house_fund.py；這裡是畫面。
+HOUSE_DIR = APP_DIR / "house_fund"                 # 遊戲存檔（只放本機，不會 commit、更新也不會蓋掉）
+HOUSE_UP, HOUSE_DOWN, HOUSE_FLAT = "#D6303A", "#1E9A4A", "#777777"     # 跟台股一樣：紅漲綠跌
+HOUSE_NOTE = "模擬交易遊戲（遊戲幣），不會真的下單，也不是投資建議｜資料來源：臺灣證券交易所"
+HOUSE_WHY = {"nodata": "證交所的資料還在下載（第一次大約 5 分鐘），今天先休息",
+             "money": "錢不夠買任何候選股票的 1 股，今天先休息",
+             "noquote": "候選股票都拿不到報價（可能都漲停買不到），今天先休息"}
+
+
+def house_cfg():
+    return {"discount": float(S["house_fee_discount"]), "fee_min": int(S["house_fee_min"]),
+            "slip": float(S["house_slippage_pct"]) / 100, "margin": float(S["house_rest_margin"])}
+
+
+def money_color(v):
+    return HOUSE_UP if v > 0.5 else HOUSE_DOWN if v < -0.5 else HOUSE_FLAT
+
+
+def discount_text(d):
+    d = float(d)
+    return "不打折" if d >= 1 else f"{d * 10:g} 折"
+
+
+def house_value(v):
+    return v["cash"] + (v["pos"]["cost"] if v.get("pos") else 0)
+
+
+def _grid_pm(w, h, draw, scale):
+    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    q = QPainter(img)
+    q.setRenderHint(QPainter.Antialiasing, False)
+    draw(q)
+    q.end()
+    return QPixmap.fromImage(img).scaled(w * scale, h * scale, Qt.KeepAspectRatio, Qt.FastTransformation)
+
+
+def _poly(q, color, pts, outline=None):
+    q.setPen(QPen(QColor(outline), 1) if outline else Qt.NoPen)
+    q.setBrush(QColor(color))
+    q.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
+
+
+def plane_pixmap(scale=3):
+    """原創像素紙飛機（24×16 格，機頭朝右）"""
+    def draw(q):
+        _poly(q, "#E4DCCB", [(9, 8), (22, 8), (4, 13)])                  # 下面的機翼（陰影）
+        _poly(q, "#CFC5B1", [(9, 8), (22, 8), (11, 10)])                 # 中間的摺線
+        _poly(q, "#FFFDF6", [(1, 3), (22, 8), (9, 8)])                   # 上面的機翼
+        _poly(q, "#E85A4F", [(5, 4), (15, 6), (15, 7), (5, 5)])          # 紅色條紋
+        q.setPen(QPen(QColor("#6B5B4E"), 1))
+        q.setBrush(Qt.NoBrush)
+        q.drawPolyline(QPolygonF([QPointF(1, 3), QPointF(22, 8), QPointF(4, 13), QPointF(9, 8), QPointF(1, 3)]))
+    return _grid_pm(24, 16, draw, scale)
+
+
+def house_pixmap(stage, scale=4):
+    """蓋房子的 7 個階段（原創像素圖，48×36 格）：空地 → 打地基 → 蓋牆壁 → 蓋屋頂 → 裝門窗 → 小花園 → 搬進新家"""
+    def draw(q):
+        f = q.fillRect
+        f(0, 30, 48, 6, QColor("#5E9A44"))
+        f(0, 30, 48, 1, QColor("#7DBA5A"))
+        for x in range(1, 48, 5):
+            f(x, 29, 1, 1, QColor("#7DBA5A"))                              # 小草
+        if stage == 0:
+            f(14, 31, 20, 2, QColor("#9C7A55"))                            # 翻過的土
+            f(9, 21, 1, 9, QColor("#8B5A2B"))                              # 木樁＋木牌
+            f(5, 20, 9, 5, QColor("#8B5A2B"))
+            f(6, 21, 7, 3, QColor("#D9B26F"))
+            f(8, 22, 3, 1, QColor("#8B5A2B"))
+            for x, y in ((18, 30), (25, 31), (31, 30)):
+                f(x, y, 2, 1, QColor("#A9A39A"))
+        if stage >= 1:
+            f(11, 27, 27, 3, QColor("#A9A39A"))                            # 地基
+            f(11, 27, 27, 1, QColor("#C9C3B8"))
+            for x in range(13, 37, 6):
+                f(x, 28, 1, 2, QColor("#8E887F"))
+        if stage >= 2:
+            f(13, 15, 23, 12, QColor("#E8C9A0"))                           # 牆壁
+            for y in range(17, 27, 3):
+                f(13, y, 23, 1, QColor("#D8B486"))
+            f(13, 15, 1, 12, QColor("#8A6A4A"))
+            f(35, 15, 1, 12, QColor("#8A6A4A"))
+            if stage == 2:
+                for x in (11, 37):                                         # 鷹架
+                    f(x, 12, 1, 15, QColor("#C08A4A"))
+                f(10, 14, 4, 1, QColor("#C08A4A"))
+                f(35, 14, 4, 1, QColor("#C08A4A"))
+        if stage >= 3:
+            if stage >= 6:
+                f(30, 6, 3, 6, QColor("#9B5A45"))                          # 煙囪
+                for i, (x, y) in enumerate(((31, 3), (33, 1), (30, 0))):
+                    f(x, y, 2 - (i == 2), 2 - (i == 2), QColor("#E6E6E6"))
+            _poly(q, "#C8553D", [(10, 16), (24, 5), (39, 16)])             # 屋頂
+            f(10, 16, 30, 1, QColor("#8E3426"))
+            for x in range(15, 35, 5):
+                f(x, 13, 1, 3, QColor("#A8432F"))
+        if stage >= 4:
+            f(22, 20, 5, 7, QColor("#7A4A2A"))                             # 門
+            f(25, 23, 1, 1, QColor("#F2C14E"))
+            light = QColor("#FFE08A") if stage >= 6 else QColor("#9FD3F0")
+            for x in (15, 29):                                             # 窗戶
+                f(x, 18, 5, 4, QColor("#FFFFFF"))
+                f(x + 1, 19, 3, 2, light)
+        if stage >= 5:
+            for x in range(1, 47, 3):                                      # 籬笆
+                if not 10 <= x <= 38:
+                    f(x, 26, 1, 4, QColor("#F4E9D8"))
+            f(0, 27, 10, 1, QColor("#F4E9D8"))
+            f(39, 27, 9, 1, QColor("#F4E9D8"))
+            for x, c in ((3, "#F06292"), (6, "#FFD54F"), (41, "#F06292"), (45, "#FFD54F")):
+                f(x, 29, 1, 1, QColor(c))                                  # 小花
+            f(43, 19, 2, 8, QColor("#8B5A2B"))                             # 小樹
+            f(40, 13, 8, 7, QColor("#4E9A3E"))
+            f(41, 12, 6, 1, QColor("#4E9A3E"))
+            f(42, 14, 2, 2, QColor("#6CB85A"))
+        if stage >= 6:
+            for dy, row in enumerate((".X.X.", "XXXXX", ".XXX.", "..X..")):     # 屋頂上的愛心
+                for dx, ch in enumerate(row):
+                    if ch == "X":
+                        f(22 + dx, dy, 1, 1, QColor("#E8505B"))
+    return _grid_pm(48, 36, draw, scale)
+
+
+class HouseBar(QWidget):
+    """買房基金進度條：照「翻倍」分段（1 千、2 千、5 千、1 萬、2 萬、5 萬、10 萬）"""
+    def __init__(self, value, parent=None):
+        super().__init__(parent)
+        self.value = value
+        self.setMinimumSize(320, 46)
+
+    def sizeHint(self):
+        return QSize(380, 46)
+
+    def paintEvent(self, e):
+        t = theme()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        left, right, top, h = 10, self.width() - 10, 8, 12
+        w = right - left
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#E3D9BD"))
+        p.drawRoundedRect(QRectF(left, top, w, h), 6, 6)
+        k = house_fund.progress(self.value)
+        if k > 0:
+            p.setBrush(QColor(t["btn"]))
+            p.drawRoundedRect(QRectF(left, top, max(h, w * k), h), 6, 6)
+        f = QFont(self.font())
+        f.setPixelSize(11)
+        p.setFont(f)
+        reached = house_fund.stage_of(self.value)
+        for i, (v, _) in enumerate(house_fund.STAGES):
+            x = left + w * house_fund.progress(v) if v > house_fund.START_CASH else left
+            p.setPen(QPen(QColor(t["border"]), 1))
+            p.setBrush(QColor("#E0A82E") if i <= reached and self.value >= v else QColor("#FFFDF6"))
+            p.drawEllipse(QPointF(x, top + h / 2), 5, 5)
+            p.setPen(QColor(t["text"]))
+            label = house_fund.STAGE_SHORT[i]
+            tw = QFontMetrics(f).horizontalAdvance(label)
+            p.drawText(QPointF(min(max(x - tw / 2, 0), self.width() - tw), top + h + 18), label)
+        p.end()
+
+
+class PaperPlane(QWidget):
+    """11:00 選股：一架紙飛機從螢幕另一邊飛過來，飛到寵物身邊攤開，變成「今日選股卡」（不是寶箱）"""
+    FLY, UNFOLD = 66, 16
+
+    def __init__(self, pet, on_done):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.pet, self.on_done = pet, on_done
+        self.pm = plane_pixmap(max(2, min(4, round(SIZE / 28))))
+        self.setFixedSize(self.pm.width() + 12, self.pm.height() + 12)
+        geo = pet.screen_geo()
+        tx, ty = pet.x() + SIZE / 2, pet.y() + TOP
+        from_left = tx > geo.center().x()
+        if not from_left:
+            self.pm = self.pm.transformed(QTransform().scale(-1, 1))
+        self.p0 = QPointF(geo.left() - self.width() if from_left else geo.right() + 1, max(geo.top(), ty - SIZE * 2.5))
+        self.p2 = QPointF(tx - self.width() / 2, max(geo.top(), ty - self.height() * 0.8))
+        self.p1 = QPointF((self.p0.x() + self.p2.x()) / 2, max(geo.top(), min(self.p0.y(), self.p2.y()) - SIZE))
+        self.t = 0
+        self.done = False
+        self.move(self.p0.toPoint())
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+
+    def tick(self):
+        self.t += 1
+        if self.t <= self.FLY:
+            u = self.t / self.FLY
+            e = 1 - (1 - u) ** 2
+            x = (1 - e) ** 2 * self.p0.x() + 2 * (1 - e) * e * self.p1.x() + e ** 2 * self.p2.x()
+            y = (1 - e) ** 2 * self.p0.y() + 2 * (1 - e) * e * self.p1.y() + e ** 2 * self.p2.y()
+            self.move(int(x), int(y + math.sin(self.t * 0.35) * 4 * (1 - u)))
+        elif self.t == self.FLY + 1:
+            self.pet.set_state("happy", 1.6)
+        if self.t >= self.FLY + self.UNFOLD:
+            self.finish()
+            return
+        self.update()
+
+    def finish(self):
+        if self.done:
+            return
+        self.done = True
+        self.timer.stop()
+        self.close()
+        self.deleteLater()
+        self.on_done()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        if self.t <= self.FLY:
+            p.drawPixmap(6, 6, self.pm)
+        else:                                                    # 攤開：紙張變大、摺線慢慢消失
+            k = (self.t - self.FLY) / self.UNFOLD
+            w, h = self.width() * (0.45 + 0.55 * k), self.height() * (0.35 + 0.65 * k)
+            r = QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
+            p.setOpacity(1 - 0.5 * k)
+            p.setPen(QPen(QColor("#6B5B4E"), 2))
+            p.setBrush(QColor("#FFFDF6"))
+            p.drawRect(r)
+            p.setPen(QPen(QColor(207, 197, 177, int(255 * (1 - k))), 1))
+            p.drawLine(r.topLeft(), r.bottomRight())
+            p.drawLine(r.topRight(), r.bottomLeft())
+        p.end()
+
+
+class SettleFx(QWidget):
+    """10:00 賣出：寵物頭上撥算盤「叮！」→ 賺錢的話金幣掉進小房子，賠錢的話小房子下小雨"""
+    ABACUS, RESULT = 30, 48
+
+    def __init__(self, pet, pnl, stage, on_done):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.pet, self.pnl, self.on_done = pet, pnl, on_done
+        self.s = max(2, min(4, round(SIZE / 32)))
+        self.house = house_pixmap(stage, self.s)
+        self.setFixedSize(max(self.house.width() + 20, 30 * self.s), self.house.height() + 18 * self.s)
+        geo = pet.screen_geo()
+        x = int(pet.x() + SIZE / 2 - self.width() / 2)
+        y = max(geo.top(), pet.y() + TOP - self.height())
+        self.move(min(max(geo.left(), x), geo.right() - self.width()), y)
+        self.t = 0
+        self.done = False
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+
+    def tick(self):
+        self.t += 1
+        if self.t == self.ABACUS:
+            self.pet.set_state("happy" if self.pnl >= 0 else "idle", 1.5)
+        if self.t >= self.ABACUS + self.RESULT:
+            self.finish()
+            return
+        self.update()
+
+    def finish(self):
+        if self.done:
+            return
+        self.done = True
+        self.timer.stop()
+        self.close()
+        self.deleteLater()
+        self.on_done()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        s = self.s
+        W, H = self.width(), self.height()
+        if self.t < self.ABACUS:                                  # 算盤：外框、3 根桿子、珠子滑來滑去
+            ax, ay, aw, ah = W / 2 - 13 * s, H - 16 * s, 26 * s, 14 * s
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#8B5A2B"))
+            p.drawRect(QRectF(ax, ay, aw, ah))
+            p.setBrush(QColor("#F4E9D8"))
+            p.drawRect(QRectF(ax + s, ay + s, aw - 2 * s, ah - 2 * s))
+            p.setBrush(QColor("#8B5A2B"))
+            p.drawRect(QRectF(ax + s, ay + 5 * s, aw - 2 * s, s))
+            for r in range(3):
+                cy = ay + (2.5 + r * 4) * s if r == 0 else ay + (6.5 + (r - 1) * 3.5) * s
+                p.setBrush(QColor("#B08A5A"))
+                p.drawRect(QRectF(ax + s, cy, aw - 2 * s, max(1, s // 2)))
+                for b in range(4):
+                    shift = ((self.t // 4 + r + b) % 3 == 0) * 3 * s
+                    bx = ax + (3 + b * 5) * s + shift
+                    p.setBrush(QColor("#D6303A") if r == 0 else QColor("#3D2A1E"))
+                    p.drawRect(QRectF(bx, cy - s, 2 * s, 2 * s))
+            if self.t > self.ABACUS - 10:
+                self._ding(p)
+        else:
+            k = self.t - self.ABACUS
+            hx, hy = (W - self.house.width()) / 2, H - self.house.height()
+            p.drawPixmap(int(hx), int(hy), self.house)
+            if k < 12:
+                self._ding(p)
+            if self.pnl > 0.5:                                    # 金幣掉進房子
+                for i in range(5):
+                    tt = k - i * 6
+                    if 0 <= tt < 20:
+                        cx = W / 2 + (i - 2) * 4 * s
+                        cy = tt / 20 * (hy + self.house.height() * 0.4)
+                        p.setPen(QPen(QColor("#A8741A"), max(1, s // 2)))
+                        p.setBrush(QColor("#F2C14E"))
+                        p.drawEllipse(QPointF(cx, cy), 2.2 * s, 2.2 * s)
+            elif self.pnl < -0.5:                                 # 小雨雲
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#9AA3AD"))
+                for dx, r in ((-5, 4), (0, 5), (5, 4)):
+                    p.drawEllipse(QPointF(W / 2 + dx * s, 5 * s), r * s, r * s * 0.8)
+                p.setBrush(QColor("#5AA0E0"))
+                for i in range(6):
+                    dy = ((k * 2 + i * 7) % 24) * s * 0.6
+                    p.drawRect(QRectF(W / 2 + (i - 2.5) * 3 * s, 9 * s + dy, max(1, s // 2), 2 * s))
+        p.end()
+
+    def _ding(self, p):
+        f = QFont(self.font())
+        f.setPixelSize(5 * self.s)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor("#B8862E"))
+        p.drawText(QRectF(0, 0, self.width(), 7 * self.s), Qt.AlignCenter, "叮！")
+
+
+def house_label(text, size=14, color=None):
+    lbl = QLabel(text)
+    lbl.setTextFormat(Qt.RichText)
+    lbl.setWordWrap(True)
+    lbl.setStyleSheet(f"font-size: {size}px;" + (f" color: {color};" if color else ""))
+    return lbl
+
+
+def stock_title(code, name):
+    return (f"<span style='font-size:30px; font-weight:bold;'>{html.escape(str(code))}</span>&nbsp;&nbsp;"
+            f"<span style='font-size:21px; font-weight:bold;'>{html.escape(str(name))}</span>")
+
+
+def bullet_html(items):
+    return "<br>".join(f"・{html.escape(str(x))}" for x in items)
+
+
+def house_buttons(dlg, lay, pet):
+    more = secondary(QPushButton("看買房基金"))
+    more.clicked.connect(lambda: (dlg.accept(), show_dialog(HouseDialog(pet))))
+    ok = QPushButton("知道了")
+    ok.clicked.connect(dlg.accept)
+    note = house_label(HOUSE_NOTE, 11, "#A08878")
+    lay.addWidget(note)
+    button_row(lay, more, ok)
+
+
+class PickCard(MovableCard):
+    """今日選股卡（或今日休息卡）：股票代號＋名稱、買幾股、手續費、為什麼選它"""
+    def __init__(self, pet, ev):
+        super().__init__(None)
+        self.setWindowTitle("今日選股")
+        self.ev = ev
+        rest = ev.get("type") == "rest"
+        when = f"{house_fund.day_label(ev['date'])} {ev.get('time', '11:00')}" + ("（估算）" if not ev.get("live") else "")
+        title = ("今日休息" if rest else "今日選股") + f"<br><span style='font-size:13px; font-weight:normal;'>{when}</span>"
+        lay = dialog_frame(self, title, plane_pixmap(3), 420)
+        fav = ev.get("fav")
+        cfg = house_cfg()
+        if rest and fav:
+            lay.addWidget(house_label("今天休息，但最看好的是", 13, "#8A6A5E"))
+            lay.addWidget(house_label(stock_title(fav["code"], fav["name"])))
+            cost = ev.get("cost") or 0
+            lay.addWidget(house_label(f"11:00 價格 {fav['price']:,.2f} 元；寵物預估到下個交易日 10:00："
+                                      f"<b>{fav['pred'] * 100:+.2f}%</b>，比買賣成本 {cost * 100:.2f}% 還低 → 今天不買比較划算"))
+            lay.addWidget(house_label("<b>看好它的原因</b><br>" + bullet_html(fav.get("reasons") or [])))
+            if len(ev.get("top") or []) > 1:
+                lay.addWidget(house_label("<b>其他候選</b><br>" + bullet_html(
+                    f"{x['code']} {x['name']}（預估 {x['pred'] * 100:+.2f}%）" for x in ev["top"][1:3]), 13))
+        elif rest:
+            lay.addWidget(house_label(HOUSE_WHY.get(ev.get("why"), "今天沒有合適的股票，先休息"), 15))
+        else:
+            pos = ev["pos"]
+            lay.addWidget(house_label(stock_title(pos["code"], pos["name"])))
+            slip = pos["shares"] * (pos["px"] - pos["price"])
+            rows = [("買進價", f"{pos['price']:,.2f} 元 × {pos['shares']} 股"),
+                    ("手續費", f"{pos['fee']} 元（{discount_text(cfg['discount'])}）"),
+                    ("零股價差", f"約 {slip:,.1f} 元"),
+                    ("一共花", f"<b>{pos['cost']:,.0f} 元</b>，現金剩 {ev.get('cash', 0):,.0f} 元")]
+            lay.addWidget(house_label("<table>" + "".join(
+                f"<tr><td style='padding:2px 14px 2px 0; color:#8A6A5E;'>{a}</td><td>{b}</td></tr>" for a, b in rows)
+                + "</table>"))
+            lay.addWidget(house_label("<b>為什麼選它</b><br>" + bullet_html(pos.get("reasons") or [])))
+            cost = ev.get("cost") or 0
+            lay.addWidget(house_label(f"寵物預估到下個交易日 10:00：<b>{pos['pred'] * 100:+.2f}%</b>"
+                                      f"（買賣成本約 {cost * 100:.2f}%）<br>下一個交易日 10:00 自動賣掉，到時候會跳出結算", 13))
+            if pos.get("est"):
+                lay.addWidget(house_label("電腦沒開：用證交所當天的均價估算 11:00 的價格", 12, "#8A6A5E"))
+        house_buttons(self, lay, pet)
+
+
+class SellCard(MovableCard):
+    """賣出結算：買賣價格、手續費、證交稅、這筆賺賠、買房基金進度"""
+    def __init__(self, pet, ev):
+        super().__init__(None)
+        self.setWindowTitle("賣出結算")
+        t = ev["trade"]
+        when = f"{house_fund.day_label(t['sell_date'])} {t.get('sell_time', '10:00')}" + ("（估算）" if t.get("sell_est") else "")
+        after = ev["after"]
+        lay = dialog_frame(self, f"賣出結算<br><span style='font-size:13px; font-weight:normal;'>{when}</span>",
+                           house_pixmap(house_fund.stage_of(after), 2), 420)
+        lay.addWidget(house_label(stock_title(t["code"], t["name"])))
+        rows = [("買進", f"{house_fund.day_label(t['date'])} {t['shares']} 股 @ {t['price']:,.2f} 元"),
+                ("賣出", f"@ {t['sell_price']:,.2f} 元"),
+                ("成本", f"手續費 {t['fee']}＋{t['sell_fee']} 元、證交稅 {t['tax']} 元、零股價差約 {t.get('slip', 0):,.1f} 元")]
+        lay.addWidget(house_label("<table>" + "".join(
+            f"<tr><td style='padding:2px 14px 2px 0; color:#8A6A5E;'>{a}</td><td>{b}</td></tr>" for a, b in rows) + "</table>"))
+        c = money_color(t["pnl"])
+        lay.addWidget(house_label(f"這筆：<span style='color:{c}; font-size:24px; font-weight:bold;'>{t['pnl']:+,.0f} 元</span>"
+                                  f"<span style='color:{c};'>（{t['pnl_pct'] * 100:+.2f}%）</span>", 15))
+        lay.addWidget(house_label(f"買房基金：{ev['before']:,.0f} → <b>{after:,.0f}</b> / {house_fund.GOAL:,} 元"))
+        lay.addWidget(HouseBar(after))
+        if ev.get("goal"):
+            lay.addWidget(house_label("🎉 存到 10 萬了！寵物搬進新家！", 16, HOUSE_UP))
+        elif ev.get("stage_up"):
+            lay.addWidget(house_label(f"🏠 房子蓋到「{ev['stage_up']}」了！", 15, HOUSE_UP))
+        if ev.get("broke"):
+            lay.addWidget(house_label(f"剩不到 {house_fund.BROKE_BELOW} 元，算賠光了…第 {ev['broke']} 輪開始，"
+                                      f"重新拿到 {house_fund.START_CASH:,} 元（模型學到的東西都留著）", 14, HOUSE_DOWN))
+        if t.get("sell_est"):
+            lay.addWidget(house_label("電腦沒開：用證交所當天的開盤價和均價估算 10:00 的價格", 12, "#8A6A5E"))
+        house_buttons(self, lay, pet)
+
+
+class CatchupCard(MovableCard):
+    """電腦沒開的那幾天，寵物用估算價格補做的交易"""
+    def __init__(self, pet, events):
+        super().__init__(None)
+        self.setWindowTitle("補做的交易")
+        lay = dialog_frame(self, f"電腦沒開的時候，{char_name(pet.character)}幫你做了這些交易", plane_pixmap(3), 440)
+        lines = []
+        for e in events:
+            if e["type"] == "sell":
+                t = e["trade"]
+                lines.append(f"{house_fund.day_label(t['sell_date'])} 10:00 賣 {t['code']} {html.escape(t['name'])} "
+                             f"@ {t['sell_price']:,.2f}：<span style='color:{money_color(t['pnl'])}; font-weight:bold;'>"
+                             f"{t['pnl']:+,.0f} 元</span>" + (f"（賠光，第 {e['broke']} 輪開始）" if e.get("broke") else ""))
+            elif e["type"] == "buy":
+                p = e["pos"]
+                lines.append(f"{house_fund.day_label(e['date'])} 11:00 買 <b>{p['code']} {html.escape(p['name'])}</b> "
+                             f"{p['shares']} 股 @ {p['price']:,.2f}")
+            elif e["type"] == "rest":
+                fav = e.get("fav")
+                lines.append(f"{house_fund.day_label(e['date'])} 休息" +
+                             (f"，最看好 {fav['code']} {html.escape(fav['name'])}" if fav else ""))
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(house_label("<br>".join(lines), 14))
+        lay.addWidget(FitScroll(body, 0.5))
+        v = pet.house.view
+        if v:
+            val = house_value(v)
+            lay.addWidget(house_label(f"買房基金現在：<b>{val:,.0f}</b> / {house_fund.GOAL:,} 元"))
+            lay.addWidget(HouseBar(val))
+        lay.addWidget(house_label("電腦沒開時，用證交所公布的開盤價和當天均價估算 10:00、11:00 的價格", 12, "#8A6A5E"))
+        house_buttons(self, lay, pet)
+
+
+class HouseDialog(MovableCard):
+    """買房基金：房子蓋到哪裡、進度條、現金和持股、交易紀錄"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.setWindowTitle("寵物買房基金")
+        self.pet = pet
+        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
+        value = house_value(v)
+        stage = house_fund.stage_of(value)
+        lay = dialog_frame(self, f"{char_name(pet.character)}的買房基金<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"第 {v['round']} 輪｜房子：{house_fund.STAGES[stage][1]}</span>", None, 460)
+        pic = QLabel()
+        pic.setPixmap(house_pixmap(stage, 5))
+        pic.setAlignment(Qt.AlignCenter)
+        lay.addWidget(pic)
+        lay.addWidget(house_label(f"<span style='font-size:24px; font-weight:bold;'>{value:,.0f}</span> / "
+                                  f"{house_fund.GOAL:,} 元（{value / house_fund.GOAL * 100:.2f}%）", 15))
+        lay.addWidget(HouseBar(value))
+        info = [f"現金 {v['cash']:,.0f} 元"]
+        pos = v.get("pos")
+        if pos:
+            info.append(f"手上：<b>{pos['code']} {html.escape(pos['name'])}</b> {pos['shares']} 股 @ {pos['price']:,.2f}"
+                        f"（{house_fund.day_label(pos['date'])} 買，下一個交易日 10:00 賣）")
+        else:
+            info.append("手上沒有股票：下一個交易日 11:00 挑新的")
+        trades = v.get("trades") or []
+        if trades:
+            wins = sum(1 for t in trades if t["pnl"] > 0)
+            info.append(f"交易 {len(trades)} 筆：賺 {wins}、賠 {len(trades) - wins}（勝率 {wins / len(trades) * 100:.0f}%）；"
+                        f"累計手續費 {sum(t['fee'] + t['sell_fee'] for t in trades):,} 元、證交稅 {sum(t['tax'] for t in trades):,} 元")
+        info.append(f"這一輪最高 {v['rounds'][-1].get('peak', value):,.0f} 元；歷史最高 {v.get('peak', value):,.0f} 元")
+        if (v.get("_market_days") or 0) < house_fund.HISTORY_NEED + 1:
+            info.append("正在下載證交所的資料（第一次大約 5 分鐘）…")
+        if not S["house_enabled"]:
+            info.append("買房基金遊戲目前關著：右鍵 → 寵物買房基金 → 打開遊戲")
+        lay.addWidget(house_label("<br>".join(info), 13))
+        if trades:
+            rows = "".join(
+                f"<tr><td style='padding:1px 10px 1px 0;'>{house_fund.mmdd(t['sell_date'])}</td>"
+                f"<td style='padding:1px 10px 1px 0;'>{t['code']} {html.escape(t['name'])}</td>"
+                f"<td align='right' style='color:{money_color(t['pnl'])}; font-weight:bold;'>{t['pnl']:+,.0f} 元</td></tr>"
+                for t in reversed(trades[-6:]))
+            lay.addWidget(house_label("<b>最近的交易</b><table>" + rows + "</table>", 13))
+        rep = secondary(QPushButton("復盤報告"))
+        rep.clicked.connect(lambda: show_dialog(ReportDialog(pet)))
+        clue = secondary(QPushButton("線索比重"))
+        clue.clicked.connect(lambda: show_dialog(ClueDialog(pet)))
+        ok = QPushButton("關閉")
+        ok.clicked.connect(self.accept)
+        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        button_row(lay, rep, clue, ok)
+
+
+def report_html(rep):
+    out = [f"<b style='font-size:16px;'>{html.escape(rep['title'])}</b>"]
+    for title, lines in rep["sections"]:
+        out.append(f"<p style='margin:10px 0 2px 0;'><b>{html.escape(title)}</b></p>")
+        out.append("<br>".join(f"&nbsp;&nbsp;&nbsp;<span style='color:#6A4E44;'>{html.escape(str(x).strip())}</span>"
+                                if str(x).startswith("　") else f"・{html.escape(str(x))}" for x in lines))
+    return "".join(out)
+
+
+class ReportDialog(MovableCard):
+    """每週復盤報告：為什麼做這些交易、後見之明、線索檢討、下週調整、可以做得更好"""
+    def __init__(self, pet, week=None):
+        super().__init__(None)
+        self.setWindowTitle("復盤報告")
+        reps = (pet.house.view or {}).get("reports") or {}
+        self.reps = reps
+        weeks = sorted(reps, reverse=True)
+        lay = dialog_frame(self, "買房基金・每週復盤", house_pixmap(3, 2), 560)
+        self.body = house_label("", 13)
+        self.body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        if weeks:
+            pick = QComboBox()
+            for wk in weeks:
+                pick.addItem(reps[wk]["title"].replace("買房基金｜", ""), wk)
+            pick.currentIndexChanged.connect(lambda i: self.show_week(pick.itemData(i)))
+            lay.addWidget(pick)
+            if week in weeks:
+                pick.setCurrentIndex(weeks.index(week))
+            self.show_week(week if week in weeks else weeks[0])
+        else:
+            self.body.setText("第一份復盤報告會在第一個交易週結束後的星期六出來（電腦沒開的話，下次打開時補上）。")
+        box = QWidget()
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(self.body)
+        lay.addWidget(FitScroll(box, 0.6))
+        lay.addWidget(house_label(f"報告也存在電腦裡：{HOUSE_DIR / 'reports'}｜" + HOUSE_NOTE, 11, "#A08878"))
+        ok = QPushButton("關閉")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
+
+    def show_week(self, wk):
+        if wk in self.reps:
+            self.body.setText(report_html(self.reps[wk]))
+            self.adjustSize()
+
+
+class ClueDialog(MovableCard):
+    """寵物挑股票看的線索，跟每週學出來的比重"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.setWindowTitle("線索比重")
+        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
+        model = v["model"]
+        lay = dialog_frame(self, "寵物挑股票看的線索", plane_pixmap(3), 520)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(2)
+        for col, text in ((1, "現在"), (2, "起始")):
+            grid.addWidget(house_label(text, 12, "#8A6A5E"), 0, col, Qt.AlignRight)
+        for i, k in enumerate(house_fund.KEYS):
+            w, w0 = model["w"][k], house_fund.PRIOR[k]
+            row = 1 + i * 2
+            grid.addWidget(house_label(f"<b>{house_fund.NAMES[k]}</b>", 14), row, 0)
+            grid.addWidget(house_label(f"<b>{w * 100:+.3f}%</b>", 14, money_color(w * 10000)), row, 1, Qt.AlignRight)
+            grid.addWidget(house_label(f"{w0 * 100:+.2f}%", 13, "#8A6A5E"), row, 2, Qt.AlignRight)
+            grid.addWidget(house_label(html.escape(house_fund.DESC[k]), 12, "#6A4E44"), row + 1, 0, 1, 3)
+        box = QWidget()
+        box.setLayout(grid)
+        lay.addWidget(FitScroll(box, 0.5))
+        log = model.get("log") or []
+        last = f"最近一次學習：{house_fund.mmdd(log[-1]['date'])}（{log[-1]['label']}，{log[-1]['n']:,} 筆資料）" if log \
+            else "還沒學過：先用研究給的起始比重"
+        lay.addWidget(house_label(
+            "比重是正的：這個線索越強越加分；負的：越強越扣分。數字代表「這個線索比平常強一級時，預估隔天多漲（跌）幾 %」。<br>"
+            "每週末寵物會用最近 30 個交易日全部上市股票的結果重新學，每次只往新答案走 30%，"
+            "研究給的起始比重也會拉著它，不會因為一週運氣好壞就整個亂改。<br>" + last, 12))
+        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        ok = QPushButton("關閉")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
+
+
+class HouseWorker(QObject):
+    """每分鐘看一次要不要做事（抓資料、10:00 賣、11:00 買、週末復盤），要的話在背景執行緒做，做完通知畫面"""
+    events = Signal(list)
+
+    def __init__(self, house, parent=None):
+        super().__init__(parent)
+        self.house = house
+        self.busy = False
+
+    def check(self, force=False):
+        if self.busy or (not force and not S["house_enabled"]):
+            return False
+        try:
+            if not force and not self.house.due():
+                return False
+        except Exception as err:
+            print("[買房基金] 檢查失敗：", err)
+            return False
+        self.busy = True
+
+        def run():
+            ev = []
+            try:
+                ev = self.house.run()
+            except Exception:
+                traceback.print_exc()
+            finally:
+                self.busy = False
+            if ev:
+                self.events.emit(ev)
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+
+def add_house_menu(menu, pet):
+    hm = menu.addMenu("寵物買房基金（模擬股票）")
+    a = QAction("打開買房基金（蓋房子進度）", hm)
+    a.triggered.connect(lambda: show_dialog(HouseDialog(pet)))
+    hm.addAction(a)
+    v = pet.house.view or {}
+    lp, ls = v.get("last_pick"), v.get("last_sell")
+    if lp:
+        b = QAction(f"再看一次選股卡（{house_fund.day_label(lp['date'])}）", hm)
+        b.triggered.connect(lambda: show_dialog(PickCard(pet, lp)))
+        hm.addAction(b)
+    if ls:
+        c = QAction(f"再看一次賣出結算（{house_fund.day_label(ls['trade']['sell_date'])}）", hm)
+        c.triggered.connect(lambda: show_dialog(SellCard(pet, ls)))
+        hm.addAction(c)
+    r = QAction("每週復盤報告", hm)
+    r.triggered.connect(lambda: show_dialog(ReportDialog(pet)))
+    hm.addAction(r)
+    k = QAction("線索比重（模型學到什麼）", hm)
+    k.triggered.connect(lambda: show_dialog(ClueDialog(pet)))
+    hm.addAction(k)
+    hm.addSeparator()
+    on = QAction("打開遊戲（每個交易日 11:00 選股、隔天 10:00 賣）", hm, checkable=True)
+    on.setChecked(bool(S["house_enabled"]))
+    on.triggered.connect(lambda checked: (save_setting("house_enabled", bool(checked)),
+                                          pet.house_worker.check() if checked else None))
+    hm.addAction(on)
+    return hm
+
+
 class Pet(QWidget):
     def __init__(self):
         super().__init__()
@@ -6326,6 +7011,10 @@ class Pet(QWidget):
         self.refresh_outfit(react=False)
         self.chest = None
         self.us_chest = None
+        self.house = house_fund.HouseFund(HOUSE_DIR, house_cfg)   # 寵物買房基金（模擬股票交易遊戲）
+        self.house_worker = HouseWorker(self.house, self)
+        self.house_worker.events.connect(self.on_house_events)
+        self.house_q, self.house_ui, self.house_fx = [], False, None
 
         geo = self.screen_geo()
         self.move(geo.center().x() - SIZE // 2, self.ground_y())
@@ -6851,6 +7540,79 @@ class Pet(QWidget):
             self.us_chest.show()
             return True
         return False
+
+    # ---------- 寵物買房基金（模擬股票交易遊戲）----------
+    def on_house_events(self, events):
+        """11:00 紙飛機送來選股卡、10:00 撥算盤結算、週末復盤報告；電腦沒開時補做的交易合成一張卡"""
+        est = [e for e in events if e["type"] in ("buy", "rest", "sell") and not e.get("live")]
+        if est:
+            self.house_push(lambda evs=est: self.house_card(CatchupCard(self, evs)))
+        for e in events:
+            t = e["type"]
+            if t in ("buy", "rest", "sell") and not e.get("live"):
+                continue
+            if t == "sell":
+                self.house_push(lambda e=e: self.house_settle(e))
+            elif t in ("buy", "rest"):
+                self.house_push(lambda e=e: self.house_plane(e))
+            elif t == "report":
+                self.house_push(lambda e=e: self.house_report(e))
+            elif t == "closed":
+                self.speak("今天股市休市，買房基金也休息一天～", 8)
+
+    def house_push(self, fn):
+        self.house_q.append(fn)
+        if not self.house_ui:
+            self.house_next()
+
+    def house_next(self):
+        if not self.house_q:
+            self.house_ui = False
+            return
+        self.house_ui = True
+        fn = self.house_q.pop(0)
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+            QTimer.singleShot(0, self.house_next)
+
+    def house_card(self, dlg):
+        dlg.finished.connect(lambda _: QTimer.singleShot(300, self.house_next))
+        keep_open(dlg)
+        return dlg
+
+    def house_busy(self):
+        """全螢幕（看影片、玩遊戲）或換角色動畫中：先不要跳出來"""
+        return self.fs_hidden or self.hatch is not None
+
+    def house_plane(self, ev):
+        if self.house_busy():
+            QTimer.singleShot(60 * 1000, lambda: self.house_plane(ev))
+            return
+        if not self.isVisible():
+            self.house_card(PickCard(self, ev))
+            return
+        self.house_fx = PaperPlane(self, lambda: self.house_card(PickCard(self, ev)))
+        self.house_fx.show()
+
+    def house_settle(self, ev):
+        if self.house_busy():
+            QTimer.singleShot(60 * 1000, lambda: self.house_settle(ev))
+            return
+        if not self.isVisible():
+            self.house_card(SellCard(self, ev))
+            return
+        self.house_fx = SettleFx(self, ev["trade"]["pnl"], house_fund.stage_of(ev["after"]),
+                                 lambda: self.house_card(SellCard(self, ev)))
+        self.house_fx.show()
+
+    def house_report(self, ev):
+        if self.house_busy():
+            QTimer.singleShot(60 * 1000, lambda: self.house_report(ev))
+            return
+        self.speak("這週的買房基金復盤報告出爐了！", 8)
+        self.house_card(ReportDialog(self, ev.get("week")))
 
     # ---------- 對話泡泡、喝水、電腦忙碌、快速開啟、say.txt ----------
     def speak(self, text, seconds=7, on_click=None):
@@ -10717,6 +11479,7 @@ def build_menu(pet: Pet, updater=None, parent=None):
         again_us = QAction("再看一次美股收盤（台積電 ADR、費半）", menu)
         again_us.triggered.connect(lambda: show_dialog(StockDialog(dict(us_cached, market="us"), pet_icon_pixmap(pet))))
         menu.addAction(again_us)
+    add_house_menu(menu, pet)
     menu.addSeparator()
 
     set_menu = menu.addMenu("設定")
@@ -10921,6 +11684,13 @@ def main():
             us_timer = QTimer(app)
             us_timer.timeout.connect(fetcher.check_us_stocks)
             us_timer.start(5 * 60 * 1000)
+
+    # 寵物買房基金：每分鐘看一次（抓證交所資料、10:00 賣、11:00 買、週末復盤）
+    if os.environ.get("DESKTOPPET_NO_NETWORK") != "1":
+        QTimer.singleShot(15000, pet.house_worker.check)
+        h_timer = QTimer(app)
+        h_timer.timeout.connect(pet.house_worker.check)
+        h_timer.start(60 * 1000)
 
     # 每 30 分鐘的禮物、每天的日語單字
     if os.environ.get("DESKTOPPET_NO_TIMERS") != "1":

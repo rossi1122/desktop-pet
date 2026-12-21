@@ -17,7 +17,7 @@ def check(cond, msg):
     if not cond:
         errors.append(msg)
 
-for f in ("desktop_pet.py", "launcher.pyw"):
+for f in ("desktop_pet.py", "launcher.pyw", "house_fund.py"):
     py_compile.compile(str(ROOT / f), doraise=True)
 
 info = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
@@ -32,6 +32,8 @@ if sf.exists():
 
 import desktop_pet as d
 from PySide6.QtWidgets import QApplication
+import tempfile as _tf_top
+d.HOUSE_DIR = Path(_tf_top.mkdtemp(prefix="house-test-"))     # 測試不能動到真的買房基金存檔
 # 節日看的是真的日期、電量和網路看的是真的電腦：先關掉，不然聖誕週或筆電沒電時跑測試會多說話（v1.22.0 的測試再用假的）
 d.save_setting("holiday_enabled", False)
 _real_battery, _real_net = d.battery_status, d.net_online
@@ -2814,6 +2816,355 @@ check("dance" in seen28m, f"聽音樂時不會跳舞：{seen28m}")
 del pet.actions
 pet.state = "idle"; pet.notes = []
 pet.finish_switch("gecko")
+
+# v1.29.0 寵物買房基金（模擬股票交易遊戲）：元大手續費（買 4,750 收 4 元 = 6 折）、證交稅、零股、證交所資料解析、
+# 11:00 選股→隔天 10:00 賣、休市、電腦沒開用估算價補做、休息日報告最看好的標的、賠光下一輪、每週復盤＋重新學、畫面
+import house_fund as hf
+import random as _rnd29, urllib.parse as _up29, shutil as _sh29, tempfile as _tf29
+HF_CFG = dict(hf.DEFAULT_CFG, slip=0.0)
+check(hf.fee(4750, HF_CFG) == 4, "元大 6 折：買 4,750 元手續費要是 4 元（使用者的真實資料）")
+check(hf.fee(100, HF_CFG) == 1 and hf.fee(0, HF_CFG) == 0 and hf.tax(1000) == 3 and hf.tax(980) == 2, "最低手續費或證交稅算錯")
+b29 = hf.plan_buy(1000, 49, HF_CFG)
+check(b29["shares"] == 20 and b29["fee"] == 1 and abs(b29["amount"] - 980) < 1e-9, f"1,000 元買 49 元的股票要買 20 股：{b29}")
+check(abs(hf.sell_result(20, 50, HF_CFG)["net"] - 996) < 1e-9 and abs(hf.sell_result(20, 49, HF_CFG)["net"] - 977) < 1e-9,
+      "賣出扣手續費和證交稅算錯（跟說明裡的例子不一樣）")
+b29s = hf.plan_buy(1000, 49, hf.DEFAULT_CFG)
+check(b29s["px"] > 49 and b29s["shares"] * b29s["px"] + b29s["fee"] <= 1000, "零股價差：買進價要多付一點，而且不能超過現金")
+check(0.004 < hf.cost_rate(1000, 49, hf.DEFAULT_CFG) < 0.01, "一次買賣的成本應該在 0.4%～1% 之間")
+check(hf.plan_buy(5, 49, HF_CFG)["shares"] == 0, "錢不夠買 1 股時要是 0 股")
+hosts29 = {_up29.urlparse(u).hostname for u in hf.MI_URLS + hf.T86_URLS + (hf.MIS_URL,)}
+check(hosts29 <= {"www.twse.com.tw", "mis.twse.com.tw"}, f"只能連臺灣證交所：{hosts29}")
+check("house_fund" in d.PROTECTED and "house_fund/" in (ROOT / ".gitignore").read_text(encoding="utf-8"),
+      "買房基金的存檔要放本機：更新不能蓋掉、也不能 commit")
+for k29 in ("house_enabled", "house_fee_discount", "house_fee_min", "house_slippage_pct", "house_rest_margin"):
+    check(k29 in d.DEFAULT_SETTINGS, f"設定缺少 {k29}")
+check(d.DEFAULT_SETTINGS["house_fee_discount"] == 0.6, "預設手續費要是 6 折")
+
+# 證交所資料解析：新版 tables、舊版 fields9/data9、休市、三大法人、即時行情（沒有成交價時用買賣價中間）
+MI_F = ["證券代號", "證券名稱", "成交股數", "成交筆數", "成交金額", "開盤價", "最高價", "最低價", "收盤價", "漲跌(+/-)", "漲跌價差"]
+mi_rows = [["2330", "台積電", "30,000,000", "1", "31,500,000,000", "1,040.00", "1,060.00", "1,035.00", "1,050.00", "<p style= color:red>+</p>", "10.00"],
+           ["2317", "鴻海", "40,000,000", "1", "8,000,000,000", "200.00", "201.00", "198.00", "199.00", "<p style= color:green>-</p>", "2.00"],
+           ["2412", "中華電", "5,000,000", "1", "600,000,000", "120.00", "121.00", "119.00", "120.50", "X", "0.00"],
+           ["0050", "元大台灣50", "9,000,000", "1", "1", "1", "1", "1", "1", " ", "0"],
+           ["030001", "某權證", "1", "1", "1", "1", "1", "1", "1", " ", "0"],
+           ["1101", "台泥", "0", "0", "0", "--", "--", "--", "--", " ", "0.00"]]
+idx_t = {"fields": ["指數", "收盤指數", "漲跌(+/-)"], "data": [["發行量加權股價指數", "23,456.78", "+"]]}
+pm29 = hf.parse_mi_index({"stat": "OK", "tables": [idx_t, {"fields": MI_F, "data": mi_rows}]})
+check(pm29 and set(pm29["s"]) == {"2330", "2317", "2412"} and pm29["names"]["2330"] == "台積電",
+      f"每日收盤行情只能留 4 位數的個股（排除 ETF、權證、沒成交的）：{pm29 and sorted(pm29['s'])}")
+check(pm29 and pm29["s"]["2317"][6] == -2.0 and pm29["s"]["2330"][6] == 10.0 and pm29["s"]["2412"][6] is None
+      and abs(pm29["idx"] - 23456.78) < 0.01, "漲跌正負號、除權息、加權指數解析錯誤")
+old29 = hf.parse_mi_index({"stat": "OK", "fields9": MI_F, "data9": mi_rows[:2]})
+check(old29 and set(old29["s"]) == {"2330", "2317"}, "舊版格式（fields9/data9）也要能讀")
+check(hf.parse_mi_index({"stat": "很抱歉，沒有符合條件的資料!"}) is None, "休市那天要回傳 None")
+t86_29 = hf.parse_t86({"stat": "OK", "fields": ["證券代號", "證券名稱", "外陸資買賣超股數(不含外資自營商)", "投信買賣超股數", "三大法人買賣超股數"],
+                       "data": [["2330", "台積電", "1,200,000", "-30,000", "0"]]})
+check(t86_29 == {"2330": [1200000, -30000]}, f"三大法人解析錯誤：{t86_29}")
+mis29 = hf.parse_mis({"msgArray": [{"c": "2330", "n": "台積電", "z": "-", "b": "1049.0000_1048.0000_", "a": "1051.0000_",
+                                    "o": "1040.0000", "y": "1040.0000", "u": "1144.0000", "d": "20261222", "t": "11:00:03"}]})
+check(mis29["date"] == "20261222" and abs(mis29["q"]["2330"]["price"] - 1050) < 1e-9 and mis29["q"]["2330"]["up"] == 1144,
+      "即時行情：沒有成交價時要用最佳買賣價的中間")
+
+
+class FakeTWSE29:
+    """假的證交所：亂數產生 60 支股票的行情（不連網）"""
+    def __init__(self, start, end, holidays=(), n=60, seed=29):
+        rnd = _rnd29.Random(seed)
+        self.days, self.data, self.inst, self.idx = [], {}, {}, {}
+        dd = start
+        while dd <= end:
+            s = dd.strftime("%Y%m%d")
+            if dd.weekday() < 5 and s not in holidays:
+                self.days.append(s)
+            dd += d.datetime.timedelta(days=1)
+        codes = [str(1101 + i * 41) for i in range(n)]
+        price = {c: rnd.uniform(15, 400) for c in codes}
+        base = {c: rnd.uniform(3e6, 2e7) for c in codes}
+        ix = 23000.0
+        for s in self.days:
+            m = rnd.gauss(0, 0.008)
+            ix *= 1 + m
+            self.idx[s] = ix
+            self.data[s], self.inst[s] = {}, {}
+            for c in codes:
+                pv = price[c]
+                o = pv * (1 + rnd.gauss(0, 0.006))
+                cl = min(max(pv * (1 + rnd.gauss(0, 0.02) + m), pv * 0.9), pv * 1.1)
+                h, lo = max(o, cl) * 1.004, min(o, cl) * 0.996
+                vol = int(base[c] * rnd.lognormvariate(0, 0.5))
+                self.data[s][c] = [round(o, 2), round(h, 2), round(lo, 2), round(cl, 2), vol, int(vol * (o + h + lo + cl) / 4), round(cl - pv, 2)]
+                self.inst[s][c] = [int(rnd.gauss(0, vol * 0.05)), int(rnd.gauss(0, vol * 0.02))]
+                price[c] = cl
+        self.calls, self.fail = [], set()
+
+    def http(self, now_func):
+        def get(url, referer=None, timeout=20):
+            self.calls.append(url)
+            if any(f in url for f in self.fail):
+                raise OSError("假的連線失敗")
+            q = dict(_up29.parse_qsl(_up29.urlparse(url).query))
+            if "MI_INDEX" in url:
+                s = q["date"]
+                if s not in self.data:
+                    return {"stat": "很抱歉，沒有符合條件的資料!"}
+                rows = [[c, f"測試{c}", f"{v:,}", "1", f"{val:,}", f"{o:.2f}", f"{h:.2f}", f"{lo:.2f}", f"{cl:.2f}",
+                         "+" if ch > 0 else "-" if ch < 0 else " ", f"{abs(ch):.2f}"] for c, (o, h, lo, cl, v, val, ch) in self.data[s].items()]
+                return {"stat": "OK", "tables": [{"fields": ["指數", "收盤指數"], "data": [["發行量加權股價指數", f"{self.idx[s]:.2f}"]]},
+                                                 {"fields": MI_F, "data": rows}]}
+            if "T86" in url:
+                s = q["date"]
+                if s not in self.inst:
+                    return {"stat": "很抱歉，沒有符合條件的資料!"}
+                return {"stat": "OK", "fields": ["證券代號", "證券名稱", "外陸資買賣超股數(不含外資自營商)", "投信買賣超股數"],
+                        "data": [[c, "", f"{a}", f"{b}"] for c, (a, b) in self.inst[s].items()]}
+            if "getStockInfo" in url:
+                now = now_func()
+                s = now.strftime("%Y%m%d")
+                day = s if s in self.data else max(x for x in self.days if x < s)
+                arr = []
+                for ch in q["ex_ch"].split("|"):
+                    c = ch.split("_")[1].split(".")[0]
+                    o, h, lo, cl, v, val, chg = self.data[day][c]
+                    px = round((o + cl) / 2, 2)
+                    arr.append({"c": c, "n": f"測試{c}", "z": f"{px:.4f}", "o": f"{o:.4f}", "y": f"{cl - chg:.4f}",
+                                "u": f"{(cl - chg) * 1.1:.4f}", "d": day, "b": "-", "a": "-"})
+                return {"msgArray": arr}
+            raise OSError("不認得的網址 " + url)
+        return get
+
+
+_real_http29, _real_sleep29 = hf.HTTP, hf.SLEEP
+TW29 = lambda *a: d.datetime.datetime(*a, tzinfo=hf.TW_TZ)
+fake29 = FakeTWSE29(d.datetime.date(2026, 10, 1), d.datetime.date(2027, 1, 15), holidays=("20261225", "20270101"))
+clock29 = {"now": TW29(2026, 12, 14, 9, 0)}
+hf.HTTP, hf.SLEEP = fake29.http(lambda: clock29["now"]), (lambda s: None)
+dir29 = Path(_tf29.mkdtemp(prefix="house29-"))
+h29 = hf.HouseFund(dir29, lambda: dict(hf.DEFAULT_CFG))
+
+
+def run29(*a):
+    clock29["now"] = TW29(*a)
+    return h29.run(clock29["now"]) if h29.due(clock29["now"]) else []
+
+
+ev29 = run29(2026, 12, 14, 9, 0)                                         # 星期一早上第一次打開：下載 45 天的資料、先學一次
+check(not ev29 and len(h29.market.days) >= 40 and h29.state["model"]["warm"], "第一次打開要下載資料並先學一次")
+check(all(_up29.urlparse(u).hostname in ("www.twse.com.tw", "mis.twse.com.tw") for u in fake29.calls), "連到證交所以外的網站")
+check((dir29 / "state.json").exists() and (dir29 / "market.json").exists(), "沒有存檔")
+n_calls29 = len(fake29.calls)
+check(run29(2026, 12, 14, 10, 1) == [] and len(fake29.calls) == n_calls29, "還沒持股時 10:00 不用做事、不用連網")
+ev29 = run29(2026, 12, 14, 11, 1)
+check(len(ev29) == 1 and ev29[0]["type"] in ("buy", "rest") and ev29[0]["live"] and ev29[0].get("fav", {}).get("code"),
+      f"11:00 要挑出一支股票（有代號）：{ev29}")
+if ev29 and ev29[0]["type"] == "rest":                                    # 預估都賺不過成本 → 休息；為了測買賣，下一天改成一定會買
+    h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+check(run29(2026, 12, 14, 11, 30) == [], "同一天不能挑兩次")
+for day29 in (15, 16):
+    h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+    ev29 = run29(2026, 12, day29, 10, 1) + run29(2026, 12, day29, 11, 1)
+pos29 = h29.state["pos"]
+check(pos29 and pos29["date"] == "20261216" and not pos29["est"] and pos29["shares"] >= 1 and pos29["code"].isdigit(),
+      f"11:00 要用即時價格買進：{pos29}")
+ev29 = run29(2026, 12, 17, 10, 1)
+check(len(ev29) == 1 and ev29[0]["type"] == "sell" and ev29[0]["live"] and ev29[0]["trade"]["code"] == pos29["code"],
+      "隔天 10:00 要用即時價格賣掉")
+tr29 = ev29[0]["trade"] if ev29 else {}
+check(tr29 and abs(tr29["net"] - (tr29["sell_amount"] - tr29["sell_fee"] - tr29["tax"])) < 1e-9 and tr29["tax"] == int(tr29["sell_amount"] * 0.003),
+      "賣出要扣手續費和 0.3% 證交稅")
+ev29 = run29(2026, 12, 17, 11, 1)
+check(h29.state["pos"] and h29.state["pos"]["date"] == "20261217", "賣掉後 11:00 要挑新的")
+run29(2026, 12, 18, 10, 1); run29(2026, 12, 18, 11, 1)
+rep_ev29 = run29(2026, 12, 19, 9, 0)                                     # 星期六：復盤報告
+check([e["type"] for e in rep_ev29] == ["report"] and "2026-W51" in h29.state["reports"], f"星期六要產生這週的復盤報告：{rep_ev29}")
+rep29 = h29.state["reports"].get("2026-W51", {})
+check([t for t, _ in rep29.get("sections", [])] == ["一、本週成績", "二、每一筆交易", "三、休息的日子", "四、後見之明",
+                                                   "五、線索檢討", "六、下週調整", "七、可以做得更好"], "復盤報告的段落不齊")
+check((dir29 / "reports" / "2026-W51.txt").exists() and "不是投資建議" in (dir29 / "reports" / "2026-W51.txt").read_text(encoding="utf-8"),
+      "復盤報告要存成文字檔，而且寫明不是投資建議")
+check(len(h29.state["model"]["log"]) == 2 and h29.state["model"]["log"][-1]["label"] == "2026-W51", "每週要重新學一次")
+lg29 = h29.state["model"]["log"][-1]
+check(any(abs(lg29["new"][k] - lg29["old"][k]) > 1e-9 for k in hf.KEYS), "重新學之後比重應該要變")
+check(run29(2026, 12, 20, 9, 0) == [], "同一週的報告不能出兩次")
+# 電腦關了 3 天（12/21 一、22 二、23 三）：12/24 早上打開 → 用估算價格依序補做
+ev29 = run29(2026, 12, 24, 9, 30)
+kinds29 = [(e["type"], e.get("date") or e["trade"]["sell_date"]) for e in ev29]
+check(kinds29[:2] == [("sell", "20261221"), ("buy", "20261221")] and ("sell", "20261223") in kinds29
+      and ("buy", "20261223") in kinds29 and all(not e["live"] for e in ev29),
+      f"電腦沒開的日子要依序用估算價格補做：{kinds29}")
+sold29 = [e["trade"] for e in ev29 if e["type"] == "sell"]
+row29 = h29.market.row("20261221", sold29[0]["code"]) if sold29 else None
+check(row29 and abs(sold29[0]["sell_price"] - round((row29[0] + row29[5] / row29[4]) / 2, 2)) < 0.011,
+      "估算的 10:00 價格 = 開盤價和當天均價的中間")
+ev29 = run29(2026, 12, 24, 10, 5)
+check([e["type"] for e in ev29] == ["sell"] and ev29[0]["live"], "12/24 10:05 打開：當天的用即時價格賣")
+check(run29(2026, 12, 24, 11, 2) and h29.state["pos"]["date"] == "20261224", "12/24 11:00 買")
+ev29 = run29(2026, 12, 25, 10, 1)
+check([e["type"] for e in ev29] == ["closed"] and "20261225" in h29.market.closed() and h29.state["pos"],
+      f"聖誕節休市：證交所日期不是今天 → 不賣、說休市：{ev29}")
+check(run29(2026, 12, 25, 11, 1) == [], "休市那天不能挑股票")
+rep_ev29 = run29(2026, 12, 26, 9, 0)
+check([e["type"] for e in rep_ev29] == ["report"] and "2026-W52" in h29.state["reports"], "電腦沒開的那週也要有復盤報告")
+rep52 = h29.state["reports"].get("2026-W52", {})
+check(any("估計價格" in x for _, lines in rep52.get("sections", []) for x in lines), "復盤報告要提到電腦沒開時用估計價格")
+ev29 = run29(2026, 12, 28, 10, 1)
+check([e["type"] for e in ev29] == ["sell"], "休市後下一個交易日 10:00 賣")
+# 休息日：預估賺不過成本 → 不買，但報告最看好的標的（代號＋名稱）
+h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=1000)
+ev29 = run29(2026, 12, 28, 11, 1)
+check(len(ev29) == 1 and ev29[0]["type"] == "rest" and ev29[0]["why"] == "low" and ev29[0]["fav"]["code"]
+      and ev29[0]["fav"]["name"] and ev29[0]["fav"]["reasons"] and h29.state["pos"] is None,
+      f"休息日要報告最看好的標的：{ev29}")
+# 即時行情失敗：不交易，下一分鐘再試
+h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+fake29.fail = {"getStockInfo"}
+check(run29(2026, 12, 29, 11, 1) == [] and h29.state["last_day"] == "20261228", "即時行情失敗時要等一下再試")
+fake29.fail = set()
+ev29 = run29(2026, 12, 29, 11, 2)
+check([e["type"] for e in ev29] == ["buy"], "即時行情恢復後要補買")
+# 錢帳要對：現金＋手上股票的成本 = 這一輪的 1,000 元＋每一筆賺賠
+st29 = h29.state
+val29 = st29["cash"] + (st29["pos"]["cost"] if st29["pos"] else 0)
+check(abs(val29 - (1000 + sum(t["pnl"] for t in st29["trades"] if t["round"] == st29["round"]))) < 1e-6, "買房基金的錢帳算不對")
+# 賠光 → 直接下一輪，模型學到的東西留著
+w_before29 = dict(st29["model"]["w"])
+st29["cash"] = 20.0
+st29["pos"]["cost"], st29["pos"]["shares"] = 900.0, 0
+ev29 = run29(2026, 12, 30, 10, 1)
+check(ev29 and ev29[0]["type"] == "sell" and ev29[0]["broke"] == 2 and st29["round"] == 2 and st29["cash"] == 1000
+      and st29["model"]["w"] == w_before29 and st29["rounds"][0]["end"] == "20261230", "賠光要直接開始下一輪，比重不能重來")
+# 房子進度：照翻倍分段
+check(hf.stage_of(999) == 0 and hf.stage_of(2000) == 1 and hf.stage_of(100000) == 6 and abs(hf.progress(10000) - 0.5) < 1e-9,
+      "房子階段或進度條位置算錯")
+st29["cash"] = 1900.0
+st29["pos"] = dict(st29["trades"][-1], date="20261230", cost=100.0, shares=1, px=100.0, price=100.0)
+for k_ in ("sell_date", "sell_price"):
+    st29["pos"].pop(k_, None)
+st29["last_day"] = "20261230"
+fake29.data["20261231"][st29["pos"]["code"]][0] = 300.0
+ev29 = run29(2026, 12, 31, 15, 0)                                        # 收盤後才打開 → 估算價格賣，房子蓋到「打地基」
+check(ev29 and ev29[0]["type"] == "sell" and ev29[0]["stage_up"] == "打地基" and not ev29[0]["live"], f"存到 2,000 元要蓋地基：{ev29[:1]}")
+# 資料不夠的時候：休息，說明原因
+h_small29 = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house29b-")))
+fake_small29 = FakeTWSE29(d.datetime.date(2026, 12, 7), d.datetime.date(2026, 12, 18))
+clock29["now"] = TW29(2026, 12, 17, 11, 1)
+hf.HTTP = fake_small29.http(lambda: clock29["now"])
+ev_small29 = h_small29.run(clock29["now"])
+check([e.get("why") for e in ev_small29] == ["nodata"], f"資料不夠時要休息並說明：{ev_small29}")
+hf.HTTP = fake29.http(lambda: clock29["now"])
+
+# 畫面：紙飛機送來選股卡（不是寶箱）、算盤結算、補做的交易、復盤報告、休市
+pet.house = pet.house_worker.house = h29
+h29.refresh_view()
+_OPEN0 = list(d._OPEN_WINDOWS)
+buy_ev29 = dict(h29.state["last_pick"]) if h29.state["last_pick"]["type"] == "buy" else None
+buy_ev29 = buy_ev29 or {"type": "buy", "date": "20261229", "live": True, "time": "11:01", "cost": 0.006, "cash": 50.0, "top": [],
+                        "pos": dict(h29.state["trades"][-1]), "fav": {"code": "2330", "name": "台積電", "price": 1.0, "pred": 0.01, "reasons": ["x"]}}
+sell_ev29 = h29.state["last_sell"]
+pet.house_q, pet.house_ui = [], False
+pet.on_house_events([dict(sell_ev29, live=True), dict(buy_ev29, live=True)])
+check(isinstance(pet.house_fx, d.SettleFx) and pet.house_ui, "10:00 賣出要先撥算盤")
+for _ in range(200):
+    if pet.house_fx.done:
+        break
+    pet.house_fx.tick()
+sc29 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.SellCard)]
+check(sc29, "算盤撥完要跳出賣出結算卡")
+txt29 = " ".join(l.text() for w in sc29 for l in w.findChildren(d.QLabel))
+check(sell_ev29["trade"]["code"] in txt29 and "證交稅" in txt29 and "不是投資建議" in txt29, "賣出結算卡要有股票代號、證交稅、不是投資建議")
+for w in sc29:
+    w.accept()
+app.processEvents()
+d.time.sleep(0.35)
+app.processEvents()
+check(isinstance(pet.house_fx, d.PaperPlane), "結算卡關掉後，11:00 的選股要用紙飛機送來")
+for _ in range(200):
+    if pet.house_fx.done:
+        break
+    pet.house_fx.tick()
+pc29 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.PickCard)]
+txt29 = " ".join(l.text() for w in pc29 for l in w.findChildren(d.QLabel))
+check(pc29 and buy_ev29["pos"]["code"] in txt29 and buy_ev29["pos"]["name"] in txt29 and "為什麼選它" in txt29,
+      "紙飛機攤開要變成選股卡，而且要有股票代號和名稱")
+for w in pc29:
+    w.accept()
+app.processEvents(); d.time.sleep(0.35); app.processEvents()
+check(not pet.house_ui and not pet.house_q, "卡片都關掉後佇列要清空")
+rest_ev29 = h29.state["days"]["20261228"]
+pet.on_house_events([{"type": "rest", "live": False, "date": "20261228", "why": "low", "fav": rest_ev29["fav"]},
+                     {"type": "closed", "date": "20261225"}])
+cc29 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.CatchupCard)]
+check(cc29 and rest_ev29["fav"]["code"] in " ".join(l.text() for w in cc29 for l in w.findChildren(d.QLabel)),
+      "電腦沒開時補做的交易要合成一張卡（休息日也要有最看好的代號）")
+check("休市" in pet.bubble.text, "休市時要說一聲")
+for w in cc29:
+    w.accept()
+app.processEvents(); d.time.sleep(0.35); app.processEvents()
+pet.on_house_events([{"type": "report", "week": "2026-W51"}])
+rd29 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.ReportDialog)]
+check(rd29 and "後見之明" in rd29[0].body.text() and "下週調整" in rd29[0].body.text(), "週末要跳出復盤報告")
+for w in rd29:
+    w.accept()
+app.processEvents(); d.time.sleep(0.35); app.processEvents()
+rest_card29 = d.PickCard(pet, {"type": "rest", "live": True, "date": "20261228", "time": "11:01", "why": "low", "cost": 0.006,
+                               "fav": rest_ev29["fav"], "top": [dict(rest_ev29["fav"])]})
+txt29 = " ".join(l.text() for l in rest_card29.findChildren(d.QLabel))
+check("今日休息" in txt29 and rest_ev29["fav"]["code"] in txt29 and "最看好" in txt29, "休息卡要寫最看好的標的")
+rest_card29.close()
+for cls29 in (d.HouseDialog, d.ReportDialog, d.ClueDialog):
+    w29 = cls29(pet)
+    w29.show(); app.processEvents()
+    check(w29.isVisible() and w29.grab().width() > 300, f"{cls29.__name__} 打不開")
+    w29.close()
+hd29 = d.HouseDialog(pet)
+check("第 2 輪" in " ".join(l.text() for l in hd29.findChildren(d.QLabel)), "買房基金要顯示第幾輪")
+hd29.close()
+imgs29 = [d.house_pixmap(i, 1).toImage() for i in range(7)]
+check(all(imgs29[i] != imgs29[i + 1] for i in range(6)), "房子的 7 個階段要長得不一樣")
+bar29 = d.HouseBar(5000)
+bar29.resize(380, 46)
+check(not bar29.grab().isNull(), "進度條畫不出來")
+# 選單
+menu29 = d.build_menu(pet)
+hm29 = next((a.menu() for a in menu29.actions() if a.text() == "寵物買房基金（模擬股票）"), None)
+texts29 = [a.text() for a in hm29.actions()] if hm29 else []
+check(hm29 and any("打開買房基金" in t for t in texts29) and any("復盤報告" in t for t in texts29)
+      and any("再看一次選股卡" in t for t in texts29) and any("線索比重" in t for t in texts29), f"右鍵選單缺少買房基金：{texts29}")
+tog29 = next(a for a in hm29.actions() if a.isCheckable())
+h29.due = lambda now=None: True
+tog29.trigger()
+check(d.S["house_enabled"] is False and pet.house_worker.check() is False, "關掉遊戲後不能再做事")
+started29 = []
+pet.house_worker.check = lambda force=False: started29.append(1)
+tog29.trigger()
+del pet.house_worker.check
+check(d.S["house_enabled"] is True and started29, "打開遊戲的開關沒作用（打開後要馬上檢查一次）")
+# 背景執行緒：做完會通知畫面
+got29 = []
+pet.house_worker.events.disconnect()
+pet.house_worker.events.connect(lambda ev: got29.extend(ev))
+h29.state["last_day"] = "20261230"
+h29.state["pos"] = None
+h29.due = lambda now=None: True
+_run_real29 = h29.run
+h29.run = lambda now=None: _run_real29(TW29(2027, 1, 4, 11, 1))
+check(pet.house_worker.check() is True, "背景執行緒沒有啟動")
+t_end29 = d.time.time() + 10
+while pet.house_worker.busy and d.time.time() < t_end29:
+    d.time.sleep(0.02)
+for _ in range(20):
+    app.processEvents()
+check(got29 and any(e["type"] in ("buy", "rest") for e in got29), f"背景執行緒做完要通知畫面：{got29}")
+pet.house_worker.events.disconnect()
+pet.house_worker.events.connect(pet.on_house_events)
+del h29.due, h29.run
+for w in list(d._OPEN_WINDOWS):
+    if w not in _OPEN0:
+        w.close()
+pet.house_q, pet.house_ui = [], False
+if pet.house_fx is not None:
+    pet.house_fx.close()
+hf.HTTP, hf.SLEEP = _real_http29, _real_sleep29
+_sh29.rmtree(dir29, ignore_errors=True)
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
