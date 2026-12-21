@@ -35,7 +35,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
-                           QRadialGradient)
+                           QRadialGradient, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QScrollArea, QFrame, QFileDialog, QGridLayout)
@@ -140,10 +140,14 @@ DEFAULT_SETTINGS = {
     "_glider_steer 說明": "滑翔時滑鼠在寵物左邊就往左飄、右邊就往右飄；落地時會翻一個滾",
     "fortune_enabled": True,
     "_fortune 說明": "算命石：每天早上桌面邊邊會出現一顆長青苔的圓石頭，點一下說今天的小提示、幸運色和幸運食材",
+    "minigames_enabled": True,
+    "_minigames 說明": "小遊戲：齒打蛀牙蟲、大蛇丸抓蟋蟀、小咪追紅點（右鍵 → 冒險 → 小遊戲），一天最多從小遊戲拿 10 晶石",
+    "achievements_enabled": True,
+    "_achievements 說明": "成就徽章：料理、釣魚、光芽、羈絆、小遊戲…達成目標就拿到銅、銀、金徽章和晶石",
     "bubble_frame": "ink",
     "_bubble_frame 可用值": "冒險風對話框外框：ink(深色墨水) / parchment(羊皮紙) / night(星夜) / leaf(林間葉子) / ember(營火餘燼)，後面四種要在晶石商店買",
     "_weekly_chest 說明": "鑰匙與每週大寶箱：每天任務全部完成拿 1 把小鑰匙、桌面地圖全部點亮再拿 1 把，集滿 5 把在週日掉下大寶箱",
-    "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送)，也可以從右鍵 → 切換角色 → 換場動畫 選",
+    "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送) / ruins(遺跡光陣)，也可以從右鍵 → 切換角色 → 換場動畫 選",
     "size": 192,
     "pixel_art": True,
     "walk_speed": 2,
@@ -3268,7 +3272,12 @@ class QuestDialog(MovableCard):
         button_row(lay, book, craft, mapb)
         close = secondary(QPushButton("關閉"))
         close.clicked.connect(self.reject)
-        button_row(lay, shop, pot, close)
+        if S["achievements_enabled"]:
+            ach = QPushButton("成就徽章")
+            ach.clicked.connect(lambda: (self.accept(), show_dialog(AchvDialog(pet))))
+            button_row(lay, shop, pot, ach, close)
+        else:
+            button_row(lay, shop, pot, close)
 
 
 class ShopDialog(MovableCard):
@@ -3557,10 +3566,11 @@ QUESTS = {                        # id: (任務名稱, 說明, 目標)
     "music": ("旅途的歌", "聽 {n} 首歌（Spotify 換歌就算）", 3),
     "dress": ("換裝時間", "換 {n} 次衣服或配件", 1),
     "chest": ("開箱日", "打開 {n} 個收盤寶箱", 1),
+    "game":  ("小遊戲時間", "玩 {n} 次小遊戲", 1),
 }
 QUEST_NEEDS = {"fish": "fishing_enabled", "cook": "forage_enabled", "map": "map_enabled", "seed": "seeds_enabled",
                "music": "spotify_enabled", "chest": "stock_chest", "gift": "gift_enabled", "words": "jlpt_enabled",
-               "water": "water_enabled"}
+               "water": "water_enabled", "game": "minigames_enabled"}
 QUEST_REWARD, QUEST_BONUS, SHOP_PRICE = 10, 10, 30
 SHOP_SPECIAL_PRICE, FRAME_PRICE = 50, 40
 
@@ -3619,12 +3629,18 @@ ADV_DEFAULT = {"hp": 6, "hearts": 3, "stamina": 0, "extra": 0, "badges": 0, "tri
                "seeds": 0, "bag": {}, "dishes": {}, "recipes": [], "buffs": {},
                # 冒險第三彈：圖鑑（第一次拿到的日期）、鑰匙與大寶箱、釣魚、地圖、角笛
                "codex": {}, "keys": 0, "keys_total": 0, "key_days": {}, "chest_week": "", "chests": 0,
-               "fish": 0, "badges_total": 0, "map": {}, "tune_day": "", "fortune_day": ""}
+               "fish": 0, "badges_total": 0, "map": {}, "tune_day": "", "fortune_day": "",
+               # 冒險第五彈：成就徽章、小遊戲
+               "achv": {}, "games": {}, "games_played": 0, "game_gems": {}, "maps_done": 0, "fortunes": 0}
 MAX_HEARTS, MAX_STAMINA, BADGES_PER_UPGRADE = 10, 5, 4
 GLIDE_SECONDS = 7.0                       # 體力 0 段時可以滑翔幾秒，每升一段 +30%
 POT_MAX = 5                               # 一次最多放 5 個食材
 INGREDIENTS = {"mushroom": "林間蘑菇", "berry": "紅莓", "herb": "香草", "fish": "河魚",
-               "honey": "蜂蜜", "potato": "地瓜", "cricket": "蟋蟀"}
+               "honey": "蜂蜜", "potato": "地瓜", "cricket": "蟋蟀",
+               "mango": "芒果", "pineapple": "鳳梨", "pearl": "珍珠"}
+ING_WEIGHT = {"mushroom": 3, "berry": 3, "herb": 3, "fish": 2, "honey": 2, "potato": 3, "cricket": 2,
+              "mango": 2, "pineapple": 2, "pearl": 2}
+ING_SEASON = {"mango": (5, 6, 7, 8, 9)}          # 芒果是夏天的水果：夏天很常撿到，其他季節很少
 BUFFS = {"speed": "腳步輕快", "warm": "暖呼呼", "glow": "閃閃發光", "stamina": "精力充沛"}
 BUFF_DESC = {"speed": "走路變快", "warm": "不怕冷", "glow": "全身亮晶晶", "stamina": "滑翔體力少用一半"}
 DISHES = {        # id: (名稱, 每個食材補幾個半顆心, 效果, 每個食材幾分鐘)
@@ -3640,11 +3656,22 @@ DISHES = {        # id: (名稱, 每個食材補幾個半顆心, 效果, 每個�
     "berry_honey":   ("蜂蜜燉莓果", 1, "glow", 5),
     "roast_cricket": ("烤蟋蟀", 1, None, 0),
     "big_pot":       ("冒險家大鍋菜", 0, "hearty", 0),
+    "mango_slice":   ("芒果切片", 2, None, 0),
+    "roast_pineapple": ("烤鳳梨", 2, None, 0),
+    "brown_pearl":   ("黑糖珍珠", 1, None, 0),
+    "pineapple_cake": ("鳳梨酥", 2, "stamina", 5),
+    "mango_ice":     ("芒果冰", 2, "speed", 5),
+    "pearl_tea":     ("珍珠香草茶", 1, "warm", 4),
+    "fruit_plate":   ("熱帶水果盤", 2, "glow", 5),
     "mixed":         ("什錦料理", 2, None, 0),
     "dubious":       ("黑漆漆的料理", 0, None, 0),
+    "dubious_green": ("綠油油的料理", 0, None, 0),
+    "dubious_purple": ("紫嘟嘟的料理", 0, None, 0),
+    "dubious_gold":  ("黃澄澄的料理", 0, None, 0),
 }
+FAILED_DISHES = {"dubious", "dubious_green", "dubious_purple", "dubious_gold"}
 FAVORITE_DISH = {"gecko": {"roast_cricket"}, "cat": {"roast_fish", "herb_fish"}, "tooth": {"herb_tea"}}
-SWEET_DISH = {"honey_candy", "berry_honey", "honey_potato"}
+SWEET_DISH = {"honey_candy", "berry_honey", "honey_potato", "brown_pearl", "pineapple_cake", "mango_ice", "pearl_tea"}
 SEED_TITLES = [(1, "光芽見習生"), (10, "尋寶新手"), (30, "光芽收集家"), (60, "森林的好朋友"), (100, "傳說的尋寶者")]
 _ITEM_PM = {}
 
@@ -3668,22 +3695,33 @@ def adv_state(st=None):
 
 
 def cook(ings):
-    """把食材下鍋 → 料理 id。順序不重要；蟲子和一般食物混在一起會失敗（黑漆漆的料理）"""
+    """把食材下鍋 → 料理 id。順序不重要；蟲子和一般食物混在一起會失敗，顏色看混了什麼"""
     ings = [i for i in ings if i in INGREDIENTS]
     if not ings:
         return None
     kinds = set(ings)
     if "cricket" in kinds:
-        return "roast_cricket" if kinds == {"cricket"} else "dubious"
+        if kinds == {"cricket"}:
+            return "roast_cricket"
+        if "herb" in kinds:
+            return "dubious_green"                    # 混到香草：綠油油
+        if kinds & {"mango", "pineapple", "honey"}:
+            return "dubious_gold"                     # 混到水果或蜂蜜：黃澄澄
+        if "berry" in kinds:
+            return "dubious_purple"                   # 混到紅莓：紫嘟嘟
+        return "dubious"
     if len(kinds) >= 4:
         return "big_pot"
     for need, dish in (({"fish", "herb"}, "herb_fish"), ({"mushroom", "herb"}, "soup"),
-                       ({"potato", "honey"}, "honey_potato"), ({"berry", "honey"}, "berry_honey")):
+                       ({"potato", "honey"}, "honey_potato"), ({"berry", "honey"}, "berry_honey"),
+                       ({"pineapple", "honey"}, "pineapple_cake"), ({"mango", "honey"}, "mango_ice"),
+                       ({"pearl", "herb"}, "pearl_tea"), ({"mango", "pineapple"}, "fruit_plate")):
         if need <= kinds:
             return dish
     if len(kinds) == 1:
         return {"mushroom": "skewer", "fish": "roast_fish", "potato": "roast_potato", "berry": "roast_berry",
-                "honey": "honey_candy", "herb": "herb_tea"}[ings[0]]
+                "honey": "honey_candy", "herb": "herb_tea", "mango": "mango_slice",
+                "pineapple": "roast_pineapple", "pearl": "brown_pearl"}[ings[0]]
     return "mixed"
 
 
@@ -3954,7 +3992,7 @@ class CookDialog(MovableCard):
         found = [k for k in DISHES if k in a["recipes"]]
         book = QLabel(f"<b>料理圖鑑</b>　已發現 {len(found)} / {len(DISHES)} 道<br>"
                       + "<span style='color:#6A5A40; font-size:13px;'>"
-                      + "、".join(DISHES[k][0] if k in found else "？？？" for k in DISHES) + "</span>")
+                      + "、\u200b".join(DISHES[k][0] if k in found else "？？？" for k in DISHES) + "</span>")   # 讓長長一串可以換行
         book.setWordWrap(True)
         self.v.addWidget(book)
         self.scroll.setWidget(self.box)                # 舊的內容由 QScrollArea 自己刪掉
@@ -4670,6 +4708,320 @@ class FortuneStone(QWidget):
         self.deleteLater()
 
 
+# ======================= 冒險第五彈：小遊戲、成就徽章（遺跡光陣換場在 Pet 裡）=======================
+# 全部原創：蛀牙蟲、草叢蟋蟀、紅點、獎牌都是自己畫的；只借用「打地鼠」「逗貓」「成就」這種常見玩法。
+GAME_SECONDS = 20
+GAME_GEMS_PER_DAY = 10
+MINIGAMES = {      # 角色 → (遊戲 id, 名稱, 怎麼玩, 分數單位)
+    "tooth": ("bugs", "打蛀牙蟲", "蛀牙蟲從牙齒的小洞鑽出來，快點牠！金色的蟲 3 分", "隻"),
+    "gecko": ("cricket", "抓蟋蟀", "蟋蟀從草叢的洞裡跳出來，點一下抓住！金色的 3 分", "隻"),
+    "cat":   ("laser", "追紅點", "移動滑鼠，紅點會跟著跑，看小咪能撲到幾次", "次"),
+}
+GAME_NAMES = {v[0]: v[1] for v in MINIGAMES.values()}
+
+
+def game_gems(score):
+    """小遊戲分數 → 晶石（每 3 分 1 顆，一場最多 5 顆）"""
+    return max(0, min(5, int(score) // 3))
+
+
+class WhackGame(QWidget):
+    """打蛀牙蟲／抓蟋蟀：6 個洞輪流冒出蟲子，20 秒內點越多越好；右鍵提早結束"""
+    COLS, ROWS, CELL = 3, 2, 24
+
+    def __init__(self, pet, kind="bugs"):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.pet, self.kind = pet, kind
+        self.k = max(2, min(3, round(SIZE / 64) + 1))
+        self.setFixedSize(self.COLS * self.CELL * self.k + 8 * self.k, (self.ROWS * self.CELL + 14) * self.k)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(f"{GAME_NAMES.get(kind, '小遊戲')}（右鍵提早結束）")
+        self.t, self.score, self.hits, self.missed = 0, 0, 0, 0
+        self.holes = [None] * (self.COLS * self.ROWS)
+        self.next_spawn = int(FPS * 0.8)
+        self.done = False
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(1000 // FPS)
+        self.place()
+
+    def place(self):
+        geo = self.pet.screen_geo()
+        x = self.pet.x() + SIZE / 2 - self.width() / 2
+        y = self.pet.y() + TOP - self.height() - SIZE * 0.1
+        self.move(int(max(geo.left(), min(x, geo.right() - self.width()))), int(max(geo.top(), y)))
+
+    def left_frames(self):
+        return max(0, GAME_SECONDS * FPS - self.t)
+
+    def hole_rect(self, i):
+        k = self.k
+        c, r = i % self.COLS, i // self.COLS
+        return QRectF((4 + c * self.CELL) * k, (12 + r * self.CELL) * k, self.CELL * k, self.CELL * k)
+
+    def spawn(self):
+        empty = [i for i, h in enumerate(self.holes) if h is None]
+        if not empty:
+            return None
+        prog = self.t / (GAME_SECONDS * FPS)
+        i = random.choice(empty)
+        self.holes[i] = {"t": 0, "life": int(FPS * random.uniform(0.75, 1.25) * (1 - 0.35 * prog)),
+                         "gold": random.random() < 0.12, "hit": 0}
+        return i
+
+    def tick(self):
+        if self.done:
+            return
+        self.t += 1
+        for i, h in enumerate(self.holes):
+            if h is None:
+                continue
+            h["t"] += 1
+            if h["hit"]:
+                h["hit"] += 1
+                if h["hit"] > 8:
+                    self.holes[i] = None
+            elif h["t"] > h["life"]:
+                self.holes[i] = None
+                self.missed += 1
+        if self.t >= self.next_spawn and self.left_frames() > FPS // 2:
+            self.spawn()
+            prog = self.t / (GAME_SECONDS * FPS)
+            self.next_spawn = self.t + int(FPS * random.uniform(0.3, 0.7) * (1 - 0.3 * prog))
+        if self.left_frames() <= 0:
+            self.finish()
+            return
+        self.update()
+
+    def gold_cricket(self):
+        """金色的蟋蟀（把一般蟋蟀染成金色）"""
+        if not hasattr(self, "_gold"):
+            img = item_pm("ing_cricket", int(16 * self.k)).toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
+            q = QPainter(img)
+            q.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+            q.fillRect(img.rect(), QColor(250, 196, 50, 170))
+            q.end()
+            self._gold = QPixmap.fromImage(img)
+        return self._gold
+
+    def hit(self, i):
+        """點到第 i 個洞：有蟲就得分（金色 3 分），回傳得幾分"""
+        h = self.holes[i] if 0 <= i < len(self.holes) else None
+        if self.done or h is None or h["hit"]:
+            return 0
+        h["hit"] = 1
+        pts = 3 if h["gold"] else 1
+        self.score += pts
+        self.hits += 1
+        if h["gold"] and self.pet.state not in ("drag", "fall"):
+            self.pet.set_state("happy", 0.8)
+        self.update()
+        return pts
+
+    def finish(self):
+        if self.done:
+            return
+        self.done = True
+        self.timer.stop()
+        self.close()
+        self.deleteLater()
+        self.pet.finish_game(self.kind, self.score)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.RightButton:
+            self.finish()
+            return
+        if e.button() != Qt.LeftButton:
+            return
+        pos = e.position()
+        for i in range(len(self.holes)):
+            if self.hole_rect(i).contains(pos):
+                self.hit(i)
+                return
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        k = self.k
+        W, H = self.width(), self.height()
+        p.setPen(Qt.NoPen)
+        # 外框：深色木頭框＋裡面的地面（牙齒表面或草地）
+        p.setBrush(QColor(60, 44, 36, 235))
+        p.drawRoundedRect(QRectF(0, 0, W, H), 3 * k, 3 * k)
+        ground = QColor(246, 240, 226) if self.kind == "bugs" else QColor(118, 168, 92)
+        p.setBrush(ground)
+        p.drawRoundedRect(QRectF(2 * k, 10 * k, W - 4 * k, H - 12 * k), 2 * k, 2 * k)
+        if self.kind == "bugs":                                  # 牙齒表面的亮光
+            p.setBrush(QColor(255, 255, 255, 170))
+            p.drawRect(QRectF(5 * k, 12 * k, 10 * k, 2 * k))
+        else:                                                   # 草叢一小撮一小撮
+            p.setBrush(QColor(90, 140, 70))
+            for gx in range(6, int(W / k) - 4, 9):
+                p.drawRect(QRectF(gx * k, (H / k - 5) * k, k, 3 * k))
+                p.drawRect(QRectF((gx + 2) * k, (H / k - 6) * k, k, 4 * k))
+        # 上面一條：剩下的時間＋分數
+        frac = self.left_frames() / (GAME_SECONDS * FPS)
+        p.setBrush(QColor(40, 30, 24))
+        p.drawRect(QRectF(3 * k, 3 * k, W * 0.55, 4 * k))
+        p.setBrush(QColor(240, 196, 80) if frac > 0.25 else QColor(226, 80, 70))
+        p.drawRect(QRectF(3 * k, 3 * k, W * 0.55 * frac, 4 * k))
+        f = p.font()
+        f.setPixelSize(int(7 * k))
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(246, 238, 214))
+        p.drawText(QRectF(W * 0.58, 0, W * 0.42 - 3 * k, 10 * k), Qt.AlignRight | Qt.AlignVCenter, f"{self.score} 分")
+        p.setPen(Qt.NoPen)
+        for i, h in enumerate(self.holes):
+            r = self.hole_rect(i)
+            hole = QRectF(r.x() + 4 * k, r.bottom() - 9 * k, r.width() - 8 * k, 6 * k)
+            p.setBrush(QColor(110, 74, 54) if self.kind == "bugs" else QColor(92, 66, 44))
+            p.drawEllipse(hole)
+            p.setBrush(QColor(60, 40, 30))
+            p.drawEllipse(hole.adjusted(k, k, -k, 0))
+            if h is None:
+                continue
+            rise = min(1.0, h["t"] / 4) if not h["hit"] else max(0.0, 1 - h["hit"] / 8)
+            if self.kind == "bugs":
+                pm = item_pm(f"{'bug_gold' if h['gold'] else 'bug'}_{(h['t'] // 6) % 2}", int(16 * k))
+            else:
+                pm = self.gold_cricket() if h["gold"] else item_pm("ing_cricket", int(16 * k))
+            if pm.isNull():
+                continue
+            p.save()
+            p.setClipRect(QRectF(r.x(), r.y() - 4 * k, r.width(), hole.center().y() - r.y() + 4 * k))
+            if h["hit"]:
+                p.setOpacity(rise)
+            top = hole.center().y() - pm.height() * (0.25 + 0.75 * rise)
+            p.drawPixmap(int(r.center().x() - pm.width() / 2), int(top), pm)
+            if h["gold"] and self.kind == "cricket" and (h["t"] // 5) % 3 == 0:     # 金色蟋蟀會一閃一閃
+                p.setBrush(QColor(255, 255, 230))
+                p.drawRect(QRectF(r.center().x() + 3 * k, top + 2 * k, k, k))
+            p.restore()
+            if h["hit"]:                                       # 點到了：小星星
+                p.setBrush(QColor(255, 236, 150))
+                cx, cy = r.center().x(), hole.y() - 6 * k
+                for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0), (0, 0)):
+                    p.drawRect(QRectF(cx + dx * k * (1 + h["hit"] / 3) - k / 2, cy + dy * k * (1 + h["hit"] / 3) - k / 2, k, k))
+        p.end()
+
+
+class LaserDot(QWidget):
+    """追紅點用的小紅點：跟著滑鼠走，滑鼠點擊會直接穿過去（不會擋到其他東西）"""
+    def __init__(self, pet):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.pet = pet
+        self.sz = max(12, int(SIZE * 0.22))
+        self.setFixedSize(self.sz, self.sz)
+        self.t, self.dim = 0, 0
+
+    def follow(self, pos):
+        self.t += 1
+        self.move(int(pos[0] - self.sz / 2), int(pos[1] - self.sz / 2))
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        a = 0.35 if self.dim else 1.0
+        s = self.sz
+        p.setOpacity(a * (0.35 + 0.1 * math.sin(self.t * 0.4)))
+        p.setBrush(QColor(255, 60, 60))
+        p.drawEllipse(QRectF(0, 0, s, s))
+        p.setOpacity(a)
+        p.setBrush(QColor(240, 30, 40))
+        p.drawEllipse(QRectF(s * 0.3, s * 0.3, s * 0.4, s * 0.4))
+        p.setBrush(QColor(255, 220, 220))
+        p.drawEllipse(QRectF(s * 0.42, s * 0.42, s * 0.16, s * 0.16))
+        p.end()
+
+
+# 成就徽章：(id, 名稱, 說明, 等級 0 銅／1 銀／2 金, 目標, 怎麼算)
+MEDALS = ("bronze", "silver", "gold")
+MEDAL_NAMES = ("銅", "銀", "金")
+ACHV_GEMS = (5, 10, 20)
+ACHIEVEMENTS = [
+    ("cook1", "初次下廚", "煮出第 1 道料理", 0, 1, lambda pet: len([k for k in pet.adv["recipes"] if k in DISHES])),
+    ("cook10", "料理研究家", "發現 {n} 道料理", 1, 10, lambda pet: len([k for k in pet.adv["recipes"] if k in DISHES])),
+    ("cookall", "料理圖鑑大師", "發現全部 {n} 道料理（失敗的也算）", 2, len(DISHES),
+     lambda pet: len([k for k in pet.adv["recipes"] if k in DISHES])),
+    ("fish1", "第一條魚", "釣到第 1 條河魚", 0, 1, lambda pet: int(pet.adv.get("fish", 0))),
+    ("fish30", "釣魚名人", "總共釣到 {n} 條河魚", 1, 30, lambda pet: int(pet.adv.get("fish", 0))),
+    ("seed10", "光芽小幫手", "找到 {n} 顆迷路的光芽", 0, 10, lambda pet: int(pet.adv.get("seeds", 0))),
+    ("seed60", "光芽守護者", "找到 {n} 顆迷路的光芽", 2, 60, lambda pet: int(pet.adv.get("seeds", 0))),
+    ("trial4", "試煉挑戰者", "總共拿到 {n} 個試煉徽章", 0, 4, lambda pet: int(pet.adv.get("badges_total", 0))),
+    ("trial20", "試煉達人", "總共拿到 {n} 個試煉徽章", 2, 20, lambda pet: int(pet.adv.get("badges_total", 0))),
+    ("key5", "鑰匙收集者", "總共拿到 {n} 把小鑰匙", 1, 5, lambda pet: int(pet.adv.get("keys_total", 0))),
+    ("chest1", "大寶箱開箱", "打開 {n} 個每週大寶箱", 2, 1, lambda pet: int(pet.adv.get("chests", 0))),
+    ("map3", "地圖繪製家", "把桌面地圖全部點亮 {n} 次", 1, 3, lambda pet: int(pet.adv.get("maps_done", 0))),
+    ("bond3", "好朋友", "任何一隻角色羈絆 Lv.{n}", 1, 3,
+     lambda pet: max(bond_info(pet.affection(c))[0] for c in CHARACTERS)),
+    ("bond6", "最好的夥伴", "任何一隻角色羈絆 Lv.{n}", 2, 6,
+     lambda pet: max(bond_info(pet.affection(c))[0] for c in CHARACTERS)),
+    ("craft1", "小工匠", "用合成台做出第 1 個配件", 0, 1,
+     lambda pet: len([r for r in CRAFT_RECIPES if f"acc:{r}" in pet.adv.get("codex", {})])),
+    ("craftall", "合成大師", "做出全部 {n} 種合成配件", 2, len(CRAFT_RECIPES),
+     lambda pet: len([r for r in CRAFT_RECIPES if f"acc:{r}" in pet.adv.get("codex", {})])),
+    ("wardrobe", "配件收藏家", "收集 {n} 個配件", 1, 20, lambda pet: len(pet.inventory())),
+    ("game1", "小遊戲玩家", "玩 {n} 次小遊戲", 0, 1, lambda pet: int(pet.adv.get("games_played", 0))),
+    ("game15", "小遊戲高手", "任何一個小遊戲拿到 {n} 分", 1, 15,
+     lambda pet: max([int(v) for v in pet.adv.get("games", {}).values()] or [0])),
+    ("fortune7", "聽石頭說話", "聽算命石說 {n} 次", 0, 7, lambda pet: int(pet.adv.get("fortunes", 0))),
+    ("heart5", "愛心滿滿", "愛心上限變成 {n} 顆", 1, 5, lambda pet: int(pet.adv.get("hearts", 3))),
+    ("codex60", "冒險圖鑑", "圖鑑收集 {n} 種東西", 2, 60, lambda pet: pet.codex_count()),
+]
+ACHV_BY_ID = {a[0]: a for a in ACHIEVEMENTS}
+
+
+def achv_desc(a):
+    return a[2].format(n=a[4])
+
+
+class AchvDialog(MovableCard):
+    """成就徽章：已經拿到的閃閃發亮，還沒拿到的顯示進度"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        got = pet.adv.get("achv", {})
+        n = len([a for a in ACHIEVEMENTS if a[0] in got])
+        lay = dialog_frame(self, f"成就徽章<br><span style='font-size:13px; font-weight:normal;'>已經拿到 {n} / {len(ACHIEVEMENTS)} 個・"
+                                 f"銅 {ACHV_GEMS[0]}／銀 {ACHV_GEMS[1]}／金 {ACHV_GEMS[2]} 晶石</span>",
+                           item_pm("medal_gold", 64), 440)
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 6, 0)
+        v.setSpacing(4)
+        self.rows = {}
+        for a in ACHIEVEMENTS:
+            aid, name, _d, tier, need, fn = a
+            row = QHBoxLayout()
+            ic = QLabel()
+            ic.setPixmap(item_pm(f"medal_{MEDALS[tier] if aid in got else 'locked'}", 32))
+            row.addWidget(ic)
+            try:
+                cur = int(fn(pet))
+            except Exception:
+                cur = 0
+            if aid in got:
+                tail = f"<span style='color:#3D7A55;'>{got[aid]} 拿到（{MEDAL_NAMES[tier]}）</span>"
+            else:
+                tail = f"<span style='color:#8A7A60;'>{min(cur, need)} / {need}</span>"
+            lab = QLabel(f"<b>{name}</b>　<span style='color:#6A5A40; font-size:13px;'>{achv_desc(a)}</span><br>{tail}")
+            lab.setTextFormat(Qt.RichText)
+            row.addWidget(lab, 1)
+            v.addLayout(row)
+            self.rows[aid] = lab
+        lay.addWidget(FitScroll(box, 0.6), 1)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+
+
 # ======================= 圖片載入 =======================
 STATES = ["idle", "walk", "sleep", "drag", "fall", "happy", "chase"]
 FALLBACK = {"chase": "walk"}
@@ -4729,6 +5081,7 @@ TRANSITIONS = {
     "smoke":  {"name": "煙霧變身", "switch": 42, "end": 96},
     "portal": {"name": "傳送門", "switch": 70, "end": 132},
     "beam":   {"name": "光束傳送", "switch": 56, "end": 112},
+    "ruins":  {"name": "遺跡光陣", "switch": 66, "end": 130},
 }
 
 
@@ -4794,6 +5147,7 @@ class Pet(QWidget):
         self.pond, self.big_chest = None, None
         # 冒險第四彈：算命石、羈絆愛心、落地翻滾
         self.fortune, self.bond_t, self.roll = None, 0, 0
+        self.game = None                                   # 冒險第五彈：小遊戲進行中時是 dict
         _now = time.time()
         self.next_forage = _now + float(S["forage_minutes"]) * 60 * random.uniform(0.5, 1.0)
         self.next_seed = _now + float(S["seed_minutes"]) * 60 * random.uniform(0.4, 1.0)
@@ -4911,6 +5265,8 @@ class Pet(QWidget):
     def switch_character(self, char):
         if char == self.character or char not in self.chars or self.hatch:
             return
+        if self.game is not None:                       # 正在玩小遊戲：先結算再換角色
+            self.stop_game()
         kind = self.pick_transition()
         self.last_transition = kind
         rnd = random.Random()
@@ -5777,6 +6133,8 @@ class Pet(QWidget):
             self.badge.hide()
             if self.pond is not None:
                 self.pond.hide()
+            if self.game is not None:                   # 小遊戲玩到一半：直接結算
+                self.stop_game()
         elif not active and self.fs_hidden:
             self.fs_hidden = False
             self.show()
@@ -5861,6 +6219,12 @@ class Pet(QWidget):
         if self.state == "faint":
             self.revive()
             return
+        if self.game is not None:                                   # 玩小遊戲：追紅點或在旁邊看
+            if self.game["kind"] == "laser":
+                self.set_state("chase", 99)
+            else:
+                self.set_state("idle", random.uniform(2, 4))
+            return
         if self.campfire is not None:                               # 營火旁邊：繼續休息不亂跑
             self.set_state("idle" if self.meta.get("sleep_is_spin") else "sleep", random.uniform(4, 8))
             return
@@ -5919,6 +6283,8 @@ class Pet(QWidget):
             self.check_thunder()
         if self.frame % 8 == 0:                         # 桌面地圖（拖著走、掉下來的途中也算）
             self.check_map()
+        if self.game is not None and self.game["kind"] == "laser":
+            self.tick_laser()
         for k in ("dizzy", "hud_t", "shiver", "cower", "flash", "bond_t"):
             if getattr(self, k):
                 setattr(self, k, getattr(self, k) - 1)
@@ -6001,10 +6367,11 @@ class Pet(QWidget):
                     elif x + SIZE >= geo.right():
                         x, self.direction = geo.right() - SIZE, -1
                 elif self.state == "chase":
-                    target = QCursor.pos().x() - SIZE // 2
+                    laser = self.game is not None and self.game["kind"] == "laser"
+                    target = (self.game["pos"][0] if laser else QCursor.pos().x()) - SIZE // 2
                     if abs(target - x) > 6:
                         self.direction = 1 if target > x else -1
-                        x += self.direction * WALK_SPEED * 2
+                        x += self.direction * WALK_SPEED * (2.6 if laser else 2)
                     x = max(geo.left(), min(x, geo.right() - SIZE))
                 self.state_left -= 1
                 if self.state_left <= 0:
@@ -6047,7 +6414,7 @@ class Pet(QWidget):
         kind = self.hatch.get("kind", "egg") if self.hatch else None
         if kind == "egg" and self.eggs:
             self.paint_hatch(p)
-        elif kind in ("smoke", "portal", "beam"):
+        elif kind and hasattr(self, "paint_trans_" + kind):
             getattr(self, "paint_trans_" + kind)(p)
         else:
             if self.gliding:                               # 滑翔時輕輕左右擺
@@ -6294,6 +6661,8 @@ class Pet(QWidget):
         today = datetime.date.today().isoformat()
         first = self.adv.get("fortune_day") != today
         self.adv["fortune_day"] = today
+        if first:
+            self.adv["fortunes"] = int(self.adv.get("fortunes", 0)) + 1
         self.save_adv()
         if first:
             st = load_json(STATE_FILE, {})
@@ -6302,6 +6671,168 @@ class Pet(QWidget):
             self.codex_add("fortune")
         self.speak(fortune_text() + ("\n（晶石 +2）" if first else ""), 12)
         return first
+
+    # ---------- 冒險第五彈：小遊戲 ----------
+    def game_info(self):
+        return MINIGAMES.get(self.character, MINIGAMES["tooth"])
+
+    def can_play(self):
+        return (S["minigames_enabled"] and self.game is None and not self.hatch and not self.fs_hidden
+                and self.state not in ("drag", "fall", "faint") and self.rewind is None)
+
+    def start_game(self):
+        """右鍵 → 冒險 → 小遊戲：每隻角色玩自己的遊戲（齒打蛀牙蟲、大蛇丸抓蟋蟀、小咪追紅點）"""
+        if not self.can_play():
+            return None
+        if self.focusing():
+            self.speak("專注中～等休息時間再一起玩吧！", 3)
+            return None
+        kind, name, how, _unit = self.game_info()
+        self.bubble.hide()
+        if kind == "laser":
+            dot = LaserDot(self)
+            pos = QCursor.pos()
+            self.game = {"kind": kind, "t": 0, "score": 0, "cool": 0, "dot": dot, "pos": (pos.x(), pos.y())}
+            dot.follow(self.game["pos"])
+            dot.show()
+            self.set_state("chase", 99)
+        else:
+            board = WhackGame(self, kind)
+            self.game = {"kind": kind, "board": board}
+            board.show()
+            self.direction = 1 if board.x() + board.width() / 2 > self.x() + SIZE / 2 else -1
+            self.set_state("idle", 3)
+        self.speak(f"{name}！\n{how}（{GAME_SECONDS} 秒）", 3)
+        return self.game
+
+    def laser_hit(self, pos=None):
+        """紅點有沒有在小咪撲得到的地方（身體範圍，加上頭頂上面一點點）"""
+        gx, gy = pos or self.game["pos"]
+        x, y = self.x(), self.y() + TOP
+        return x + SIZE * 0.1 <= gx <= x + SIZE * 0.9 and y - SIZE * 0.35 <= gy <= y + SIZE * 1.05
+
+    def tick_laser(self):
+        g = self.game
+        g["t"] += 1
+        pos = QCursor.pos()
+        g["pos"] = (pos.x(), pos.y())
+        dot = g["dot"]
+        dot.dim = g["cool"] > 0
+        dot.follow(g["pos"])
+        if self.fs_hidden:
+            self.stop_game()
+            return
+        if g["cool"]:
+            g["cool"] -= 1
+        elif self.state in ("chase", "idle", "walk") and self.laser_hit():
+            g["score"] += 1                                  # 撲到了！紅點閃一下才能再抓
+            g["cool"] = int(FPS * 0.9)
+            self.set_state("happy", 0.5)
+            self.hearts.append({"x": random.uniform(-0.15, 0.15), "y": 0.0, "age": 0, "drift": 0.0})
+        if g["t"] >= GAME_SECONDS * FPS:
+            self.stop_game()
+
+    def stop_game(self):
+        """提早結束或時間到：收起紅點／遊戲板，算分數"""
+        g = self.game
+        if g is None:
+            return None
+        if g["kind"] == "laser":
+            g["dot"].close()
+            g["dot"].deleteLater()
+            return self.finish_game("laser", g["score"])
+        g["board"].finish()                                 # 遊戲板會自己呼叫 finish_game
+        return None
+
+    def finish_game(self, kind, score):
+        """一場小遊戲結束：記最高分、給晶石（一天最多 GAME_GEMS_PER_DAY 顆）"""
+        self.game = None
+        a = self.adv
+        games = a.setdefault("games", {})
+        best = int(games.get(kind, 0))
+        if score > best:
+            games[kind] = int(score)
+        a["games_played"] = int(a.get("games_played", 0)) + 1
+        today = datetime.date.today().isoformat()
+        gg = a.get("game_gems") or {}
+        if gg.get("date") != today:
+            gg = {"date": today, "n": 0}
+        give = min(game_gems(score), GAME_GEMS_PER_DAY - int(gg["n"]))
+        gg["n"] = int(gg["n"]) + give
+        a["game_gems"] = gg
+        self.save_adv()
+        if give:
+            st = load_json(STATE_FILE, {})
+            st["gems"] = int(st.get("gems", 0)) + give
+            save_json(STATE_FILE, st)
+        bump_daily("game")
+        unit = next((v[3] for v in MINIGAMES.values() if v[0] == kind), "分")
+        name = GAME_NAMES.get(kind, "小遊戲")
+        if kind == "laser":
+            line = f"{name}結束！{char_name(self.character)}撲到了 {score} 次"
+        else:
+            line = f"{name}結束！抓到 {score} 分"
+        if score > best and best:
+            line += "（新紀錄！）"
+        if give:
+            line += f"\n晶石 +{give}"
+        elif game_gems(score):
+            line += "\n今天小遊戲的晶石拿完了，明天再來～"
+        if self.state not in ("drag", "fall", "faint"):
+            if kind == "bugs" and score >= 10 and self.action("shine"):
+                self.do_action("shine")                     # 蛀牙蟲打光光：牙齒亮晶晶
+                line += "\n牙齒亮晶晶！"
+            else:
+                self.set_state("happy" if score else "idle", 1.5)
+        self.speak(line, 5)
+        self.check_quests()
+        self.check_achievements()
+        if self.on_status_changed:
+            self.on_status_changed()
+        return give
+
+    # ---------- 冒險第五彈：成就徽章 ----------
+    def achv_progress(self, aid):
+        a = ACHV_BY_ID[aid]
+        try:
+            return int(a[5](self)), a[4]
+        except Exception:
+            return 0, a[4]
+
+    def check_achievements(self):
+        """看看有沒有新達成的成就：拿到徽章和晶石，舉起來給你看"""
+        if not S["achievements_enabled"] or not adventure() or self.hatch or self.fs_hidden \
+                or self.state in ("drag", "fall"):
+            return []
+        got = self.adv.setdefault("achv", {})
+        today = datetime.date.today().isoformat()
+        new = []
+        for a in ACHIEVEMENTS:
+            if a[0] in got:
+                continue
+            cur, need = self.achv_progress(a[0])
+            if cur >= need:
+                got[a[0]] = today
+                new.append(a)
+        if not new:
+            return []
+        self.save_adv()
+        reward = sum(ACHV_GEMS[a[3]] for a in new)
+        st = load_json(STATE_FILE, {})
+        st["gems"] = int(st.get("gems", 0)) + reward
+        save_json(STATE_FILE, st)
+        best = max(new, key=lambda a: a[3])
+        text = (f"獲得{MEDAL_NAMES[best[3]]}徽章「{best[1]}」！" if len(new) == 1
+                else f"一次拿到 {len(new)} 個成就徽章！（{'、'.join(a[1] for a in new[:3])}{'…' if len(new) > 3 else ''}）")
+        text += f"\n晶石 +{reward}（右鍵 → 冒險 → 成就徽章）"
+        pm = item_pm(f"medal_{MEDALS[best[3]]}", 64)
+        if self.focusing():
+            self.speak(text, 4)
+        elif self.fan:
+            QTimer.singleShot(2600, lambda: self.fanfare(pm, text))
+        else:
+            self.fanfare(pm, text)
+        return [a[0] for a in new]
 
     # ---------- 羈絆愛心（親密度用一排小愛心顯示）----------
     def paint_bond(self, p):
@@ -6443,10 +6974,13 @@ class Pet(QWidget):
         self.check_morning_tune()
         self.check_big_chest()
         self.check_fortune()
+        self.check_achievements()
 
     # ---------- 食材與料理 ----------
-    def random_ingredient(self):
-        return random.choices(list(INGREDIENTS), weights=[3, 3, 3, 2, 2, 3, 2])[0]
+    def random_ingredient(self, month=None):
+        month = month or datetime.date.today().month
+        w = [ING_WEIGHT[k] * ((2 if month in ING_SEASON[k] else 0.25) if k in ING_SEASON else 1) for k in INGREDIENTS]
+        return random.choices(list(INGREDIENTS), weights=w)[0]
 
     def add_ingredient(self, ing, n=1):
         bag = self.adv["bag"]
@@ -6500,7 +7034,7 @@ class Pet(QWidget):
         n = n or lst[-1]
         name, heal, eff, mins = DISHES[dish]
         parts = []
-        if dish == "dubious":
+        if dish in FAILED_DISHES:
             parts.append("恢復半顆心（味道很神秘…）")
         elif heal:
             parts.append(f"恢復 {heal * n / 2:g} 顆心")
@@ -6523,7 +7057,7 @@ class Pet(QWidget):
         name, heal, eff, mins = DISHES[dish]
         if self.state == "faint":
             a["hp"] = max(int(a["hp"]), 2)
-        if dish == "dubious":
+        if dish in FAILED_DISHES:
             self.heal(1)
         elif heal:
             self.heal(heal * n)
@@ -6539,7 +7073,7 @@ class Pet(QWidget):
         if self.character == "tooth" and dish in SWEET_DISH and self.action("shiver"):
             self.do_action("shiver")
             line = f"好甜…會蛀牙啦！（還是吃掉了）\n{text}"
-        elif dish == "dubious":
+        elif dish in FAILED_DISHES:
             self.dizzy = FPS
             self.set_state("idle", 1.5)
             line = f"這是…什麼味道…\n{text}"
@@ -6891,6 +7425,8 @@ class Pet(QWidget):
         bump_daily("map")
         self.check_quests()
         if len(m["zones"]) >= MAP_COLS * MAP_ROWS:
+            self.adv["maps_done"] = int(self.adv.get("maps_done", 0)) + 1
+            self.save_adv()
             st = load_json(STATE_FILE, {})
             st["gems"] = int(st.get("gems", 0)) + MAP_REWARD
             save_json(STATE_FILE, st)
@@ -7378,6 +7914,91 @@ class Pet(QWidget):
                 p.drawRect(QRectF(x - sz / 2, y - TOP, sz, sz))
             p.restore()
 
+    # ---------- 換場 4：遺跡光陣 ----------
+    def paint_trans_ruins(self, p):
+        """地上浮現發光的原創幾何光陣 → 舊角色從腳開始化成光點往上飄 → 光柱升起，新角色從光裡出現"""
+        t = self.hatch["t"]
+        noise = self.hatch["noise"]
+        tr = TRANSITIONS["ruins"]
+        sw, end = tr["switch"], tr["end"]
+        cx, cy = 32, 82
+        fade = 1.0 if t < end - 24 else max(0.0, (end - t) / 24)
+        pulse = 0.75 + 0.25 * math.sin(t * 0.25)
+        draw = min(1.0, t / 20)
+        gold = QColor(250, 214, 120, int(230 * fade * pulse))
+        mint = QColor(160, 230, 196, int(210 * fade))
+        glyph = self.fx_layer()
+        q = QPainter(glyph)
+        q.setBrush(Qt.NoBrush)
+        q.setPen(gold)                                      # 外圈（從上面開始一圈畫出來）
+        q.drawArc(QRectF(cx - 28, cy - 5, 56, 10), 90 * 16, int(360 * 16 * draw))
+        q.setPen(mint)                                      # 內圈（反方向畫）
+        q.drawArc(QRectF(cx - 18, cy - 3, 36, 6), 270 * 16, int(-360 * 16 * draw))
+        if draw >= 1:
+            q.setPen(gold)                                  # 內圈裡的菱形＋外圈上的 8 個刻度
+            q.drawPolygon(QPolygonF([QPointF(cx - 18, cy), QPointF(cx, cy - 3), QPointF(cx + 18, cy), QPointF(cx, cy + 3)]))
+            for i in range(8):
+                ang = i * math.pi / 4 + t * 0.02
+                px_, py_ = cx + 28 * math.cos(ang), cy + 5 * math.sin(ang)
+                q.fillRect(QRectF(round(px_) - 1, round(py_), 2, 1), QColor(255, 244, 200, int(240 * fade)))
+            q.fillRect(QRectF(cx - 1, cy - 1, 2, 2), QColor(255, 250, 230, int(255 * fade * pulse)))
+        q.end()
+        self.draw_fx(p, glyph)
+
+        bw, bh = SIZE / 16, (SIZE + TOP) / 22
+        if t < sw:                                          # 舊角色：從腳開始化成金色光點
+            prog = max(0.0, (t - 12) / 40) * 1.15
+            img = self.char_image()
+            q = QPainter(img)
+            parts = []
+            for r in range(22):
+                for c in range(16):
+                    v = 0.65 * (1 - r / 21) + 0.35 * noise[r][c]
+                    rect = QRectF(c * bw, r * bh, bw + 0.5, bh + 0.5)
+                    if v < prog:
+                        q.setCompositionMode(QPainter.CompositionMode_Clear)
+                        q.fillRect(rect, Qt.transparent)
+                        if prog - 0.25 < v:
+                            parts.append((rect.center().x(), rect.center().y() - (prog - v) * SIZE * 1.6, (prog - v) / 0.25))
+                    elif v < prog + 0.1:
+                        q.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+                        q.fillRect(rect, QColor(255, 220, 140, 170))
+            q.end()
+            p.drawImage(QPointF(0, -TOP), img)
+            if parts:
+                p.save()
+                p.setPen(Qt.NoPen)
+                sz = max(1.5, SIZE / 64 * 1.5)
+                for x, y, age in parts[::2]:
+                    p.setOpacity(max(0.0, 1 - age))
+                    p.setBrush(QColor(255, 232, 160))
+                    p.drawRect(QRectF(x - sz / 2, y - TOP, sz, sz))
+                p.restore()
+        else:                                               # 新角色：從光柱裡慢慢出現，金色慢慢退掉
+            k = min(1.0, (t - sw) / 30)
+            img = self.tint(self.char_image(), QColor(255, 232, 170), 255 * (1 - k))
+            p.save()
+            p.setOpacity(min(1.0, (t - sw) / 12))
+            p.drawImage(QPointF(0, -TOP), img)
+            p.restore()
+
+        start = sw - 18                                     # 光柱：從光陣往上長出來，最後變細消失
+        if start <= t < end - 14:
+            grow = min(1.0, (t - start) / 10)
+            shrink = 1.0 if t < end - 34 else max(0.0, (end - 14 - t) / 20)
+            w = 16 * shrink
+            h = 86 * grow
+            beam = self.fx_layer()
+            q = QPainter(beam)
+            if w >= 1:
+                q.fillRect(QRectF(round(cx - w / 2), round(cy - h), round(w), round(h)), QColor(255, 226, 150, 80))
+                q.fillRect(QRectF(round(cx - w / 6), round(cy - h), max(1, round(w / 3)), round(h)), QColor(255, 246, 214, 110))
+                for i in range(5):                          # 光柱裡往上飄的小光點
+                    yy = cy - (t * 2 + i * 17) % max(1, int(h))
+                    q.fillRect(QRectF(round(cx - w / 2 + (i * 5) % max(1, int(w))), yy, 1, 2), QColor(255, 255, 240, 210))
+            q.end()
+            self.draw_fx(p, beam)
+
     def paint_hatch(self, p):
         t = self.hatch["t"]
         if t < 18:                                       # 舊角色淡出，蛋「啵」一聲變出來
@@ -7606,6 +8227,18 @@ def add_adventure_menu(menu, pet):
         act = QAction(f"{name}（{len(notes)} 個音）", hm)
         act.triggered.connect(lambda _=False, k=kind: pet.play_tune(k))
         hm.addAction(act)
+    if S["minigames_enabled"]:
+        gid, gname, _how, unit = pet.game_info()
+        best = int(a.get("games", {}).get(gid, 0))
+        gm = QAction(f"小遊戲：{gname}" + (f"（最高 {best} 分）" if best else f"（{GAME_SECONDS} 秒）"), am)
+        gm.setEnabled(pet.can_play() and not pet.focusing())
+        gm.triggered.connect(pet.start_game)
+        am.addAction(gm)
+    if S["achievements_enabled"]:
+        n_ach = len([x for x in ACHIEVEMENTS if x[0] in a.get("achv", {})])
+        ac = QAction(f"成就徽章（{n_ach} / {len(ACHIEVEMENTS)}）", am)
+        ac.triggered.connect(lambda: show_dialog(AchvDialog(pet)))
+        am.addAction(ac)
     if S["weekly_chest"]:
         ky = QAction(f"小鑰匙 {a.get('keys', 0)} / {KEYS_FOR_CHEST}（集滿在週日打開大寶箱）", am)
         ky.setEnabled(False)
@@ -7937,7 +8570,8 @@ def build_menu(pet: Pet, updater=None, parent=None):
                        ("weather_react", "天氣反應（下雨撐葉子、打雷發抖、大太陽戴帽）"),
                        ("map_enabled", "桌面地圖（走過的地方揭開迷霧）"), ("fishing_enabled", "釣魚小水池"),
                        ("horn_tunes", "戴角笛時吹小曲"), ("weekly_chest", "小鑰匙與每週大寶箱"),
-                       ("glider_steer", "滑翔時跟著滑鼠轉方向、落地翻滾"), ("fortune_enabled", "每天早上的算命石")):
+                       ("glider_steer", "滑翔時跟著滑鼠轉方向、落地翻滾"), ("fortune_enabled", "每天早上的算命石"),
+                       ("minigames_enabled", "小遊戲（打蛀牙蟲、抓蟋蟀、追紅點）"), ("achievements_enabled", "成就徽章")):
         tg = QAction(label, set_menu, checkable=True)
         tg.setChecked(bool(S[key]))
         tg.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))

@@ -1608,8 +1608,41 @@ def ing_cricket():
     return im
 
 
+def ing_mango():
+    im, d = _canvas()
+    d.ellipse((3, 6, 20, 21), fill=(246, 176, 52, 255))                 # 黃澄澄的芒果
+    d.ellipse((5, 7, 13, 14), fill=(250, 206, 90, 255))
+    d.chord((3, 6, 20, 21), 300, 60, fill=(226, 104, 60, 255))          # 一邊紅紅的
+    d.line([(11, 6), (13, 2)], fill=(110, 80, 46, 255))
+    d.polygon([(13, 3), (19, 1), (17, 5)], fill=(96, 160, 80, 255))
+    d.point((7, 9), fill=(255, 236, 170, 255))
+    return im
+
+
+def ing_pineapple():
+    im, d = _canvas()
+    d.ellipse((5, 9, 18, 22), fill=(236, 186, 60, 255))
+    for y in range(11, 21, 3):                                          # 鳳梨格紋
+        d.line([(6, y), (17, y + 2)], fill=(196, 140, 40, 255))
+        d.line([(6, y + 2), (17, y)], fill=(196, 140, 40, 255))
+    d.polygon([(11, 9), (8, 1), (11, 4), (12, 0), (13, 4), (16, 1), (13, 9)], fill=(86, 150, 72, 255))
+    d.point((8, 12), fill=(255, 226, 140, 255))
+    return im
+
+
+def ing_pearl():
+    im, d = _canvas()
+    d.chord((3, 8, 20, 22), 0, 180, fill=(220, 210, 190, 255))          # 小碗裝一碗珍珠
+    for x, y in ((7, 13), (11, 12), (15, 13), (9, 10), (13, 10)):
+        d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(74, 46, 34, 255))
+        d.point((x - 1, y - 1), fill=(170, 130, 100, 255))
+    d.line([(5, 18), (18, 18)], fill=(240, 232, 216, 255))
+    return im
+
+
 INGREDIENT_ART = {"mushroom": ing_mushroom, "berry": ing_berry, "herb": ing_herb, "fish": ing_fish,
-                  "honey": ing_honey, "potato": ing_potato, "cricket": ing_cricket}
+                  "honey": ing_honey, "potato": ing_potato, "cricket": ing_cricket,
+                  "mango": ing_mango, "pineapple": ing_pineapple, "pearl": ing_pearl}
 
 # 料理圖示：(盛裝方式, 食物顏色們, 有沒有冒煙)
 DISH_ART = {
@@ -1627,7 +1660,20 @@ DISH_ART = {
     "big_pot":       ("bowl",  [(208, 50, 62), (116, 178, 92), (244, 170, 60), (166, 110, 70)], True),
     "mixed":         ("plate", [(208, 120, 80), (116, 178, 92), (240, 210, 150)], True),
     "dubious":       ("plate", [(70, 52, 80)], False),
+    # 冒險第五彈：台灣水果和珍珠、不同顏色的失敗料理
+    "mango_slice":     ("plate", [(246, 176, 52), (250, 206, 90)], False),
+    "roast_pineapple": ("stick", [(236, 186, 60), (246, 210, 90), (236, 186, 60)], True),
+    "brown_pearl":     ("bowl",  [(120, 74, 44), (74, 46, 34), (74, 46, 34), (74, 46, 34)], False),
+    "pineapple_cake":  ("cake",  [(214, 150, 70), (246, 200, 90)], False),
+    "mango_ice":       ("ice",   [(248, 244, 236), (246, 176, 52)], False),
+    "pearl_tea":       ("tea",   [(196, 150, 104), (74, 46, 34)], False),
+    "fruit_plate":     ("plate", [(246, 176, 52), (236, 186, 60), (208, 50, 62)], False),
+    "dubious_green":   ("plate", [(80, 130, 70)], False),
+    "dubious_purple":  ("plate", [(120, 60, 140)], False),
+    "dubious_gold":    ("plate", [(170, 136, 40)], False),
 }
+FAIL_SMOKE = {(70, 52, 80): (140, 110, 160, 200), (80, 130, 70): (150, 200, 130, 200),
+              (120, 60, 140): (200, 150, 220, 200), (170, 136, 40): (230, 210, 130, 200)}
 
 
 def dish_icon(kind, foods, steam):
@@ -1649,14 +1695,31 @@ def dish_icon(kind, foods, steam):
         d.rounded_rectangle((5, 9, 17, 21), radius=3, fill=(246, 242, 232, 255))
         d.ellipse((6, 9, 16, 12), fill=foods[0])
         d.arc((14, 11, 21, 18), 270, 90, fill=(246, 242, 232, 255), width=2)
+    elif kind == "cake":                                               # 方方的酥餅
+        d.ellipse((1, 15, 22, 22), fill=(246, 242, 232, 255))
+        for x0 in (4, 12):
+            d.rectangle((x0, 9, x0 + 7, 17), fill=foods[0])
+            d.rectangle((x0 + 1, 10, x0 + 6, 11), fill=foods[1])
+            d.point((x0 + 3, 14), fill=(246, 200, 90, 255))
+    elif kind == "ice":                                                # 一座小冰山，上面放水果丁
+        d.chord((3, 14, 20, 23), 0, 180, fill=(140, 180, 210, 255))
+        d.chord((4, 3, 19, 25), 180, 360, fill=foods[0])
+        for x, y in ((8, 8), (13, 7), (11, 11), (15, 11), (7, 12)):
+            d.rectangle((x - 1, y - 1, x + 1, y + 1), fill=foods[1])
+    elif kind == "tea":                                                # 高高的杯子、吸管、杯底的珍珠
+        d.rectangle((6, 6, 16, 22), fill=(236, 240, 244, 255))
+        d.rectangle((7, 8, 15, 21), fill=foods[0])
+        for x in (8, 11, 14):
+            d.ellipse((x - 1, 18, x + 1, 20), fill=foods[1])
+        d.line([(12, 1), (13, 8)], fill=(226, 104, 90, 255), width=2)
     else:                                                              # 串燒
         d.line([(3, 21), (20, 4)], fill=(196, 160, 110, 255), width=2)
         for k, c in enumerate(foods):
             x, y = 7 + k * 4, 17 - k * 4
             d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=c)
-    if kind == "plate" and foods[0][:3] == (70, 52, 80):                # 黑漆漆的料理：冒紫色的煙
+    if kind == "plate" and foods[0][:3] in FAIL_SMOKE:                 # 失敗的料理：冒出怪顏色的煙
         for x, y in ((8, 6), (13, 3), (16, 7)):
-            d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(140, 110, 160, 200))
+            d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=FAIL_SMOKE[foods[0][:3]])
     elif steam:
         for x in (8, 13):
             d.line([(x, 7), (x + 1, 5), (x, 3), (x + 1, 1)], fill=(255, 255, 255, 200))
@@ -1827,6 +1890,48 @@ def make_adventure3_items(folder):
             hd.ellipse((0, 2, 23, 23), fill=(200, 236, 255, 80))
             im = Image.alpha_composite(halo, im)
         im.save(f"{folder}/fortune_{f}.png")
+    make_adventure5_items(folder)
+
+
+def make_adventure5_items(folder):
+    """冒險第五彈：成就徽章（銅、銀、金、還沒拿到）、小遊戲的蛀牙蟲（全部原創）"""
+    tiers = {"bronze": ((196, 128, 70), (236, 180, 120), (150, 90, 50)),
+             "silver": ((176, 186, 200), (232, 238, 246), (120, 130, 146)),
+             "gold":   ((232, 184, 60), (255, 236, 150), (176, 130, 30)),
+             "locked": ((96, 90, 84), (126, 120, 112), (70, 64, 60))}
+    for name, (base, light, dark) in tiers.items():
+        im, d = _canvas()
+        ribbon = (70, 120, 160, 255) if name != "locked" else (80, 80, 84, 255)
+        d.polygon([(6, 0), (11, 0), (13, 8), (9, 9)], fill=ribbon)        # 兩條緞帶從上面垂下來
+        d.polygon([(17, 0), (12, 0), (10, 8), (14, 9)], fill=(200, 76, 70, 255) if name != "locked" else (96, 96, 100, 255))
+        d.ellipse((3, 7, 20, 23), fill=base + (255,))
+        d.ellipse((6, 10, 17, 20), fill=dark + (255,))
+        d.ellipse((7, 11, 16, 19), fill=base + (255,))
+        if name == "locked":
+            d.line([(10, 12), (13, 12), (13, 14), (11, 15), (11, 16)], fill=light + (255,))     # 問號
+            d.point((11, 18), fill=light + (255,))
+        else:                                                          # 中間一顆四角星
+            d.polygon([(11, 11), (12, 14), (15, 15), (12, 16), (11, 19), (10, 16), (7, 15), (10, 14)], fill=light + (255,))
+        d.point((6, 11), fill=light + (255,))
+        add_outline(im, INK).save(f"{folder}/medal_{name}.png")
+    # 蛀牙蟲：圓滾滾的紫色小蟲，頭上兩根小角、拿著一根小鑽子；金色的是稀有的
+    for kind, body, light in (("bug", (124, 92, 150), (170, 140, 196)), ("bug_gold", (226, 176, 50), (255, 230, 140))):
+        for f in range(2):
+            im, d = _canvas(20, 20)
+            d.polygon([(6, 6), (5, 1), (8, 5)], fill=body + (255,))
+            d.polygon([(13, 6), (14, 1), (11, 5)], fill=body + (255,))
+            d.ellipse((3, 4, 16, 17), fill=body + (255,))
+            d.ellipse((5, 6, 10, 10), fill=light + (255,))
+            for x in (7, 12):                                          # 生氣的小眼睛
+                d.point((x, 10), fill=(255, 255, 255, 255))
+                d.point((x, 11), fill=INK)
+            d.line([(6, 8), (8, 9)], fill=INK)
+            d.line([(13, 8), (11, 9)], fill=INK)
+            d.line([(8, 14), (11, 14)], fill=INK)
+            for x in (5, 9, 13):                                       # 小短腿（兩格輪流動）
+                d.line([(x, 16), (x + (1 if f else -1), 18)], fill=INK)
+            d.line([(16, 9), (19, 5 if f else 7)], fill=(150, 150, 160, 255))     # 小鑽子
+            add_outline(im, INK).save(f"{folder}/{kind}_{f}.png")
 
 
 FRAMES = {"idle": 4, "walk": 4, "sleep": 2, "drag": 2, "fall": 2, "happy": 4, "cheer": 2}

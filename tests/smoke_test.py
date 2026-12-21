@@ -848,7 +848,7 @@ for aid in ("explorer_hat", "goggles", "horn", "torch", "taro_leaf", "lantern"):
 check(pet.acc_items["taro_leaf"]["pm"].height() > pet.acc_items["taro_leaf"]["pm"].width(), "芋頭葉雨傘要是長長的")
 # 料理組合
 check(d.cook(["fish", "herb"]) == "herb_fish" and d.cook(["herb", "mushroom", "mushroom"]) == "soup", "料理組合不對")
-check(d.cook(["cricket"]) == "roast_cricket" and d.cook(["cricket", "berry"]) == "dubious", "蟲子料理不對")
+check(d.cook(["cricket"]) == "roast_cricket" and d.cook(["cricket", "berry"]) in d.FAILED_DISHES, "蟲子料理不對")
 check(d.cook(["berry", "fish", "mushroom", "potato"]) == "big_pot" and d.cook(["berry", "fish"]) == "mixed", "大鍋菜或什錦料理不對")
 check(d.cook(["honey"]) == "honey_candy" and d.cook(["potato", "honey"]) == "honey_potato" and d.cook([]) is None, "蜂蜜料理不對")
 check(all(not d.item_pm(f"dish_{k}").isNull() for k in d.DISHES) and all(not d.item_pm(f"ing_{k}").isNull() for k in d.INGREDIENTS),
@@ -1011,7 +1011,9 @@ check(sd_ is not None and sd_.isVisible(), "光芽沒有出現")
 if sd_ is not None:
     sd_.repaint()
     g0, n0 = d.gems(), pet.adv["seeds"]
+    d.save_setting("quests_enabled", False)      # 今天剛好抽到光芽任務的話會多給晶石，這裡只看光芽本身
     sd_.mouseReleaseEvent(type("E", (), {"button": lambda self: d.Qt.LeftButton})())
+    d.save_setting("quests_enabled", True)
     check(pet.adv["seeds"] == n0 + 1 and d.gems() == g0 + 3, "收集光芽沒有加數量或晶石")
     for _ in range(25):
         if pet.seed is None:
@@ -1409,6 +1411,183 @@ if st_adv4 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_adv4, encoding="utf-8")
+pet.reload_adv()
+
+# v1.19.0 冒險第五彈：料理再擴充、失敗料理的顏色、遺跡光陣換場、小遊戲、成就徽章
+st_adv5 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+st0 = json.loads(st_adv5) if st_adv5 else {}
+for k_ in ("adv", "gems", "quests", "daily", "affection", "pending_gift"):
+    st0.pop(k_, None)
+st_file.write_text(json.dumps(st0, ensure_ascii=False), encoding="utf-8")
+pet.reload_adv(); pet.fan = None; pet.bubble.hide(); pet.state = "idle"; pet.focus = None
+d.save_setting("quests_enabled", False)          # 下面只看小遊戲和成就的晶石
+d.save_setting("achievements_enabled", False)
+for n_ in ("medal_bronze", "medal_silver", "medal_gold", "medal_locked", "bug_0", "bug_1", "bug_gold_0", "bug_gold_1"):
+    check(not d.item_pm(n_).isNull(), f"缺少圖片 {n_}")
+# 料理再擴充：芒果、鳳梨、珍珠，失敗料理有不同顏色
+check({"mango", "pineapple", "pearl"} <= set(d.INGREDIENTS) and set(d.ING_WEIGHT) == set(d.INGREDIENTS), "新食材不齊")
+check(d.cook(["mango"]) == "mango_slice" and d.cook(["pineapple"]) == "roast_pineapple" and d.cook(["pearl"]) == "brown_pearl",
+      "單一新食材的料理不對")
+check(d.cook(["pineapple", "honey"]) == "pineapple_cake" and d.cook(["mango", "honey"]) == "mango_ice"
+      and d.cook(["pearl", "herb", "pearl"]) == "pearl_tea" and d.cook(["mango", "pineapple"]) == "fruit_plate", "新組合料理不對")
+check(d.cook(["fish", "herb", "mango"]) == "herb_fish" and d.cook(["berry", "honey", "pineapple"]) == "berry_honey",
+      "加了新組合後，原本的料理不能變")
+check(d.cook(["cricket", "herb"]) == "dubious_green" and d.cook(["cricket", "mango"]) == "dubious_gold"
+      and d.cook(["cricket", "berry"]) == "dubious_purple" and d.cook(["cricket", "fish"]) == "dubious", "失敗料理的顏色不對")
+check(d.FAILED_DISHES <= set(d.DISHES) and d.SWEET_DISH <= set(d.DISHES), "失敗料理或甜食清單有不存在的料理")
+d.random.seed(5)
+summer_ = sum(pet.random_ingredient(month=7) == "mango" for _ in range(600))
+winter_ = sum(pet.random_ingredient(month=12) == "mango" for _ in range(600))
+check(summer_ > 2 * winter_ and winter_ > 0, f"芒果應該是夏天比較常撿到 {summer_} vs {winter_}")
+pet.adv["dishes"] = {"dubious_purple": [2]}; pet.save_adv()
+pet.dizzy = 0
+check(pet.eat("dubious_purple") and pet.dizzy > 0 and "神秘" in pet.bubble.text, "吃失敗料理要頭暈")
+pet.bubble.hide(); pet.state = "idle"
+pet.finish_switch("tooth")
+pet.adv["dishes"] = {"pineapple_cake": [1]}; pet.save_adv()
+check(pet.eat("pineapple_cake") and "蛀牙" in pet.bubble.text, "齒吃到鳳梨酥要說會蛀牙")
+pet.bubble.hide(); pet.state = "idle"
+# 遺跡光陣：換場動畫清單裡有，而且名字沒有用到禁用的字
+check("ruins" in d.TRANSITIONS and "古代" not in d.TRANSITIONS["ruins"]["name"], "沒有遺跡光陣換場")
+# 小遊戲：齒打蛀牙蟲
+check(set(d.MINIGAMES) == set(d.CHARACTERS) and "game" in d.QUESTS and d.QUEST_NEEDS.get("game") == "minigames_enabled",
+      "小遊戲或小遊戲任務設定不完整")
+pet.focus = {"mode": "focus", "minutes": 25, "end": time.time() + 600}
+check(pet.start_game() is None and pet.game is None, "專注中不該開始小遊戲")
+pet.focus = None
+pet.bubble.hide(); pet.state = "idle"
+gems0_ = d.gems()
+g_ = pet.start_game()
+check(g_ is not None and g_["kind"] == "bugs" and g_["board"].isVisible() and pet.start_game() is None, "打蛀牙蟲沒有開始")
+b_ = g_["board"]
+b_.repaint()
+i_ = b_.spawn()
+b_.holes[i_]["gold"] = False
+check(b_.hit(i_) == 1 and b_.hit(i_) == 0 and b_.score == 1, "打到蛀牙蟲要得 1 分，同一隻不能打兩次")
+b_.holes = [None] * len(b_.holes)
+i_ = b_.spawn(); b_.holes[i_]["gold"] = True
+check(b_.hit(i_) == 3 and b_.score == 4, "金色蛀牙蟲要 3 分")
+check(b_.hit(99) == 0, "點到沒有洞的地方不該得分")
+for _ in range(10):
+    b_.tick()
+b_.repaint()
+check(not b_.grab().toImage().isNull(), "打蛀牙蟲畫不出來")
+for _ in range(d.GAME_SECONDS * d.FPS + 5):
+    if b_.done:
+        break
+    b_.tick()
+check(b_.done and pet.game is None and int(pet.adv["games"]["bugs"]) >= 4 and pet.adv["games_played"] == 1, "打蛀牙蟲時間到沒有結算")
+check(d.gems() - gems0_ == d.game_gems(pet.adv["games"]["bugs"]) and d.quest_progress("game") == 1, "小遊戲的晶石或任務計數不對")
+check("打蛀牙蟲結束" in pet.bubble.text, "小遊戲結束沒有說分數")
+# 一天最多 10 顆晶石
+for _ in range(4):
+    pet.finish_game("bugs", 30)
+check(d.gems() - gems0_ == d.GAME_GEMS_PER_DAY and pet.adv["game_gems"]["n"] == d.GAME_GEMS_PER_DAY
+      and "拿完了" in pet.bubble.text, "小遊戲晶石沒有每天上限")
+check(pet.adv["games"]["bugs"] == 30, "最高分沒有記下來")
+pet.bubble.hide(); pet.state = "idle"
+# 大蛇丸抓蟋蟀：換角色或全螢幕時會先結算
+pet.finish_switch("gecko")
+g_ = pet.start_game()
+check(g_ is not None and g_["kind"] == "cricket", "大蛇丸的小遊戲應該是抓蟋蟀")
+g_["board"].spawn(); g_["board"].tick(); g_["board"].repaint()
+check(not g_["board"].grab().toImage().isNull() and not g_["board"].gold_cricket().isNull(), "抓蟋蟀畫不出來")
+pet.check_fullscreen(active=True)
+check(pet.game is None and g_["board"].done, "全螢幕時小遊戲要結束")
+pet.check_fullscreen(active=False)
+pet.bubble.hide(); pet.state = "idle"
+pet.start_game()
+pet.switch_character("cat")
+check(pet.game is None, "換角色前要先結算小遊戲")
+while pet.hatch:
+    pet.tick()
+pet.bubble.hide(); pet.state = "idle"
+# 小咪追紅點：紅點在小咪身上就算撲到，撲到後要等一下才能再算
+check(pet.character == "cat", "沒有換成小咪")
+_qc5 = d.QCursor
+cur5_ = {"p": d.QPointF(pet.x() + d.SIZE / 2, pet.y() + d.TOP + d.SIZE / 2).toPoint()}
+class _FakeCursor5:
+    @staticmethod
+    def pos():
+        return cur5_["p"]
+d.QCursor = _FakeCursor5
+g_ = pet.start_game()
+check(g_ is not None and g_["kind"] == "laser" and pet.state == "chase" and g_["dot"].isVisible(), "追紅點沒有開始")
+g_["dot"].repaint()
+check(not g_["dot"].grab().toImage().isNull(), "紅點畫不出來")
+pet.tick()
+check(g_["score"] == 1 and g_["cool"] > 0, "紅點在小咪身上應該算撲到")
+pet.tick()
+check(g_["score"] == 1, "撲到後要等一下才能再算")
+geo5_ = pet.screen_geo()
+far_ = d.QPointF(geo5_.right() - 5, geo5_.top() + 5).toPoint()
+check(not pet.laser_hit((far_.x(), far_.y())), "紅點離很遠不該算撲到")
+cur5_["p"] = far_
+x5_ = pet.x()
+for _ in range(d.FPS * 2):
+    pet.tick()
+check(pet.x() > x5_ and pet.direction == 1, "小咪要往紅點的方向追")
+_camp5, pet.campfire = pet.campfire, object()       # 假裝旁邊有營火
+pet.state_left = 0; pet.choose_next()
+pet.campfire = _camp5
+check(pet.state == "chase", "玩追紅點時就算有營火也要繼續追")
+for _ in range(d.GAME_SECONDS * d.FPS):
+    if pet.game is None:
+        break
+    pet.tick()
+check(pet.game is None and pet.adv["games"].get("laser", 0) >= 1 and "撲到了" in pet.bubble.text, "追紅點時間到沒有結算")
+d.QCursor = _qc5
+pet.bubble.hide(); pet.state = "idle"
+# 成就徽章
+d.save_setting("achievements_enabled", True)
+ids_ = [a_[0] for a_ in d.ACHIEVEMENTS]
+check(len(ids_) == len(set(ids_)) >= 20 and all(a_[3] in (0, 1, 2) and a_[4] >= 1 for a_ in d.ACHIEVEMENTS), "成就清單有問題")
+check(all(isinstance(pet.achv_progress(a_)[0], int) for a_ in ids_), "成就進度算不出來")
+pet.adv["achv"] = {}; pet.adv["recipes"] = []; pet.adv["fish"] = 0; pet.adv["games_played"] = 0; pet.adv["games"] = {}
+pet.save_adv()
+check(pet.check_achievements() == [], "什麼都沒做不該拿到成就")
+pet.adv["recipes"] = ["skewer"]; pet.adv["fish"] = 1
+gems2_ = d.gems()
+new_ = pet.check_achievements()
+check(set(new_) == {"cook1", "fish1"} and d.gems() - gems2_ == 2 * d.ACHV_GEMS[0] and pet.fan is not None
+      and "成就徽章" in pet.fan["text"], f"成就沒有解鎖或沒有給晶石 {new_}")
+check(pet.check_achievements() == [], "同一個成就不能拿兩次")
+pet.fan = None; pet.bubble.hide()
+d.save_setting("achievements_enabled", False)
+pet.adv["games_played"] = 3
+check(pet.check_achievements() == [], "關掉成就就不該解鎖")
+d.save_setting("achievements_enabled", True)
+ad_ = d.AchvDialog(pet); ad_.show(); app.processEvents()
+check(len(ad_.rows) == len(d.ACHIEVEMENTS) and "拿到" in ad_.rows["cook1"].text() and "/" in ad_.rows["fish30"].text(),
+      "成就視窗內容不對")
+ad_.close()
+# 算命石次數、地圖全亮次數有記下來
+pet.adv["fortune_day"] = ""; f0_ = int(pet.adv.get("fortunes", 0))
+pet.read_fortune()
+check(pet.adv["fortunes"] == f0_ + 1, "算命石次數沒有記")
+pet.bubble.hide()
+# 選單和冒險日誌
+menu_ = d.build_menu(pet)
+am_ = next((a.menu() for a in menu_.actions() if a.text().startswith("冒險（")), None)
+at_ = [t.text() for t in am_.actions()]
+check(any(t.startswith("小遊戲：追紅點") for t in at_) and any(t.startswith("成就徽章（") for t in at_), f"冒險選單沒有小遊戲或成就 {at_}")
+setm_ = next(a.menu() for a in menu_.actions() if a.text() == "設定")
+check({"成就徽章"} <= {a.text() for a in setm_.actions()} and any(a.text().startswith("小遊戲") for a in setm_.actions()),
+      "設定裡沒有小遊戲或成就開關")
+qd_ = d.QuestDialog(pet); qd_.show(); app.processEvents()
+check("成就徽章" in [b.text() for b in qd_.findChildren(d.QPushButton)], "冒險日誌沒有成就徽章按鈕")
+qd_.close()
+d.save_setting("minigames_enabled", False)
+check(not any("game" in d.daily_quest_ids(dd_) for dd_ in days_), "關掉小遊戲就不該有小遊戲任務")
+check(pet.start_game() is None, "關掉小遊戲就不能玩")
+d.save_setting("minigames_enabled", True)
+d.save_setting("quests_enabled", True)
+pet.finish_switch("gecko")
+pet.fan = None; pet.bubble.hide(); pet.state = "idle"
+if st_adv5 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_adv5, encoding="utf-8")
 pet.reload_adv()
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊

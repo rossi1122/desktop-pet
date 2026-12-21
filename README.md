@@ -33,7 +33,7 @@
 | `focus_idle_minutes` | 專注時幾分鐘沒動滑鼠鍵盤算「離開座位」並暫停倒數（預設 5，0 = 關閉） |
 | `focus_self_review` | 每輪結束是否問「這輪專心嗎？」 |
 | `focus_watch_apps`、`focus_distract_words` | 是否偵測分心網站／程式（預設關閉）、要偵測的關鍵字（只比對視窗標題，不記錄） |
-| `transition_mode` | 切換角色的換場動畫：`random` 每次隨機 / `egg` 孵蛋 / `smoke` 煙霧變身 / `portal` 傳送門 / `beam` 光束傳送 |
+| `transition_mode` | 切換角色的換場動畫：`random` 每次隨機 / `egg` 孵蛋 / `smoke` 煙霧變身 / `portal` 傳送門 / `beam` 光束傳送 / `ruins` 遺跡光陣 |
 | `ui_theme` | 介面風格：`adventure` 冒險風（預設）/ `classic` 原本的奶油橘 |
 | `glider_enabled` | 從高處放開時撐滑翔翼 |
 | `quests_enabled` | 冒險日誌（每日任務＋晶石） |
@@ -50,6 +50,8 @@
 | `glider_steer` | 滑翔時跟著滑鼠方向飄、落地翻滾 |
 | `fortune_enabled` | 每天早上的算命石（今天的小提示、幸運色、幸運食材） |
 | `bubble_frame` | 冒險風對話框外框：`ink` 深色墨水（預設）/ `parchment` 羊皮紙 / `night` 星夜 / `leaf` 林間葉子 / `ember` 營火餘燼（後四種要在晶石商店買） |
+| `minigames_enabled` | 小遊戲：齒打蛀牙蟲、大蛇丸抓蟋蟀、小咪追紅點（右鍵 → 冒險 → 小遊戲，一天最多拿 10 晶石） |
+| `achievements_enabled` | 成就徽章（達成目標拿銅、銀、金徽章和晶石） |
 | `stock_drop_time` | 台股寶箱幾點掉下來（預設 `"13:40"`，收盤後 10 分鐘） |
 | `jlpt_quiz_weekday` | 每週哪天出複習和考卷（0=週一 … 6=週日，預設週日） |
 | `jlpt_quiz_questions` | 考卷題數（預設 10） |
