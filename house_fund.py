@@ -1104,7 +1104,7 @@ def blank_view(now=None):
 def add_info(view, brain, locked, market_days):
     """畫面要用的資料：遊戲存檔＋模型的成績（_ 開頭的）"""
     act = locked or (brain["active"] if brain["active"] in STRAT else DEFAULT_STRATEGY)
-    view.update(_market_days=market_days, _need_days=HISTORY_NEED + 1, _active=act, _locked=bool(locked),
+    view.update(_market_days=market_days, _ranked=bool(brain["ranks"]), _active=act, _locked=bool(locked),
                 _champ=brain["champ"] if brain["champ"] in MODEL else DEFAULT_MODEL, _since=brain["active_since"],
                 _models=model_table(brain), _strats=strategy_table(brain), _ic=ic_series(brain), _live=live_days(brain),
                 _hist=[dict(x) for x in brain["hist"]], _check=copy.deepcopy(brain["check"]), _learned=brain["lin"]["last"],

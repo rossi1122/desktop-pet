@@ -1,0 +1,477 @@
+"""重新訓練寵物買房基金的模型（開發用：寵物自己不會執行，一般使用者不用安裝下面的套件）
+
+    pip install numpy lightgbm
+    python tools/train_house_model.py download 資料夾              從 Yahoo Finance 抓 2015 年到今天的每日股價（大約 1,100 支、20 分鐘；抓過的會跳過，要最新的就換一個新資料夾）
+    python tools/train_house_model.py train 資料夾 新模型.json       檢驗（走一步學一步）＋用全部資料訓練，最後跟現在的 house_model.json 比
+
+做法和理由寫在 docs/HOUSE_FUND_RESEARCH.md。
+線索、名次、賣法都直接用 house_fund.py 的程式算，所以訓練的時候跟寵物實際用的時候一樣。
+股價資料只放在你指定的資料夾，不要 commit。
+新模型真的比較好才換掉 house_model.json：把最後印出來的 12 個分數貼到 tests/smoke_test.py 的 GOLD37，完整測試要通過。
+"""
+import datetime
+import gzip
+import json
+import math
+import multiprocessing
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import house_fund as hf  # noqa: E402
+
+FIRST = 2015                       # 從哪一年開始抓
+EVAL_FROM = "20170101"             # 從哪一天開始檢驗（前兩年只拿來學）
+TARGET_HS = (10, 20, 40, 60)       # 樹學的答案：抱這幾種天數的漲跌排名，平均起來
+EVERY = 500                        # 檢驗的時候每幾個交易日重新訓練一次（只用那天以前就知道的答案）
+ROUNDS = 150                       # 幾棵樹
+PARAMS = dict(objective="regression", learning_rate=0.03, num_leaves=15, min_data_in_leaf=2000, feature_fraction=0.3, bagging_fraction=0.5,
+              bagging_freq=1, lambda_l2=100.0, max_bin=63, verbose=-1, force_col_wise=True, seed=1)
+RANDOM_RUNS = 5                    # 「隨便選」玩幾次取平均
+G = {}                             # 整理好的資料（分給 4 個程序一起算）
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def parallel(func, jobs, n=4):
+    """能分工就 4 個程序一起算（Windows 不行，就一個一個算）"""
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return [func(j) for j in jobs]
+    with multiprocessing.get_context("fork").Pool(n) as pool:
+        return pool.map(func, jobs, 1)
+
+
+# ---------------- 抓資料 ----------------
+def parse_chart(js, index=False):
+    """Yahoo 的每日股價 → {日期: [開, 高, 低, 收, 成交股數, 還原收盤價（配息加回去）]}；沒有成交的日子不要。index：大盤指數不看成交量"""
+    r = js["chart"]["result"][0]
+    q, adj, out = r["indicators"]["quote"][0], r["indicators"]["adjclose"][0]["adjclose"], {}
+    for t, *x in zip(r["timestamp"], q["open"], q["high"], q["low"], q["close"], q["volume"], adj):
+        o, h, lo, c, v, a = x
+        if c is None or not index and (None in x or min(o, h, lo, c, v, a) <= 0):
+            continue
+        day = datetime.datetime.fromtimestamp(t, hf.TW_TZ).strftime("%Y%m%d")
+        out[day] = [c, c, c, c, 0, c] if index else [o, max(h, o, c), min(lo, o, c), c, v, a]
+    return out
+
+
+def stock_codes():
+    """每年挑一天的證交所收盤行情 → 那時候的上市股票（現在已經下市的也在裡面，雖然 Yahoo 大多沒有它們的資料）"""
+    codes, today = set(), datetime.date.today()
+    for year in range(FIRST, today.year + 1):
+        d = min(datetime.date(year, 12, 10), today - datetime.timedelta(days=1))
+        for _ in range(12):                                # 遇到放假就往前找
+            time.sleep(hf.REQUEST_GAP)
+            parsed = hf.parse_mi_index(hf.HTTP(hf.MI_URLS[0].format(date=hf.ymd(d))))
+            if parsed:
+                codes |= set(parsed["s"])
+                break
+            d -= datetime.timedelta(days=1)
+    return sorted(c for c in codes if len(c) == 4)
+
+
+def download(folder):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    list_file = folder / "codes.json"
+    if not list_file.exists():
+        list_file.write_text(json.dumps(stock_codes()), encoding="utf-8")
+    codes = json.loads(list_file.read_text(encoding="utf-8"))
+    start = int(datetime.datetime(FIRST, 1, 1).timestamp())
+    log(f"{len(codes)} 支股票")
+    for i, code in enumerate(["TWII"] + codes):
+        path = folder / f"{code}.json.gz"
+        if path.exists():
+            continue
+        symbol = "%5ETWII" if code == "TWII" else code + ".TW"
+        for k in range(5):
+            url = (f"https://query{1 + k % 2}.finance.yahoo.com/v8/finance/chart/{symbol}"
+                   f"?period1={start}&period2={int(time.time())}&interval=1d&events=div%2Csplits")
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                    rows = parse_chart(json.loads(r.read()), index=code == "TWII")
+                path.write_bytes(gzip.compress(json.dumps(rows).encode(), 5))
+                break
+            except urllib.error.HTTPError as err:
+                if err.code == 404:                        # Yahoo 沒有這支（大多是下市的）
+                    break
+                log(code, err.code, "等一下再試")
+                time.sleep(20 * (k + 1))
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
+                log(code, "讀取失敗", err)
+                time.sleep(2)
+        time.sleep(0.8)
+        if i % 200 == 0:
+            log(i, "/", len(codes))
+    log(f"抓好 {len(list(folder.glob('*.json.gz')))} 支")
+
+
+# ---------------- 整理資料 ----------------
+def pet_days(raw, index):
+    """每支股票的每日股價 → 寵物存檔的格式 {日期: {"s": {代號: [開, 高, 低, 收, 股數, 金額, 漲跌]}, "idx": 大盤}}。
+    金額用 (高＋低＋收) ÷ 3 × 股數估計；漲跌含息（除權息那天跟還原以後的昨天比）"""
+    count = {}
+    for rows in raw.values():
+        for d in rows:
+            count[d] = count.get(d, 0) + 1
+    dates = sorted(d for d, n in count.items() if n > 0.3 * max(count.values()))      # 大部分股票都有成交才是交易日
+    before = dict(zip(dates[1:], dates))
+    days = {d: {"s": {}, "idx": None} for d in dates}
+    for code, rows in raw.items():
+        for d, (o, h, lo, c, v, a) in rows.items():
+            if d in days:
+                y = rows.get(before.get(d))
+                days[d]["s"][code] = [o, h, lo, c, v, (h + lo + c) / 3 * v, c - c * y[5] / a if y else None]
+    last = None
+    for d in dates:
+        last = index[d][3] if d in index else last
+        days[d]["idx"] = last
+    return days
+
+
+def clue_chunk(span):
+    """第 a～b 天收盤以後的線索分數（用寵物自己的程式算）→ [(買進日, [第幾支股票], 分數)]"""
+    np, days, dates, at = G["np"], G["days"], G["dates"], G["at"]
+    mk, moves, out = hf.Market(), {}, []
+    first = max(0, span[0] - hf.HISTORY_NEED)
+    mk.d["days"] = {d: days[d] for d in dates[first:span[1]]}
+
+    def mv(i):
+        if i not in moves:
+            moves[i] = hf.day_moves(mk, dates, i) if i > first else {c: (None,) * 3 for c in days[dates[i]]["s"]}
+        return moves[i]
+    for p in range(max(span[0], hf.HISTORY_NEED - 1), span[1]):
+        table = hf.clue_table(mk, dates, p, mv)
+        if len(table) >= hf.RANK_MIN:
+            X = hf.rank_scores(table)
+            out.append((p + 1, [at[c] for c in table], np.array([X[c] for c in table], np.float32)))
+        moves.pop(p - hf.HISTORY_NEED, None)
+    return out
+
+
+def prepare(folder):
+    """讀檔 → G：每一筆 = 某一天可以買的某一支股票；X 線索分數、day／stock 第幾天第幾支、ptr 每天從第幾筆開始"""
+    import numpy as np
+    raw = {p.name[:-8]: json.loads(gzip.decompress(p.read_bytes())) for p in sorted(Path(folder).glob("*.json.gz"))}
+    days = pet_days({c: r for c, r in raw.items() if c != "TWII" and r}, raw["TWII"])
+    dates, codes = sorted(days), sorted({c for d in days.values() for c in d["s"]})
+    at, T, N = {c: j for j, c in enumerate(codes)}, len(dates), len(codes)
+    G.update(np=np, days=days, dates=dates, at=at, T=T, N=N)
+    parts = [x for part in parallel(clue_chunk, [(a, min(a + 60, T - 1)) for a in range(0, T - 1, 60)]) for x in part]
+    G["X"] = np.concatenate([x for _, _, x in parts])
+    G["day"] = np.concatenate([np.full(len(j), d) for d, j, _ in parts])
+    G["stock"] = np.concatenate([np.array(j) for _, j, _ in parts])
+    G["ptr"] = np.searchsorted(G["day"], np.arange(T + 1))
+    px = np.full((6, T, N), np.nan)                        # 還原（含息）以後的開盤、收盤、均價；原本的收盤、成交、漲跌
+    for t, d in enumerate(dates):
+        prev = days[dates[t - 1]]["s"] if t else {}
+        for c, r in days[d]["s"].items():
+            f = raw[c][d][5] / r[3]
+            move = hf.MOVE_MAX * 2 if r[6] is None else r[6] / (r[3] - r[6])
+            px[:, t, at[c]] = r[0] * f, r[3] * f, hf.est_noon_price(r) * f, r[3], 1, move if c in prev and abs(move) <= hf.MOVE_MAX else np.nan
+    op, cl, buy, close, _, ret = px
+    before = np.vstack([np.full(N, np.nan), cl[:-1]])
+    with np.errstate(invalid="ignore"):
+        G["buy"] = np.where(buy / before - 1 >= hf.LOCKED, np.nan, buy)           # 整天鎖漲停：買不到
+        G["ten"] = np.where(buy / before - 1 <= -hf.LOCKED, np.nan, (op + buy) / 2)     # 整天鎖跌停：賣不掉
+        crash = np.cumsum(np.nan_to_num(ret) <= -0.09, 0)
+    G["sell"], G["open"], G["have"] = (op + buy) / 2, op, np.cumsum(np.isfinite(cl), 0)
+    down = crash.copy()
+    down[20:] -= crash[:-20]
+    down = np.vstack([np.zeros((1, N), int), down[:-1]]) > 0                      # 買進日以前 20 天有沒有跌停過
+    share = np.array([down[t, G["stock"][G["ptr"][t]:G["ptr"][t + 1]]].mean() if G["ptr"][t + 1] > G["ptr"][t] else 1.0 for t in range(T)])
+    G["flag"] = down & (share < hf.SAFE_SHARE)[:, None]                           # 安全規則：平常日子只有它自己跌停過
+    G["cheap"] = np.vstack([np.full(N, np.nan), close[:-1]]) * 1.0211 + 1 <= hf.START_CASH      # 1,000 元買得起
+    G["index"] = np.array([days[d]["idx"] for d in dates], float)
+    G["eval"] = [t for t in range(T) if dates[t] >= EVAL_FROM and G["ptr"][t + 1] > G["ptr"][t]]
+    G["year"] = np.array([int(dates[t][:4]) for t in G["eval"]])
+    log(f"{T} 天（{dates[0]}～{dates[-1]}）、{N} 支股票、{len(G['X']):,} 筆，平均每天 {len(G['X']) / len(parts):.0f} 支")
+
+
+def answer(h):
+    """每一筆：當天均價買、第 h 個交易日 10:00 賣，含息賺多少（中間沒有每天成交、鎖漲停買不到 = nan）"""
+    np, T = G["np"], G["T"]
+    y = np.full((T, G["N"]), np.nan)
+    ok = (G["have"][h:] - G["have"][:-h]) == h
+    y[:-h] = np.where(ok, G["sell"][h:] / G["buy"][:-h] - 1, np.nan)
+    return y[G["day"], G["stock"]]
+
+
+def by_day(f, *arrays):
+    """每一天各自算（有答案的至少 20 支才算），其他是 nan"""
+    np = G["np"]
+    out = np.full(len(G["day"]), np.nan)
+    for a, b in zip(G["ptr"], G["ptr"][1:]):
+        g = np.isfinite(arrays[0][a:b])
+        if g.sum() >= hf.RANK_MIN:
+            out[a:b][g] = f(*(x[a:b][g] for x in arrays))
+    return out
+
+
+def rank_z(v):
+    """當天的名次 → 平均 0、標準差 1 的分數"""
+    np = G["np"]
+    return (np.array(hf.rank(v.tolist())) / (len(v) - 1) - 0.5) * hf.SQ12
+
+
+def day_z(v):
+    return (v - v.mean()) / (v.std() + 1e-12)
+
+
+# ---------------- 訓練 ----------------
+def fit(rows, threads):
+    import lightgbm as lgb
+    data = lgb.Dataset(G["X"][rows], G["target"][rows], params=dict(max_bin=PARAMS["max_bin"], verbose=-1))
+    return lgb.train(dict(PARAMS, num_threads=threads), data, ROUNDS)
+
+
+def walk_tree(i):
+    """檢驗：用第 i 段以前就知道的答案訓練，預測第 i 段（每段 EVERY 個交易日）"""
+    np, ev = G["np"], G["eval"]
+    first, last = ev[i], ev[min(i + EVERY, len(ev)) - 1]
+    known = np.arange(G["ptr"][first - max(TARGET_HS)])
+    a, b = G["ptr"][first], G["ptr"][last + 1]
+    return a, b, fit(known[np.isfinite(G["target"][known])], 1).predict(G["X"][a:b], num_threads=1)
+
+
+def moments():
+    """每天學的學法：每一天的 X'X、X'y（跟寵物的 learn() 一樣）"""
+    np = G["np"]
+    y = by_day(rank_z, answer(hf.LEARN_H)) * hf.LEARN_SCALE
+    S, s, at = [], [], []
+    for d in range(G["T"]):
+        a, b = G["ptr"][d], G["ptr"][d + 1]
+        g = np.isfinite(y[a:b])
+        if g.sum() < hf.RANK_MIN:
+            continue
+        x, v = G["X"][a:b][g].astype(float), y[a:b][g]
+        x, v = x - x.mean(0), v - v.mean()
+        S.append(x.T @ x / len(v))
+        s.append(x.T @ v / len(v))
+        at.append(d)
+    G.update(S=np.array(S), s=np.array(s), at_day=np.array(at))
+
+
+def ridge(w, use):
+    np = G["np"]
+    return np.tensordot(w, G["S"][use], 1), w @ G["s"][use]
+
+
+def walk_linear(hl, until=None, every=5):
+    """每 5 個交易日重新算一次比重（只用已經知道的答案）；until：只學到那一天，之後不再學"""
+    np, ev, at = G["np"], G["eval"], G["at_day"]
+    out = np.full(len(G["day"]), np.nan)
+    for i in range(0, len(ev), every):
+        use = (at + hf.LEARN_H <= ev[i] - 1) & ((at < until) if until else True)
+        A, b = ridge(0.5 ** ((ev[i] - at[use]) / hl), use)
+        a, z = G["ptr"][ev[i]], G["ptr"][ev[min(i + every, len(ev)) - 1] + 1]
+        out[a:z] = G["X"][a:z] @ np.linalg.solve(A + hf.RIDGE * np.eye(len(b)), b)
+    return out
+
+
+# ---------------- 成績 ----------------
+def accuracy(score, y):
+    """每個檢驗日的準度（預測的排名跟真正漲跌的排名有多像）"""
+    np, out = G["np"], []
+    for t in G["eval"]:
+        a, b = G["ptr"][t], G["ptr"][t + 1]
+        g = np.isfinite(score[a:b]) & np.isfinite(y[a:b])
+        out.append(np.corrcoef(rank_z(score[a:b][g]), rank_z(y[a:b][g]))[0, 1] if g.sum() >= hf.RANK_MIN else np.nan)
+    return np.array(out)
+
+
+def play(job):
+    """每個交易日假裝買最看好的前 5 名，照賣法（跟寵物同一個 exit_rule）抱到賣掉 → 每一筆的 [第幾天, 第幾名, 對數報酬, 抱幾天]"""
+    score, key, safe = job
+    np, T, N, ptr, stock = G["np"], G["T"], G["N"], G["ptr"], G["stock"]
+    s, S = hf.STRAT[key], G["scores"][score]
+    place, count, top = np.zeros((T, N), int), [0] * T, {}
+    for t in G["eval"]:
+        a, b = ptr[t], ptr[t + 1]
+        o = stock[a:b][np.argsort(-S[a:b], kind="stable")]
+        place[t, o], count[t] = np.arange(1, len(o) + 1), len(o)
+        can = np.isfinite(G["buy"][t, o]) & G["cheap"][t, o] & ~(G["flag"][t, o] & safe)
+        top[t] = o[can][:hf.EVAL_TOP]
+    cols, out = {}, []
+    for t in G["eval"]:
+        for r, j in enumerate(top[t].tolist()):
+            if j not in cols:
+                cols[j] = [x[:, j].tolist() for x in (G["ten"], G["open"], G["flag"], place)]
+            ten, op, flag, pos = cols[j]
+            buy = last = float(G["buy"][t, j])
+            held = k = gone = 0
+            for e in range(t + 1, T):
+                held, k = held + 1, k + 1
+                if ten[e] != ten[e]:                       # 沒有成交，或整天鎖跌停賣不掉
+                    gone += 1
+                    if gone >= hf.GONE_DAYS:
+                        break
+                    continue
+                gone, last, info = 0, ten[e], None
+                if safe and (pos[e] or flag[e]):
+                    info = {"rank": pos[e] or None, "n": count[e], "pct": round(pos[e] / count[e], 4) if pos[e] else None, "flag": flag[e]}
+                go, why = hf.exit_rule(s, held, k, info, op[e] / buy - 1)
+                k = 0 if why == "again" else k
+                if go:
+                    break
+            out.append((t, r, math.log(max(last / buy, 0.02)) + math.log(1 - hf.EVAL_COST), max(held, 1)))
+    return np.array(out)
+
+
+def summary(x):
+    """一種做法的成績：month 每個月、se 誤差、one 只買第 1 名、er 每筆、days 抱幾天、win 賺錢的比例、bad 最差的 5%、years 每一年"""
+    np = G["np"]
+    rate = lambda q: float(q[:, 2].sum() / q[:, 3].sum() * hf.MONTH_DAYS)
+    e, year, block = np.exp(x[:, 2]) - 1, np.array([int(G["dates"][int(t)][:4]) for t in x[:, 0]]), (x[:, 0] - x[0, 0]) // 60
+    parts, rng = [x[block == b] for b in np.unique(block)], np.random.default_rng(0)
+    boot = [rate(np.concatenate([parts[i] for i in rng.integers(0, len(parts), len(parts))])) for _ in range(300)]      # 60 天一塊重抽，估計誤差
+    return dict(month=round(rate(x), 5), se=round(float(np.std(boot)), 5), one=round(rate(x[x[:, 1] == 0]), 5), er=round(float(e.mean()), 5),
+                days=round(float(x[:, 3].mean()), 1), win=round(float((e > 0).mean()), 3), bad=round(float(np.percentile(e, 5)), 3),
+                years=[round(rate(x[year == y]), 4) for y in np.unique(year)])
+
+
+def rank_table(score):
+    """第幾名的股票抱 h 天平均漲多少、賺錢的比例（選股卡用）"""
+    np, ends, out = G["np"], [1, 3, 5, 10, 20, 40, 80, 160, 600], {}
+    ok = ~G["flag"][G["day"], G["stock"]] & G["cheap"][G["day"], G["stock"]]
+    for h in (20, 40, 60):
+        y, bins, every = answer(h), [[] for _ in ends], []
+        for t in G["eval"]:
+            a, b = G["ptr"][t], G["ptr"][t + 1]
+            g = ok[a:b] & np.isfinite(y[a:b])
+            v = y[a:b][g][np.argsort(-score[a:b][g], kind="stable")]
+            every.append(v)
+            for i, (lo, hi) in enumerate(zip([0] + ends, ends)):
+                bins[i].append(v[lo:hi])
+        flat = [np.concatenate(b) for b in bins]
+        out[str(h)] = dict(all=round(float(np.mean([v.mean() for v in every if len(v)])), 4), all_win=round(float((np.concatenate(every) > 0).mean()), 3),
+                           to=ends, avg=[round(float(v.mean()), 4) for v in flat], win=[round(float((v > 0).mean()), 3) for v in flat])
+    return out
+
+
+def check():
+    """十年成績：每種學法的準度、每種賣法扣掉成本的成績、大盤、隨便選"""
+    np, ev = G["np"], G["eval"]
+    y = {h: answer(h) for h in TARGET_HS + hf.HORIZONS}
+    G["target"] = np.mean([by_day(rank_z, y[h]) for h in TARGET_HS], 0) * 0.15
+    G["target"] = by_day(lambda v: v - v.mean(), G["target"])
+    tree = np.full(len(G["day"]), np.nan)
+    for a, b, p in parallel(walk_tree, range(0, len(ev), EVERY)):
+        tree[a:b] = p
+    log("樹檢驗完了（走一步學一步）")
+    moments()
+    steady, nimble = (walk_linear(hf.LEARNERS[k]) for k in ("steady", "nimble"))
+    scores = dict(tree=tree, mix=by_day(day_z, tree) + by_day(day_z, steady), steady=steady, nimble=nimble, fixed=walk_linear(1e9, until=ev[0]),
+                  calm=np.where(np.isfinite(tree), -G["X"][:, hf.KEYS.index("risk60")], np.nan))
+    rng = np.random.default_rng(1)
+    scores.update({f"random{i}": rng.random(len(tree)) for i in range(RANDOM_RUNS)})
+    G["scores"] = scores
+    jobs = [("tree", s["key"], True) for s in hf.STRATEGIES] + [(m["key"], hf.DEFAULT_STRATEGY, True) for m in hf.MODELS[1:]]
+    jobs += [(f"random{i}", "hold40", False) for i in range(RANDOM_RUNS)]
+    res = dict(zip(jobs, map(summary, parallel(play, jobs))))
+    log("賣法比較完了")
+    models = {}
+    for m in hf.MODELS:
+        ic = np.stack([accuracy(scores[m["key"]], y[h]) for h in hf.HORIZONS], 1)
+        known = np.isfinite(ic).any(1)                     # 最近幾天買的還不知道答案
+        ic, year, r = ic[known], G["year"][known], res[(m["key"], hf.DEFAULT_STRATEGY, True)]
+        day = np.nanmean(ic, 1)
+        models[m["key"]] = dict({k: r[k] for k in ("month", "se", "one", "years")}, ic=round(float(day.mean()), 5), n=len(day), hit=round(float((day > 0).mean()), 4),
+                                h=[round(float(v), 4) for v in np.nanmean(ic, 0)], ic_years=[round(float(day[year == q].mean()), 4) for q in np.unique(year)])
+    grow = lambda t: round(float(math.log(G["index"][t[-1]] / G["index"][t[0]]) / max(t[-1] - t[0], 1) * hf.MONTH_DAYS), 5)
+    a, b = G["dates"][ev[0]], G["dates"][ev[-1]]
+    return dict(first=int(a[:4]), last=int(b[:4]), months=(int(b[:4]) - int(a[:4])) * 12 + int(b[4:6]) - int(a[4:6]) + 1,
+                strategies={s["key"]: res[("tree", s["key"], True)] for s in hf.STRATEGIES}, models=models,
+                random=round(sum(res[j]["month"] for j in jobs[-RANDOM_RUNS:]) / RANDOM_RUNS, 5), index=grow(ev),
+                index_years=[grow([t for t, q in zip(ev, G["year"]) if q == k]) for k in sorted(set(G["year"].tolist()))], ranks=rank_table(tree))
+
+
+# ---------------- 寫出模型檔 ----------------
+def pack_tree(n):
+    """LightGBM 的樹 → 寵物用的格式 [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字；回傳 (樹, 幾筆)"""
+    if "leaf_value" in n:
+        return round(n["leaf_value"], 7), n["leaf_count"]
+    v = n["threshold"]
+    v = round(v, 6) if abs(v) >= 1e-6 else math.copysign(1e-7, v)                 # 0 附近的切點要保留方向：沒有資料的線索 = 0
+    (a, na), (b, nb) = pack_tree(n["left_child"]), pack_tree(n["right_child"])
+    mean = lambda x: x if isinstance(x, float) else x[2]
+    return [n["split_feature"], v, round((mean(a) * na + mean(b) * nb) / (na + nb), 7), a, b], na + nb
+
+
+def importance(trees):
+    """每個線索讓分數加減多少（最近兩年半，每 12 天看一天）→ (佔多少, 從小到大 5 段各加減多少)"""
+    np, why, X = G["np"], [], []
+    for d in range(G["T"] - 600, G["T"], 12):
+        x = G["X"][G["ptr"][d]:G["ptr"][d + 1]]
+        if len(x):
+            c = np.array([hf.tree_why(trees, [float(v) for v in row]) for row in x])
+            why.append(c - c.mean(0))
+            X.append(x)
+    why, X = np.vstack(why), np.vstack(X)
+    imp, sd, shape = np.abs(why).mean(0), why.sum(1).std(), {}
+    for j, k in enumerate(hf.KEYS):
+        cut = np.quantile(X[:, j], [0, .2, .4, .6, .8, 1])
+        shape[k] = [round(float(why[(X[:, j] >= a) & (X[:, j] <= b), j].mean() / sd), 3) for a, b in zip(cut, cut[1:])]
+    return {k: round(float(v), 4) for k, v in zip(hf.KEYS, imp / imp.sum())}, shape
+
+
+def sample_rows():
+    """12 筆固定的假線索：tests/smoke_test.py 用它們檢查寵物算的分數跟 LightGBM 一樣"""
+    return [[round(((i * 37 + k * 11 + i * k * 5) % 347) / 100 - 1.73, 2) for k in range(len(hf.KEYS))] for i in range(12)]
+
+
+def train(folder, out):
+    prepare(folder)
+    np = G["np"]
+    evidence = check()
+    rows = np.where(np.isfinite(G["target"]))[0]
+    model = fit(rows, 4)
+    trees = [pack_tree(x["tree_structure"])[0] for x in model.dump_model()["tree_info"]]
+    some = np.random.default_rng(0).integers(0, len(G["X"]), 2000)
+    gap = [abs(hf.tree_score(trees, [float(v) for v in G["X"][i]]) - p) for i, p in zip(some, model.predict(G["X"][some]))]
+    bad = sum(g > 1e-5 for g in gap) / len(gap)                                   # 切點只存 6 位小數：剛好落在切點上的會走到隔壁，非常少
+    log(f"用全部 {len(rows):,} 筆訓練好了；寵物的算法跟 LightGBM 有 {bad * 100:.2f}% 的分數不一樣（最多差 {max(gap):.1e}）")
+    if bad > 0.005:
+        raise SystemExit("算出來不一樣，先不要用")
+    imp, shape = importance(trees)
+    tri, last = np.triu_indices(len(hf.KEYS)), G["at_day"][-1]
+    lin = {"last": G["dates"][last], "days": len(G["at_day"])}
+    everything = np.ones(len(G["at_day"]), bool)
+    for key, hl in hf.LEARNERS.items():
+        A, b = ridge(0.5 ** ((last - G["at_day"]) / hl), everything)
+        lin[key] = dict(A=[float(f"{x:.7g}") for x in A[tri]], b=[float(f"{x:.7g}") for x in b])
+    A, b = ridge(np.ones(len(G["at_day"])), everything)
+    lin["fixed"] = [round(float(x), 7) for x in np.linalg.solve(A + hf.RIDGE * np.eye(len(b)), b)]
+    js = dict(v=hf.MODEL_V, made=G["dates"][-1], first=G["dates"][0], upto=G["dates"][-1], last_buy=G["dates"][G["day"][rows].max()], rows=len(rows), days=G["T"],
+              stocks=int(len(np.unique(G["stock"]))), keys=hf.KEYS, trees=trees, imp=imp, shape=shape, lin=lin, evidence=evidence)
+    Path(out).write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    log("寫好了：", out)
+    compare(js, json.loads(hf.MODEL_PATH.read_text(encoding="utf-8")))
+    print("\n要換成新模型的話，tests/smoke_test.py 的 GOLD37 =", [round(float(v), 6) for v in model.predict(np.array(sample_rows()))])
+
+
+def compare(new, old):
+    """新模型和現在的模型並排比（準度：0 分 = 亂猜；成績：扣掉成本以後每個月）"""
+    a, b = new["evidence"], old["evidence"]
+    print(f"\n{'':14s}新（資料到 {new['upto']}）　現在的（到 {old['upto']}）")
+    for m in hf.MODELS:
+        x, y = a["models"][m["key"]], b["models"][m["key"]]
+        print(f"學法 {m['name']}：準度 {x['ic'] * 100:.1f} 分　{y['ic'] * 100:.1f} 分｜每個月 {x['month'] * 100:+.2f}%　{y['month'] * 100:+.2f}%")
+    for s in hf.STRATEGIES:
+        x, y = a["strategies"][s["key"]], b["strategies"][s["key"]]
+        print(f"賣法 {s['name']}：每個月 {x['month'] * 100:+.2f}%（誤差 {x['se'] * 100:.2f}）　{y['month'] * 100:+.2f}%｜每筆 {x['er'] * 100:+.1f}%　{y['er'] * 100:+.1f}%")
+    print(f"大盤（不算股息）每個月 {a['index'] * 100:+.2f}%　{b['index'] * 100:+.2f}%｜隨便選 {a['random'] * 100:+.2f}%　{b['random'] * 100:+.2f}%")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["download"] and len(sys.argv) == 3:
+        download(sys.argv[2])
+    elif sys.argv[1:2] == ["train"] and len(sys.argv) == 4:
+        train(sys.argv[2], sys.argv[3])
+    else:
+        print(__doc__)

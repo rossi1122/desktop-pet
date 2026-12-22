@@ -6591,8 +6591,9 @@ def house_value(v):
 
 
 def house_view(pet):
-    """買房基金的畫面資料；還沒有存檔的時候用空白的"""
-    return pet.house.view or house_fund.blank_view(datetime.datetime.now(TW_TZ))
+    """買房基金的畫面資料；還沒有存檔的時候用空白的。下載到第幾天是即時的（第一次下載要好幾分鐘，中間不會存檔）"""
+    v = pet.house.view or house_fund.blank_view(datetime.datetime.now(TW_TZ))
+    return dict(v, _market_days=len(pet.house.market.days))
 
 
 def hold_now(v):
@@ -7278,8 +7279,10 @@ class HouseDialog(MovableCard):
                         f"累計手續費 {sum(t['fee'] + t['sell_fee'] for t in trades):,} 元、證交稅 {sum(t['tax'] for t in trades):,} 元")
         if not v["_ready"]:
             info.append(HOUSE_NO_MODEL)
-        elif v["_market_days"] < v["_need_days"]:
-            info.append(f"正在下載證交所的資料：{v['_market_days']} / {house_fund.NEED_DAYS} 天（{HOUSE_LOAD}）…")
+        elif not v["_ranked"]:                                  # 全部下載完、排過一次名次才算準備好
+            rest = pet.house.market.d["pace"]["until"]
+            info.append(f"正在下載證交所的資料：{min(v['_market_days'], house_fund.NEED_DAYS)} / {house_fund.NEED_DAYS} 天（{HOUSE_LOAD}）…"
+                        + (f"<br>證交所說查太快了，先休息到 {datetime.datetime.fromtimestamp(rest, TW_TZ):%H:%M} 再繼續" if rest > time.time() else ""))
         if not S["house_enabled"]:
             info.append("買房基金遊戲目前關著：右鍵 → 寵物買房基金 → 打開遊戲")
         lay.addWidget(house_label("<br>".join(info), 13))

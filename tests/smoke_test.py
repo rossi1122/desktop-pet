@@ -3798,10 +3798,21 @@ bar37 = d.HouseBar(5000)
 bar37.resize(380, 46)
 check(not bar37.grab().isNull(), "進度條畫不出來")
 # 還沒有存檔、還在下載、找不到模型檔
-pet.house.view = None
-w37 = d.HouseDialog(pet)
-check("正在下載證交所的資料：0 / 85 天" in txt37(w37), "第一次要說正在下載")
-w37.close()
+days37 = pet.house.market.d["days"]
+for v37, n37 in ((None, 0), (None, 41), (hf.blank_view(), 70), (None, len(days37))):      # 第一次下載：寫的天數是即時的（背景還沒存檔也看得到）；還沒排過名次以前都算還沒好
+    pet.house.view, pet.house.market.d["days"] = v37, dict(list(days37.items())[:n37])
+    w37 = d.HouseDialog(pet)
+    check(f"正在下載證交所的資料：{min(n37, 85)} / 85 天" in txt37(w37), f"第一次要說正在下載、下載到第幾天：{n37} {txt37(w37)}")
+    w37.close()
+pet.house.view, pet.house.market.d["days"] = None, {}
+pace37 = pet.house.market.d["pace"]
+for rest37 in (time.time() + 240, time.time() - 5):                                       # 被證交所擋：要說休息到幾點，不然看起來像卡住
+    pet.house.market.d["pace"] = dict(pace37, until=rest37)
+    w37 = d.HouseDialog(pet)
+    said37 = f"先休息到 {d.datetime.datetime.fromtimestamp(rest37, d.TW_TZ):%H:%M} 再繼續"
+    check((said37 in txt37(w37)) == (rest37 > time.time()), f"被證交所擋的時候要說休息到幾點：{txt37(w37)}")
+    w37.close()
+pet.house.market.d["pace"], pet.house.market.d["days"] = pace37, days37
 hf._MODEL_CACHE[str(hf.MODEL_PATH)] = None
 for cls37 in (d.HouseDialog, d.ModelDialog, d.ClueDialog, d.StrategyDialog):
     w37 = cls37(pet)
@@ -4148,6 +4159,46 @@ pet.house = pet.house_worker.house = hf.HouseFund(d.HOUSE_DIR, d.house_cfg)
 hf.HTTP, hf.SLEEP = _real_http37, _real_sleep37
 for p37 in Path(_tf37.gettempdir()).glob("house37*-*"):
     _sh37.rmtree(p37, ignore_errors=True)
+
+
+# 重新訓練模型的工具（開發用）：測試不連網，也不需要 numpy、lightgbm
+_sp37 = _ilu.spec_from_file_location("train_house_model", ROOT / "tools" / "train_house_model.py")
+tool37 = _ilu.module_from_spec(_sp37)
+_sp37.loader.exec_module(tool37)
+ts37 = [int(d.datetime.datetime(2026, 6, day, 9, 0, tzinfo=hf.TW_TZ).timestamp()) for day in (1, 2, 3, 4, 5)]
+
+
+def chart37(o, h, lo, c, v, adj):
+    return {"chart": {"result": [{"timestamp": ts37, "indicators": {"quote": [{"open": o, "high": h, "low": lo, "close": c, "volume": v}], "adjclose": [{"adjclose": adj}]}}]}}
+
+
+# 6/3 除息 5 元（參考價 95）、6/4 沒有資料、6/5 沒有成交
+a37 = tool37.parse_chart(chart37([99, 100, 96, None, 97], [101, 102, 98, None, 97], [98, 99, 94, None, 97], [100, 100, 97, None, 97], [1000, 2000, 3000, None, 0], [95, 95, 97, None, 97]))
+check(list(a37) == ["20260601", "20260602", "20260603"] and a37["20260603"] == [96, 98, 94, 97, 3000, 97], f"Yahoo 的日期要用台灣時間、沒有成交的日子不要：{a37}")
+b37 = tool37.parse_chart(chart37([50] * 5, [50.0] * 5, [51] * 5, [52] * 5, [10] * 5, [52] * 5))
+check(b37["20260601"][1:3] == [52, 50], f"最高、最低要包含開盤和收盤：{b37['20260601']}")
+i37 = tool37.parse_chart(chart37([0] * 5, [0] * 5, [0] * 5, [100, 110, None, 121, 121], [None] * 5, [100, 110, None, 121, 121]), index=True)
+check(sorted(i37) == ["20260601", "20260602", "20260604", "20260605"], "大盤指數沒有成交量也要留著")
+p37 = tool37.pet_days({"1111": a37, "2222": b37}, i37)
+mk37 = hf.Market({"v": 1, "days": p37})
+m37 = hf.day_moves(mk37, mk37.dates(), 2)
+check(mk37.dates() == ["20260601", "20260602", "20260603", "20260604", "20260605"] and [p37[k]["idx"] for k in mk37.dates()] == [100, 110, 110, 121, 121], "大盤缺一天要沿用前一天")
+check(abs(m37["1111"][0] - (97 / 95 - 1)) < 1e-9 and abs(m37["1111"][2] - 95) < 1e-9, f"除息那天的漲跌要含息（跟參考價 95 比）：{m37['1111']}")
+check(p37["20260601"]["s"]["1111"][6] is None and abs(p37["20260602"]["s"]["1111"][5] - (102 + 99 + 100) / 3 * 2000) < 1e-6, "第一天沒有漲跌；成交金額用（高＋低＋收）÷3 估計")
+leaf37 = lambda v, n: {"leaf_value": v, "leaf_count": n}
+tree37, n37 = tool37.pack_tree({"split_feature": 2, "threshold": 1.0000000180025095e-35, "left_child": leaf37(-0.1, 30),
+                                "right_child": {"split_feature": 0, "threshold": 0.12345678, "left_child": leaf37(0.2, 60), "right_child": leaf37(0.5, 10)}})
+check(n37 == 100 and tree37[:3] == [2, 1e-07, 0.14] and tree37[4][:2] == [0, 0.123457], f"樹的格式要跟寵物用的一樣：{tree37}")
+check([hf.tree_score([tree37], x) for x in ([0, 0, 0], [0, 0, 1], [1, 0, 1])] == [-0.1, 0.2, 0.5], "沒有資料的線索（0 分）要走左邊，跟訓練的時候一樣")
+neg37, _ = tool37.pack_tree({"split_feature": 0, "threshold": -1.0000000180025095e-35, "left_child": leaf37(-0.1, 30), "right_child": leaf37(0.2, 30)})
+check([hf.tree_score([neg37], x) for x in ([-1], [0], [1])] == [-0.1, 0.2, 0.2], "切點在 0 的左邊時，沒有資料的線索（0 分）要走右邊")
+md37 = json.loads((ROOT / "house_model.json").read_text(encoding="utf-8"))
+check(len(md37["trees"]) == tool37.ROUNDS and md37["keys"] == hf.KEYS and md37["evidence"]["first"] == int(tool37.EVAL_FROM[:4]) and hf.LEARN_H in tool37.TARGET_HS, "訓練工具的設定要跟現在的模型檔一樣")
+check(tool37.sample_rows() == x37, "訓練工具印出來的 12 個分數要跟 GOLD37 用同一組線索")
+import contextlib as _cl37
+with _cl37.redirect_stdout(_io.StringIO()) as say37:
+    tool37.compare(md37, md37)
+check(all(m["name"] in say37.getvalue() for m in hf.MODELS) and all(s["name"] in say37.getvalue() for s in hf.STRATEGIES), "新舊模型要並排比")
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None

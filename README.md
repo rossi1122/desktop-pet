@@ -236,6 +236,7 @@ docs/HOUSE_FUND_RESEARCH.md  買房基金的模型怎麼訓練、十年檢驗的
 sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作＋日常小動作，meta.json 記錄動作清單、播幾秒、躺下時轉的角度）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt）
+tools/train_house_model.py  重新訓練買房基金的模型（開發用，要另外裝 numpy、lightgbm；寵物自己不會執行）
 tests/smoke_test.py    推送前必須通過的自動測試
 jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）
 sprites/accessories/  背包配件圖片與 catalog.json
