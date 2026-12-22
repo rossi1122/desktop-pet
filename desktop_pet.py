@@ -36,6 +36,7 @@ import html
 from pathlib import Path
 
 import house_fund                                  # 寵物買房基金（模擬股票交易遊戲）的計算
+import phone_push                                  # 手機通知：買賣時用 Bark 傳到 iPhone（內容加密）
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFile, QDir, QSize, QEvent, QUrl, QDate, QTime, QLocale
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
@@ -75,7 +76,7 @@ API_URL = f"https://api.github.com/repos/{REPO}"
 ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
 PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json", "youtube_token.json",
-             "house_fund"}
+             "phone_token.json", "house_fund"}
 
 # ======================= 使用者設定（user_settings.json）=======================
 DEFAULT_SETTINGS = {
@@ -212,6 +213,9 @@ DEFAULT_SETTINGS = {
     "_house_rest_margin 說明": "現在的賣法過去十年平均每筆賺不到「買賣成本 × 這個數字」就休息一天（平均賺得比成本多很多，所以平常不會因為這個休息）",
     "house_strategy": "auto",
     "_house_strategy 說明": "什麼時候賣：auto = 寵物比較 7 種賣法自己選最好的；也可以指定 rank30（前 3 成就續抱）、rank15（前 15% 才續抱）、check20（每 20 天檢查）、hold20／hold40／hold60（抱 20／40／60 天）、stop15（前 3 成＋跌 15% 停損）",
+    "phone_notify": False,
+    "phone_weekly": True,
+    "_phone_notify 說明": "買房基金買進、賣出時傳通知到 iPhone（右鍵 → 寵物買房基金 → 手機通知，照步驟設定）。內容先加密，經過 Bark 的伺服器（api.day.app）送到手機；phone_weekly = 每週六多傳一則小報告",
     "chatter_enabled": True,
     "chatter_minutes": 20,
     "_chatter 說明": "寵物偶爾在頭上冒對話泡泡，說符合自己個性的話（專注模式中不會吵你）",
@@ -6557,6 +6561,7 @@ def draw_fallback(p: QPainter, frame: int):
 # ======================= 寵物買房基金（模擬股票交易遊戲）=======================
 # 計算（抓證交所資料、挑股票、算手續費、每週復盤和學習）在 house_fund.py；這裡是畫面。
 HOUSE_DIR = APP_DIR / "house_fund"                 # 遊戲存檔（只放本機，不會 commit、更新也不會蓋掉）
+PHONE_FILE = APP_DIR / "phone_token.json"           # 手機通知的代碼和密碼（只放本機，不會 commit、更新也不會蓋掉）
 HOUSE_UP, HOUSE_DOWN, HOUSE_FLAT = "#D6303A", "#1E9A4A", "#777777"     # 跟台股一樣：紅漲綠跌
 HOUSE_NOTE = "模擬交易遊戲（遊戲幣），不會真的下單，也不是投資建議｜資料來源：臺灣證券交易所"
 HOUSE_LOAD = "第一次大約 10 分鐘；證交所忙的話會自己放慢，可能要半小時"
@@ -7880,6 +7885,182 @@ class HouseWorker(QObject):
         return True
 
 
+class PhoneWorker(QObject):
+    """手機通知：每 30 秒看一次有沒有還沒傳的買賣，有就在背景加密、傳給 Bark；傳不出去晚一點再試"""
+    done = Signal(dict)
+
+    def __init__(self, phone, view, parent=None):
+        super().__init__(parent)
+        self.phone, self.view = phone, view
+        self.busy = self.broken = False
+
+    def tick(self):
+        if self.busy or self.broken or not S["phone_notify"]:
+            return False
+        try:
+            msg = self.phone.next_message(self.view(), None, bool(S["phone_weekly"]))
+        except Exception:                                       # 存檔看不懂：印一次就好，不要每 30 秒印一次
+            traceback.print_exc()
+            self.broken = True
+            return False
+        return self.start(msg) if msg else False
+
+    def start(self, msg):
+        if self.busy:
+            return False
+        self.busy = True
+
+        def run():
+            ok, why = False, "net"
+            try:
+                ok, why = self.phone.send(msg)
+            except Exception:
+                traceback.print_exc()
+            finally:
+                self.busy = False
+            self.done.emit({"ok": ok, "why": why, "test": bool(msg.get("test"))})
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+
+class PhoneDialog(MovableCard):
+    """一步步把買房基金的買賣通知連到 iPhone（Bark）"""
+    KEY_HELP = {"format": "看不出代碼在哪裡：請在 Bark 首頁選「复制Key」再貼一次",
+                "empty": "Bark 還沒準備好（複製到的是 YOUR_KEY）：先在 Bark 首頁把通知打開，再複製一次",
+                "server": "寵物只會連 Bark 官方的伺服器（api.day.app），這串是別的網址"}
+
+    def __init__(self, pet):
+        super().__init__(None)
+        self.setWindowTitle("手機通知")
+        self.pet, self.phone = pet, pet.phone
+        self.show_pw = not self.phone.d["ok"]                    # 設定好以後就遮起來，別人看不到
+        lay = dialog_frame(self, "買賣時通知我的 iPhone<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "用免費的 Bark App，只要設定一次</span>", pet_icon_pixmap(pet), 500)
+        small = (self.screen() or QApplication.primaryScreen()).availableGeometry().height() < 620    # 筆電放大 150%：排緊一點才放得下
+        lay.setSpacing(4 if small else 10)
+        lay.addWidget(house_label("<b>1.</b> iPhone 到 App Store 裝 <b>Bark</b>，打開後允許通知。"))
+        lay.addWidget(house_label("<b>2.</b> 在 Bark 首頁按「复制」右邊的小箭頭，選「<b>复制Key</b>（Copy Key）」，傳到這台電腦貼在這裡："))
+        self.key = QLineEdit()
+        lay.addWidget(self.key)
+        lay.addWidget(house_label("<b>3.</b> 在 Bark 首頁按「<b>加密设置</b>（Encryption Settings）」，在 <b>Key</b> 打下面這 16 個字"
+                                  "（中間沒有空格），其他不用改，再按「<b>完成</b>（Done）」："))
+        self.pw = house_label("", 22)
+        self.pw.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.eye, self.renew = secondary(QPushButton("顯示")), secondary(QPushButton("換一組"))
+        for b in (self.eye, self.renew):
+            b.setStyleSheet(b.styleSheet() + "QPushButton { padding: 4px 12px; font-size: 13px; }")
+        self.eye.clicked.connect(self.toggle_pw)
+        self.renew.clicked.connect(self.new_pw)
+        row = QHBoxLayout()
+        row.setContentsMargins(18, 0, 0, 0)
+        row.addWidget(self.pw, 1)
+        row.addWidget(self.eye)
+        row.addWidget(self.renew)
+        lay.addLayout(row)
+        lay.addWidget(house_label("<b>4.</b> 按「傳測試通知」，手機跳出「寵物連上你的手機了」就完成。"))
+        self.on = QCheckBox("買進、賣出時通知我")
+        self.weekly = QCheckBox("每週六早上傳一則小報告（沒收到就知道寵物停了）")
+        for cb, k in ((self.on, "phone_notify"), (self.weekly, "phone_weekly")):
+            cb.setChecked(bool(S[k]) and (k != "phone_notify" or self.phone.started()))
+            cb.setStyleSheet("QCheckBox { font-size: 14px; }")
+            lay.addWidget(cb)
+        self.on.clicked.connect(self.turn)
+        self.weekly.clicked.connect(self.turn_weekly)
+        self.status = house_label("", 13, "#5A3A2E")
+        lay.addWidget(self.status)
+        note = house_label("電腦要開著、寵物有在跑才會馬上通知（螢幕關掉、鎖定都沒關係，睡眠不行）。只傳時間、股票、價格、股數、賺賠和基金金額，"
+                           "先加密才送到 Bark（api.day.app）。代碼和密碼只存在這台電腦的 phone_token.json。", 11, "#A08878")
+        if small:
+            note.deleteLater()
+        else:
+            lay.addWidget(note)
+        self.go, self.off, close = QPushButton("傳測試通知"), secondary(QPushButton("取消連結")), secondary(QPushButton("關閉"))
+        self.go.clicked.connect(self.test)
+        self.off.clicked.connect(self.unlink)
+        close.clicked.connect(self.reject)
+        button_row(lay, self.go, self.off, close)
+        pet.phone_worker.done.connect(self.on_done)
+        self.refresh()
+
+    def say(self, text):
+        self.status.setText(text)
+        card = self.status.parentWidget()                        # 重新算高度（adjustSize 最高只給螢幕的 2/3，小螢幕會切到字）
+        card.layout().activate()
+        card.updateGeometry()
+        self.layout().activate()
+        self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
+
+    def refresh(self):
+        key, pw = self.phone.d["key"], self.phone.password()
+        self.key.setPlaceholderText(f"已經存好了（{key[:4]}…{key[-3:]}），換手機才要再貼" if key else "貼上代碼（貼整串網址也可以）")
+        self.pw.setText("<span style=\"font-family:Consolas,'DejaVu Sans Mono',monospace;\">" + "".join(     # 4 個字換一次顏色：好對照，又不會多打空格
+            f"<span style='color:{'#C0601A' if i % 8 else '#3F6FA8'};'>{pw[i:i + 4] if self.show_pw else '••••'}</span>"
+            for i in range(0, 16, 4)) + "</span>")
+        self.eye.setVisible(not self.show_pw)
+        self.off.setVisible(bool(key))
+        self.say("現在：" + html.escape(self.phone.status(bool(S["phone_notify"]))))
+
+    def toggle_pw(self):
+        self.show_pw = True
+        self.refresh()
+
+    def new_pw(self):
+        self.phone.password(new=True)
+        self.show_pw = True
+        self.refresh()
+        self.say("換好了：手機上 Bark 的「加密设置」也要改成這一組，改好再傳一次測試通知")
+
+    def test(self):
+        text = self.key.text().strip()
+        why = self.phone.set_key(text) if text else "" if self.phone.d["key"] else "none"
+        if why:
+            self.say(self.KEY_HELP.get(why, "先把 Bark 的代碼貼到第 2 步的格子裡"))
+            return False
+        if not self.pet.phone_worker.start(phone_push.test_message(self.pet.house.view)):
+            self.say("還在傳上一則，等幾秒再按一次")
+            return False
+        self.key.clear()
+        self.refresh()
+        self.go.setEnabled(False)
+        self.say("傳送中…")
+        return True
+
+    def on_done(self, r):
+        try:
+            if not r["test"]:
+                return self.refresh()
+            self.go.setEnabled(True)
+            if not r["ok"]:
+                return self.say("傳不出去：" + phone_push.WHY[r["why"]])
+            if not self.on.isChecked():                          # 第一次測試成功：直接打開
+                self.on.setChecked(True)
+                self.turn(True)
+            self.say("已經送出去了！手機跳出「寵物連上你的手機了」就完成，之後買進、賣出會自動通知。<br>"
+                     "手機寫的是 <b>Decryption Failed</b> 的話，是第 3 步的 16 個字沒打對，改好再傳一次。")
+        except RuntimeError:                                     # 視窗已經關掉了
+            pass
+
+    def turn(self, on):
+        if on and not self.phone.ready():
+            self.on.setChecked(False)
+            return self.say("先照上面的步驟設定，按「傳測試通知」成功以後會自動打開")
+        if on:
+            self.phone.begin(self.pet.house.view)                # 以前的買賣不用再傳，從現在開始
+        save_setting("phone_notify", bool(on))
+        self.refresh()
+
+    def turn_weekly(self, on):
+        save_setting("phone_weekly", bool(on))
+        if on:
+            self.phone.skip_weeks(self.pet.house.view)
+
+    def unlink(self):
+        self.phone.forget()
+        save_setting("phone_notify", False)
+        self.accept()
+        self.pet.speak("手機通知取消了，代碼和密碼都從這台電腦刪掉了", 6)
+
+
 def add_house_menu(menu, pet):
     hm = menu.addMenu("寵物買房基金（模擬股票）")
     a = QAction("打開買房基金（蓋房子進度）", hm)
@@ -7911,6 +8092,10 @@ def add_house_menu(menu, pet):
     k = QAction("線索（模型看什麼挑股票）", hm)
     k.triggered.connect(lambda: show_dialog(ClueDialog(pet)))
     hm.addAction(k)
+    on = bool(S["phone_notify"]) and pet.phone.started()
+    ph = QAction(f"手機通知（iPhone）：{'傳不出去' if on and pet.phone.d['fail'] else '開著' if on else '關著'}", hm)
+    ph.triggered.connect(lambda: show_dialog(PhoneDialog(pet)))
+    hm.addAction(ph)
     sm = hm.addMenu("使用的賣法")
     grp = QActionGroup(sm)
     cur = str(S.get("house_strategy") or "auto")
@@ -8020,6 +8205,9 @@ class Pet(QWidget):
         self.house = house_fund.HouseFund(HOUSE_DIR, house_cfg)   # 寵物買房基金（模擬股票交易遊戲）
         self.house_worker = HouseWorker(self.house, self)
         self.house_worker.events.connect(self.on_house_events)
+        self.phone = phone_push.Phone(PHONE_FILE)                 # 手機通知（買賣時用 Bark 傳到 iPhone）
+        self.phone_worker = PhoneWorker(self.phone, lambda: self.house.view, self)
+        self.phone_worker.done.connect(self.on_phone_done)
         self.house_q, self.house_ui, self.house_fx = [], False, None
 
         geo = self.screen_geo()
@@ -8604,6 +8792,16 @@ class Pet(QWidget):
                 self.speak(("買房基金換成新玩法（寵物自己決定什麼時候賣），進度歸零，從 1,000 元重新開始！"
                             if e.get("why") == "upgrade" else "買房基金歸零了，從 1,000 元重新開始蓋房子！") + "\n點我看",
                            15, on_click=lambda: show_dialog(HouseDialog(self)))
+
+        self.phone_worker.tick()                                   # 有買賣的話馬上傳到手機（沒打開就什麼都不做）
+
+    def on_phone_done(self, r):
+        """手機通知傳完了：成功就安靜；一直傳不出去才在電腦上說（一天最多一次）"""
+        if r["ok"] or r["test"] or self.hatch or self.fs_hidden:
+            return
+        why = self.phone.should_tell()
+        if why:
+            self.speak(f"手機通知傳不出去：{why}\n點我看設定", 20, on_click=lambda: show_dialog(PhoneDialog(self)))
 
     def house_push(self, fn):
         self.house_q.append(fn)
@@ -13007,6 +13205,9 @@ def main():
         h_timer = QTimer(app)
         h_timer.timeout.connect(pet.house_worker.check)
         h_timer.start(60 * 1000)
+        p_timer = QTimer(app)                                    # 手機通知：上次沒傳成功的、每週小報告（沒打開就什麼都不做）
+        p_timer.timeout.connect(pet.phone_worker.tick)
+        p_timer.start(30 * 1000)
 
     # 每 30 分鐘的禮物、每天的日語單字
     if os.environ.get("DESKTOPPET_NO_TIMERS") != "1":

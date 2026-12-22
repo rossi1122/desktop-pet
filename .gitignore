@@ -7,4 +7,6 @@ __pycache__/
 say.txt
 spotify_token.json
 youtube_token.json
+phone_token.json
+phone_token.tmp
 house_fund/

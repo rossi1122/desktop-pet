@@ -17,7 +17,7 @@ def check(cond, msg):
     if not cond:
         errors.append(msg)
 
-for f in ("desktop_pet.py", "launcher.pyw", "house_fund.py"):
+for f in ("desktop_pet.py", "launcher.pyw", "house_fund.py", "phone_push.py"):
     py_compile.compile(str(ROOT / f), doraise=True)
 
 info = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
@@ -34,6 +34,16 @@ import desktop_pet as d
 from PySide6.QtWidgets import QApplication
 import tempfile as _tf_top
 d.HOUSE_DIR = Path(_tf_top.mkdtemp(prefix="house-test-"))     # 測試不能動到真的買房基金存檔
+d.PHONE_FILE = d.HOUSE_DIR / "phone_token.json"               # 也不能動到真的手機通知代碼
+_real_push = d.phone_push.http_post
+
+
+def _no_push(data, timeout=15):                                # 沒有換成假的 Bark 就傳通知 = 測試失敗（不能真的連網）
+    errors.append("測試時不能真的傳手機通知")
+    raise OSError("測試時不連網")
+
+
+d.phone_push.HTTP = _no_push
 # 節日看的是真的日期、電量和網路看的是真的電腦：先關掉，不然聖誕週或筆電沒電時跑測試會多說話（v1.22.0 的測試再用假的）
 d.save_setting("holiday_enabled", False)
 _real_battery, _real_net = d.battery_status, d.net_online
@@ -5080,6 +5090,350 @@ cat30 = {x["id"]: x for x in json.loads((d.SPRITE_DIR / "accessories" / "catalog
 new30 = ("sprout_hat", "bandana", "headlamp", "star_clip", "monocle", "heart_glasses", "knit_scarf", "pearl_necklace", "tea_mug", "hiking_pole")
 check(all(k in cat30 and cat30[k]["added"] == "2026-12-22" and (d.SPRITE_DIR / "accessories" / f"{k}.png").exists() for k in new30), "新配件不齊")
 check(len({cat30[k]["name"] for k in cat30}) == len(cat30), "配件名字重複")
+
+# v1.39 手機通知：買房基金買進、賣出時用 Bark 傳到 iPhone（內容加密；這裡用假的 Bark 和假的手機，不連網）
+import base64 as _b39
+import phone_push as pp
+check("phone_token.json" in d.PROTECTED and "phone_token.json" in (ROOT / ".gitignore").read_text(encoding="utf-8"),
+      "手機通知的代碼和密碼只能放本機：更新不能蓋掉、也不能 commit")
+check(d.DEFAULT_SETTINGS["phone_notify"] is False and d.DEFAULT_SETTINGS["phone_weekly"] is True, "手機通知預設要關著，使用者自己打開才連網")
+check(pp.BARK_URL == "https://api.day.app/push" and pp.http_post is _real_push, "只能連 Bark 官方的伺服器（使用者只同意這個網站）")
+
+# 加密：美國標準局 FIPS-197 C.1、SP 800-38A F.2.1，和 Bark 官方說明的範例（docs/encryption.md）
+hx39 = bytes.fromhex
+check(pp._block(pp._round_keys(hx39("000102030405060708090a0b0c0d0e0f")), hx39("00112233445566778899aabbccddeeff")).hex() == "69c4e0d86a7b0430d8cdb78070b4c55a",
+      "AES 算錯了（FIPS-197 C.1）")
+check(pp.aes_cbc(hx39("2b7e151628aed2a6abf7158809cf4f3c"), hx39("000102030405060708090a0b0c0d0e0f"), hx39(
+    "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710")).hex()[:128]
+    == "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7",
+    "AES-CBC 算錯了（SP 800-38A F.2.1）")
+check([len(pp.aes_cbc(b"k" * 16, b"i" * 16, b"x" * n)) for n in (0, 15, 16, 17, 32)] == [16, 16, 32, 32, 48], "PKCS7：剛好 16 的倍數也要多補一塊，不然手機會解錯")
+check(_b39.b64encode(pp.aes_cbc(b"1234567890123456", b"1234567890123456", b'{"body": "test", "sound": "birdsong"}')).decode()
+      == "+aPt5cwN9GbTLLSFri60l3h1X00u/9j1FENfWiTxhNHVLGU+XoJ15JJG5W/d/yf0", "跟 Bark 官方說明的加密範例對不起來，手機會解不開")
+
+
+def _mul39(a, b):
+    r = 0
+    while b:
+        r, a, b = r ^ (a if b & 1 else 0), ((a << 1) ^ (0x11B if a & 0x80 else 0)) & 0xFF, b >> 1
+    return r
+
+
+INV39 = {v: i for i, v in enumerate(pp.SBOX)}
+MUL39 = {k: [_mul39(x, k) for x in range(256)] for k in (9, 11, 13, 14)}
+
+
+def phone39(pk, pw):
+    """假的手機：照 Bark 的方法用密碼解開（解不開會丟出例外 = 手機顯示 Decryption Failed）"""
+    keys, raw = pp._round_keys(pw.encode("ascii")), _b39.b64decode(pk["ciphertext"], validate=True)
+    prev, out = pk["iv"].encode("ascii"), b""
+    for i in range(0, len(raw), 16):
+        x = [a ^ b for a, b in zip(raw[i:i + 16], keys[10])]
+        for r in range(9, -1, -1):
+            x = [INV39[x[(j - 4 * (j % 4)) % 16]] for j in range(16)]
+            x = [a ^ b for a, b in zip(x, keys[r])]
+            if r:
+                x = [MUL39[14][x[c + k]] ^ MUL39[11][x[c + (k + 1) % 4]] ^ MUL39[13][x[c + (k + 2) % 4]] ^ MUL39[9][x[c + (k + 3) % 4]]
+                     for c in range(0, 16, 4) for k in range(4)]
+        out, prev = out + bytes(a ^ b for a, b in zip(x, prev)), raw[i:i + 16]
+    if not 1 <= out[-1] <= 16 or not out.endswith(bytes([out[-1]]) * out[-1]):
+        raise ValueError("解不開")
+    return json.loads(out[:-out[-1]].decode("utf-8"))
+
+
+got39, bark39, gate39 = [], ["ok"], _th37.Event()
+
+
+def server39(data, timeout=15):
+    """假的 Bark 伺服器（回應的樣子照 bark-server 的原始碼）"""
+    got39.append(json.loads(json.dumps(data)))
+    if bark39[0] == "down":
+        raise d.urllib.error.URLError("timed out")
+    if bark39[0] == "weird":
+        raise pp.http.client.BadStatusLine("??")
+    if bark39[0] == "slow":                                        # 等測試說可以才回應
+        gate39.wait(10)
+    return {"ok": (200, b'{"code":200,"message":"success","timestamp":1797966245}'),
+            "wall": (200, b"<html>This site is blocked</html>"), "slow": (200, b"<html>This site is blocked</html>"),    # 學校的網路換成擋網站的頁面
+            "key": (400, b'{"code":400,"message":"failed to get device token: failed to get [x] device token from database"}'),
+            "gone": (500, b'{"code":500,"message":"push failed: Unregistered"}'), "busy": (429, b""), "404": (404, b"<html>404</html>"),
+            "500": (502, b"<html>Bad Gateway</html>")}[bark39[0]]
+
+
+pp.HTTP = server39
+for t39, want39 in (("https://api.day.app/aB3dEfGh1jKmNpQrStUvWx", "aB3dEfGh1jKmNpQrStUvWx"), ("  aB3dEfGh1jKmNpQrStUvWx\n", "aB3dEfGh1jKmNpQrStUvWx"),
+                    ("api.day.app/aB3dEfGh1jKmNpQrStUvWx/", "aB3dEfGh1jKmNpQrStUvWx"),
+                    ("curl -X GET 'https://api.day.app/aB3dEfGh1jKmNpQrStUvWx/title/body?group=example&ttl=600'", "aB3dEfGh1jKmNpQrStUvWx"),
+                    ('curl -X POST https://api.day.app/aB3dEfGh1jKmNpQrStUvWx \\\n  -d "title=title"', "aB3dEfGh1jKmNpQrStUvWx"),
+                    ('curl -X POST https://api.day.app/push \\\n -d \'{\n "device_key": "aB3dEfGh1jKmNpQrStUvWx",\n "title": "title"}\'', "aB3dEfGh1jKmNpQrStUvWx")):
+    check(pp.read_key(t39) == (want39, ""), f"Bark 複製的東西看不懂：{t39!r} → {pp.read_key(t39)}")
+check([pp.read_key(x)[1] for x in ("", "買進", "abc", "https://bark.example.com/aB3dEfGh1jKmNpQrStUvWx", "https://api.day.app/", "https://api.day.app/YOUR_KEY/title/body")]
+      == ["format", "format", "format", "server", "format", "empty"], "貼錯東西要說得出原因，也不能連到別的伺服器")
+pws39 = [pp.new_password() for _ in range(300)]
+check(all(len(x) == 16 and x[0].isdigit() and not set(x) & set("01ilo") and x == x.lower() and not d.re.search("[a-z]{4}", x) for x in pws39) and len(set(pws39)) == 300,
+      "密碼要 16 個字、數字開頭、沒有容易看錯的字、英文不能連續太多（iPhone 會自動改字）")
+
+# 買房基金的存檔 → 通知的文字
+P39 = d.HOUSE_DIR / "phone39.json"
+ph39, T39 = pp.Phone(P39), lambda *a: hf.datetime.datetime(*a, tzinfo=hf.TW_TZ)
+check(not ph39.ready() and ph39.next_message({"trades": [], "pos": None, "cash": 1000.0}, T39(2026, 12, 23, 11, 0)) is None, "還沒設定不能有通知")
+pw39 = ph39.password()
+check(ph39.set_key("https://api.day.app/aB3dEfGh1jKmNpQrStUvWx") == "" and ph39.ready() and pp.Phone(P39).password() == pw39, "代碼和密碼要存起來，關掉再開還是同一組")
+b39 = lambda day, hm, code, name, price, sh, cost, **k: dict({"date": day, "time": hm, "code": code, "name": name, "price": price, "shares": sh, "cost": cost,
+                                                             "est": False, "round": 1, "held": 0}, **k)
+s39 = lambda pos, day, hm, price, pnl, **k: dict(pos, sell_date=day, sell_time=hm, sell_price=price, pnl=pnl, pnl_pct=pnl / pos["cost"], **dict({"sell_est": False}, **k))
+A39 = b39("20261223", "11:01", "1234", "範例電子", 46.5, 21, 978.48)
+B39 = b39("20270312", "11:01", "5678", "範例二號*", 48.5, 22, 1069.1)
+old39 = s39(b39("20261201", "11:00", "4321", "舊的股票", 20.0, 40, 801.8), "20261222", "10:01", 21.0, 30.0)
+view39 = lambda trades, pos, cash, **k: dict({"trades": trades, "pos": pos, "cash": cash, "round": 1, "reports": {}, "goal_done": "", "last_hold": None}, **k)
+ph39.begin(view39([old39], None, 1000.0, reports={"2026-W51": {}}))
+check(ph39.pending(view39([old39], None, 1000.0)) == [] and ph39.d["week"] == "2026-W51", "打開通知以前的買賣和報告不用再傳")
+
+
+def push39(v, *when, weekly=True):
+    """現在該傳的傳出去 → 手機看到的（沒有就 None）"""
+    msg = ph39.next_message(v, T39(*when), weekly)
+    if msg is None:
+        return None
+    n = len(got39)
+    ok = ph39.send(msg, T39(*when))
+    return dict(phone39(got39[-1], pw39), ok=ok, pk=got39[-1]) if len(got39) == n + 1 else None
+
+
+v39 = view39([old39], A39, 21.52)
+m39 = push39(v39, 2026, 12, 23, 11, 1)
+check(m39 and m39["ok"] == (True, "") and m39["title"] == "買進 1234 範例電子" and m39["body"].split("\n") ==
+      ["12/23 11:01 成交 46.50 元 × 21 股", "共花 978 元，現金剩 22 元", "模擬交易遊戲，不是投資建議"]
+      and m39["level"] == "timeSensitive" and m39["group"] == "寵物買房基金", f"買進通知要有時間、股票、成交價、股數：{m39}")
+raw39 = _b39.b64decode(m39["pk"]["ciphertext"]) + json.dumps(m39["pk"], ensure_ascii=False).encode("utf-8")
+check(set(m39["pk"]) == {"device_key", "id", "body", "ciphertext", "iv"} and m39["pk"]["body"] == "寵物傳來一則加密通知" and d.re.fullmatch("[0-9a-f]{32}", m39["pk"]["id"])
+      and not any(x.encode("utf-8") in raw39 for x in ("1234 範例電子", "範例", "買進", "成交", "模擬", "title", pw39)), f"沒有加密的部分不能看得出買賣內容：{m39['pk']}")
+check(push39(v39, 2026, 12, 23, 11, 2) is None and pp.Phone(P39).pending(v39) == [], "同一筆只能傳一次（重新開程式也一樣）")
+try:
+    phone39(got39[-1], pws39[0]); check(False, "密碼不對時手機不應該解得開")
+except ValueError:                                              # 解不開、不是 UTF-8、不是 JSON 都是 ValueError
+    pass
+check(len({pp.seal(pw39, {"body": "一樣"})[0] for _ in range(20)}) == 20, "同樣的內容每次加密出來要不一樣")
+S39 = s39(A39, "20270312", "10:01", 51.2, 91.65)
+m39 = push39(view39([old39, S39], None, 1091.65), 2027, 3, 12, 10, 1)
+check(m39 and m39["title"] == "賣出 1234 範例電子" and m39["body"].split("\n")[:2] == ["3/12 10:01 成交 51.20 元 × 21 股", "賺 92 元（+9.4%），基金現在 1,092 元"],
+      f"賣出通知要有時間、股票、成交價、股數、賺賠：{m39}")
+v39 = view39([old39, S39], B39, 22.55)
+m39 = push39(v39, 2027, 3, 12, 11, 1)
+check(m39 and m39["title"] == "買進 5678 範例二號*" and "今天 10:01 賣出 1234 範例電子，賺 92 元（+9.4%）" in m39["body"] and "現金剩 23 元" in m39["body"],
+      f"同一天先賣再買：買進那則要順便寫賣出的結果：{m39}")
+# 賠錢、配息、減資、賠光重來、達成目標
+ev39 = lambda t, **k: pp.trade_message(view39([t], None, 900.0, **k), pp.events(view39([t], None, 900.0))[1:])["body"]
+check("賠 78 元（-8.0%），基金現在 900 元" in ev39(s39(A39, "20270312", "10:01", 42.8, -78.2)) and "賺 35 元（+3.6%），含股息 12 元" in ev39(s39(A39, "20270312", "10:01", 47.6, 35.0, dividend=12.0))
+      and "× 10.5 股" in ev39(s39(A39, "20270312", "10:01", 97.0, 35.0, adj=0.5)) and "不賺不賠，" in ev39(s39(A39, "20270312", "10:01", 46.7, 0.2)), "賠錢、股息、減資、不賺不賠的寫法不對")
+check("第 2 輪從 1,000 元重新開始" in ev39(s39(A39, "20270312", "10:01", 3.0, -910.0), round=2) and "達成目標" in ev39(S39, goal_done="20270312") and "達成目標" not in ev39(S39), "賠光重來、達成目標要說一聲")
+# 電腦沒開：好幾筆合成一則、寫明是估計價；很多筆也不能超過 Apple 的 4 KB
+C39 = s39(B39, "20270601", "10:00", 50.0, 33.0, sell_est=True)
+D39 = b39("20270601", "11:00", "9012", "範例三號", 30.0, 36, 1082.2, est=True)
+v39 = view39([old39, S39, C39], D39, 8.0)
+m39 = push39(v39, 2027, 6, 3, 9, 30)
+check(m39 and m39["title"] == "賣出 5678 範例二號*、買進 9012 範例三號" and "6/1 10:00 賣出 5678 範例二號*　50.00 元 × 22 股，賺 33 元" in m39["body"]
+      and "6/1 11:00 買進 9012 範例三號　30.00 元 × 36 股" in m39["body"] and "估計" in m39["body"] and m39["level"] == "active" and ph39.pending(v39) == [], f"補做的要合成一則、寫明估計價：{m39}")
+many39 = [s39(b39(f"202801{i:02d}", "11:00", f"{6000 + i}", "名字很長的公司＊", 1234.5, 21, 25925.0, est=True), f"202801{i + 1:02d}", "10:00", 1240.0, 123.0, sell_est=True) for i in range(1, 28)]
+m39 = push39(view39([old39, S39, C39, dict(D39, sell_date="20271231", sell_time="10:00", sell_price=31.0, pnl=5.0, pnl_pct=0.005)] + many39, None, 1500.0), 2028, 2, 1, 9, 0)
+size39 = len(json.dumps(dict(m39["pk"], aps={"alert": {"title": "", "subtitle": "", "body": pp.OUTER}, "sound": "1107", "mutable-content": 1, "category": "myNotificationCategory"})))
+check(m39["title"] == "55 筆買賣" and "更早的 47 筆" in m39["body"] and m39["body"].count("名字很長") == 8 and size39 < 3000, f"補很多筆時只寫最近幾筆，不能超過 4 KB：{size39}")
+# 賣出太晚（13:25 以後），買進是之後補做的：時間比較早也不能漏掉
+E39 = s39(D39, "20280301", "13:27", 31.0, 5.0)
+ph39.begin(view39([E39], None, 1500.0))
+check([e["kind"] for e in ph39.pending(view39([E39], b39("20280301", "11:00", "2222", "補買的", 30.0, 9, 271.0, est=True), 1229.0))] == ["buy"], "賣得比較晚、買進後來才補做的時候，買進通知不能漏掉")
+# 歸零重新開始：舊的不見了，新的照樣通知
+check([e["t"]["code"] for e in ph39.pending(view39([], b39("20280302", "11:00", "3333", "新的一局", 30.0, 9, 271.0), 729.0))] == ["3333"]
+      and ph39.pending(view39([], None, 1000.0)) == [], "歸零重新開始以後，新的買賣要通知、舊的不用")
+# 半夜不吵人；每週小報告星期六 10 點以後
+rep39 = {"2028-W09": {}, "2028-W10": {}}
+v39 = view39([dict(E39, sell_date="20280308", sell_time="10:01")], b39("20280308", "11:01", "3333", "新的一局", 30.0, 9, 271.0, held=3), 1229.0, reports=rep39,
+             last_hold={"date": "20280310", "chg": 0.045, "pos": {"code": "3333", "date": "20280308"}})
+check([bool(ph39.next_message(v39, T39(2028, 3, 11, h, 59 if h == 7 else 0))) for h in (0, 3, 7, 8, 21, 22, 23)] == [False, False, False, True, True, False, False], "晚上 10 點到早上 8 點不能吵人")
+ph39.begin(v39); ph39.d["week"] = "2028-W09"
+check(push39(v39, 2028, 3, 11, 9, 59) is None and push39(v39, 2028, 3, 11, 10, 0, weekly=False) is None, "每週小報告要星期六 10 點以後，而且可以關掉")
+m39 = push39(v39, 2028, 3, 11, 10, 0)
+check(m39 and m39["title"] == "每週小報告：基金 1,500 元" and m39["body"].split("\n") == ["3/6～3/10 賣出 1 筆，賺 5 元", "手上 3333 新的一局 9 股，抱了 3 天（3/10 看是 +4.5%）", "模擬交易遊戲，不是投資建議"]
+      and push39(v39, 2028, 3, 11, 10, 1) is None, f"每週小報告的內容不對：{m39}")
+check("沒有賣出\n手上沒有股票" in pp.week_message(view39([], None, 1000.0, reports=rep39), "2028-W10")["body"], "沒有買賣的那一週也要報平安")
+
+# 傳不出去：等一下再試、越等越久；同一則重傳會蓋掉原本那一則；成功以後才算傳過
+v39 = view39([], b39("20280401", "11:01", "7777", "斷線測試", 30.0, 9, 271.0), 729.0)
+ph39.begin(view39([], None, 1000.0)); t39 = T39(2028, 4, 3, 11, 1); bark39[0] = "down"; ids39, wait39 = [], []
+for _ in range(9):
+    msg39 = ph39.next_message(v39, t39)
+    check(msg39 is not None and ph39.send(msg39, t39) == (False, "net"), "斷線時要回報連不到")
+    ids39.append(got39[-1]["id"]); k39 = 0
+    while ph39.next_message(v39, t39) is None and k39 < 400:
+        t39 += hf.datetime.timedelta(minutes=1); k39 += 1
+        if t39.hour >= 22:                                         # 晚上不傳：跳到隔天早上繼續算
+            break
+    wait39.append(k39)
+check(wait39 == [1, 2, 5, 10, 20, 30, 60, 60, 60] and len(set(ids39)) == 1, f"重試要越等越久、同一則要用同一個 id：{wait39}")
+check(pp.Phone(P39).d["fail"]["n"] == 9 and pp.Phone(P39).next_message(v39, t39 - hf.datetime.timedelta(minutes=5)) is None, "重新開程式也要記得等一下再試")
+bark39[0] = "ok"
+m39 = push39(v39, *t39.timetuple()[:5])
+check(m39 and m39["ok"][0] and "7777" in m39["title"] and ph39.d["fail"] is None and push39(v39, *t39.timetuple()[:5]) is None, "網路好了要補傳，而且只傳一次")
+for mode39, want39 in (("wall", "net"), ("weird", "net"), ("key", "key"), ("gone", "key"), ("busy", "busy"), ("500", "server"), ("404", "net")):
+    bark39[0] = mode39
+    check(ph39.send(pp.test_message(None)) == (False, want39) and ph39.d["fail"] is None, f"Bark 回應 {mode39} 應該判斷成 {want39}（測試通知失敗不影響之後的買賣通知）")
+# 電腦上什麼時候說：斷線連續 3 次、代碼不對馬上說，一天最多一次
+ph39.begin(view39([], None, 1000.0)); t39 = T39(2028, 4, 4, 11, 1); bark39[0] = "down"; tell39 = []
+for i in range(5):
+    ph39.send(ph39.next_message(v39, t39 + hf.datetime.timedelta(hours=i)) or {}, t39 + hf.datetime.timedelta(hours=i))
+    tell39.append(bool(ph39.should_tell(t39)))
+check(tell39 == [False, False, True, False, False] and ph39.should_tell(t39 + hf.datetime.timedelta(days=1)), f"斷線要連續 3 次才在電腦上說、一天一次：{tell39}")
+ph39.begin(view39([], None, 1000.0)); bark39[0] = "key"; ph39.send(ph39.next_message(v39, t39), t39)
+check("不認得" in ph39.should_tell(t39) and ph39.next_message(v39, t39 + hf.datetime.timedelta(hours=5)) is None and "傳不出去" in ph39.status(True)
+      and ph39.set_key("NewKeyNewKeyNewKey1234") == "" and ph39.next_message(v39, t39) is not None, "代碼不對要馬上說、隔很久才再試；換了新代碼要馬上再試")
+bark39[0] = "ok"
+# 存檔壞掉、取消連結
+P39.write_text("{壞掉", encoding="utf-8")
+check(not pp.Phone(P39).ready(), "設定檔壞掉要當成還沒設定，不能當掉")
+P39.write_text(json.dumps({"key": 5, "password": None, "mark": [], "fail": {"n": "x"}}), encoding="utf-8")
+check(pp.Phone(P39).d == {"key": "", "password": "", "mark": None, "week": "", "ok": "", "fail": None}, "設定檔的格式怪怪的要用預設值")
+P39.write_text(json.dumps({"key": "aB3dEfGh1jKmNpQrStUvWx", "password": pw39, "ok": "昨天下午三點半真的有送到手機了喔", "fail": {"n": 1, "next": 1e99, "why": "net"}}), encoding="utf-8")
+bad39 = pp.Phone(P39)
+check(bad39.ready() and bad39.status(True) == "開著" and not bad39.started() and bad39.next_message(v39, t39) is None, "設定檔被改壞也要能打開；沒有記錄從哪一筆開始就不能把以前的買賣全部傳出去")
+ph39.save(); ph39.forget()
+check(not P39.exists() and not ph39.ready() and ph39.next_message(v39, t39) is None and ph39.send(pp.test_message(None)) == (False, "key"), "取消連結要刪掉代碼和密碼")
+
+ph39 = pp.Phone(P39); ph39.password(); ph39.set_key("aB3dEfGh1jKmNpQrStUvWx")
+pp.HTTP = lambda data, timeout=15: (ph39.forget(), server39(data))[1]
+check(ph39.send(pp.test_message(None))[0] and not P39.exists(), "傳到一半取消連結：不能又把設定檔寫回來")
+pp.HTTP = server39
+
+# 真的連線那一段：網址、JSON、錯誤代碼（把 urlopen 換成假的）
+_uo39, req39 = pp.urllib.request.urlopen, []
+
+
+class Resp39:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self, n=-1):
+        return b'{"code":200}'
+
+
+pp.urllib.request.urlopen = lambda req, timeout=0: (req39.append((req, timeout)), Resp39())[1]
+check(pp.http_post({"device_key": "k", "body": "寵物"}) == (200, b'{"code":200}'), "http_post 回應不對")
+r39 = req39[0][0]
+check(r39.full_url == "https://api.day.app/push" and r39.get_method() == "POST" and json.loads(r39.data.decode("utf-8")) == {"device_key": "k", "body": "寵物"}
+      and r39.get_header("Content-type").startswith("application/json") and 0 < req39[0][1] <= 30, "傳給 Bark 的格式不對")
+
+
+def fail39(req, timeout=0):
+    raise d.urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, __import__("io").BytesIO(b'{"code":400,"message":"device key is empty"}'))
+
+
+pp.urllib.request.urlopen = fail39
+check(pp.read_answer(*pp.http_post({})) == "key", "Bark 回 400 要讀得出原因")
+pp.urllib.request.urlopen = _uo39
+
+# 真的買房基金存檔（前面 v1.37 測試玩出來的）：欄位要對得上
+vw39 = h37.view
+n39 = 2 * len(vw39["trades"]) + bool(vw39["pos"])
+e39 = pp.events(vw39)
+check(len(e39) == n39 >= 3 and [e["key"][:14] for e in e39] == sorted(e["key"][:14] for e in e39) and len({e["key"] for e in e39}) == n39, "買賣紀錄的順序不對或重複")
+for e in e39:
+    m39 = pp.trade_message(vw39, [e])
+    check(m39["title"][3:] == f"{e['t']['code']} {e['t']['name']}" and "成交" in m39["body"] and "不是投資建議" in m39["body"], f"真的存檔做不出通知：{m39}")
+
+for wk39 in vw39["reports"]:
+    m39 = pp.week_message(vw39, wk39)
+    check("每週小報告：基金" in m39["title"] and ("賣出" in m39["body"]) and "手上" in m39["body"], f"真的存檔做不出每週小報告：{m39}")
+check(len(vw39["reports"]) >= 1, "測試的存檔裡要有每週報告")
+
+# 畫面：選單 → 設定視窗 → 貼代碼 → 測試通知 → 自動打開 → 買賣時真的傳
+def wait39():
+    t_end = d.time.time() + 10
+    while pet.phone_worker.busy and d.time.time() < t_end:
+        app.processEvents(); d.time.sleep(0.005)
+    app.processEvents(); app.processEvents()
+
+
+house39, pet.house = pet.house, h37
+got39.clear()
+menu39 = d.build_menu(pet)
+hm39 = next(a.menu() for a in menu39.actions() if a.text() == "寵物買房基金（模擬股票）")
+ph_act39 = next(a for a in hm39.actions() if a.text().startswith("手機通知"))
+check(ph_act39.text() == "手機通知（iPhone）：關著" and pet.phone_worker.tick() is False, "手機通知一開始要關著")
+ph_act39.trigger(); app.processEvents()
+dg39 = next(w for w in d._OPEN_WINDOWS if isinstance(w, d.PhoneDialog))
+lb39 = lambda: " ".join(x.text() for x in dg39.findChildren(d.QLabel))
+sec39 = pet.phone.password()
+check(all(x in lb39() for x in ("Bark", "复制Key", "加密设置", "Decryption") if x != "Decryption") and all(sec39[i:i + 4] in dg39.pw.text() for i in range(0, 16, 4))
+      and "還沒設定" in dg39.status.text() and not dg39.on.isChecked() and dg39.weekly.isChecked() and dg39.off.isHidden(), f"設定步驟不完整：{lb39()}")
+check(dg39.test() is False and "第 2 步" in dg39.status.text() and not got39, "沒貼代碼不能傳")
+dg39.on.click()
+check(not dg39.on.isChecked() and not d.S["phone_notify"] and "先照上面的步驟" in dg39.status.text(), "還沒設定好不能打開")
+dg39.key.setText("https://bark.example.com/aB3dEfGh1jKmNpQrStUvWx")
+check(dg39.test() is False and "別的網址" in dg39.status.text() and not got39, "別的伺服器不能連")
+dg39.key.setText("aB3dEfGh1jKmNpQrStUvWx"); bark39[0] = "slow"
+check(dg39.test() is True and not dg39.go.isEnabled() and dg39.test() is False and "還在傳" in dg39.status.text(), "同時只能傳一則")
+gate39.set(); wait39()
+check("連不到 Bark" in dg39.status.text() and not d.S["phone_notify"] and dg39.go.isEnabled(), f"被網路擋住要說清楚：{dg39.status.text()}")
+bark39[0] = "ok"; dg39.go.click(); wait39()
+m39 = phone39(got39[-1], sec39)
+check(got39[-1]["device_key"] == "aB3dEfGh1jKmNpQrStUvWx" and m39["title"] == "寵物連上你的手機了" and "基金" in m39["body"], f"測試通知不對：{m39}")
+check(d.S["phone_notify"] is True and dg39.on.isChecked() and "Decryption Failed" in dg39.status.text() and "aB3d…vWx" in dg39.key.placeholderText()
+      and dg39.key.text() == "" and not dg39.off.isHidden(), "測試成功要自動打開，並說明手機解不開時怎麼辦")
+check(dg39.status.height() >= dg39.status.heightForWidth(dg39.status.width()) and all(x.height() >= x.heightForWidth(x.width()) for x in dg39.findChildren(d.QLabel) if x.wordWrap()),
+      "說明變長以後視窗要跟著變高，不能切到字")
+check(pet.phone_worker.tick() is False and pet.phone.pending(h37.view) == [], "打開以前的買賣不用傳")
+dg39.close()
+dg39 = d.PhoneDialog(pet); dg39.show(); app.processEvents()
+check(sec39[:4] not in dg39.pw.text() and "••••" in dg39.pw.text() and not dg39.eye.isHidden() and "上次送到" in dg39.status.text(), "設定好以後密碼要遮起來")
+dg39.eye.click()
+check(sec39[:4] in dg39.pw.text() and dg39.eye.isHidden(), "按「顯示」要看得到密碼")
+dg39.renew.click()
+check(pet.phone.password() != sec39 and pet.phone.password()[:4] in dg39.pw.text() and "也要改成這一組" in dg39.status.text(), "換一組密碼要提醒手機也要改")
+sec39 = pet.phone.password()
+# 真的從買房基金的事件開始：賣出 → 馬上傳；同一個事件再來一次不能重複
+got39.clear()
+v39 = dict(h37.view, trades=h37.view["trades"] + [s39(b39("20990101", "11:00", "8888", "測試股", 10.0, 9, 91.0), "20990105", "10:01", 12.0, 15.0)], pos=None, cash=1015.0)
+h37.view = v39
+hour39, hf.now_tw = hf.now_tw, lambda: T39(2099, 1, 5, 10, 1)
+d.S["phone_notify"] = False
+pet.on_house_events([]); wait39()
+check(not got39 and pet.phone_worker.tick() is False, "關著的時候有買賣也不能連網")
+d.S["phone_notify"] = True
+pet.on_house_events([]); wait39()
+check(len(got39) == 1 and phone39(got39[0], sec39)["title"] == "2 筆買賣" and "賣出 8888 測試股" in phone39(got39[0], sec39)["body"], f"買房基金有買賣時要馬上傳到手機：{len(got39)}")
+pet.on_house_events([]); wait39()
+check(len(got39) == 1 and pet.phone_worker.tick() is False, "同一筆買賣不能傳兩次")
+h37.view = dict(v39, trades=v39["trades"] + [s39(b39("20990105", "11:01", "9999", "測試二", 10.0, 9, 91.0), "20990106", "10:01", 9.0, -9.5)])
+bark39[0] = "key"; pet.bubble.hide(); pet.phone_worker.tick(); wait39()
+check("手機通知傳不出去" in pet.bubble.text and "不認得這個代碼" in pet.bubble.text and pet.bubble.on_click, "傳不出去要在電腦上說，點了打開設定")
+menu39 = d.build_menu(pet)
+hm39 = next(a.menu() for a in menu39.actions() if a.text() == "寵物買房基金（模擬股票）")
+check(any(a.text() == "手機通知（iPhone）：傳不出去" for a in hm39.actions()), "選單要看得出傳不出去")
+bark39[0] = "ok"
+h37.view, pet.phone.d["fail"] = {"trades": [{"壞掉": 1}], "cash": 1.0}, None
+check(pet.phone_worker.tick() is False and pet.phone_worker.broken and pet.phone_worker.tick() is False, "存檔看不懂時手機通知自己停下來，不能讓寵物當掉")
+pet.phone_worker.broken = False
+# 代碼的檔案被手動刪掉、設定還寫著打開：不能傳；重新設定好以後，也不能把以前的買賣全部傳一次
+h37.view, d.S["phone_notify"] = v39, True
+d.PHONE_FILE.unlink(); pet.phone.d = pet.phone.load(); got39.clear()
+check(pet.phone_worker.tick() is False and pet.phone.status(True) == "還沒設定", "代碼的檔案不見了要當成還沒設定")
+dg39.close()
+dg39 = d.PhoneDialog(pet); dg39.show(); app.processEvents()
+check(not dg39.on.isChecked(), "代碼不見了，「買進、賣出時通知我」不能還打勾")
+dg39.key.setText("aB3dEfGh1jKmNpQrStUvWx"); dg39.go.click(); wait39(); pet.phone_worker.tick(); wait39()
+check(len(got39) == 1 and dg39.on.isChecked() and pet.phone.started(), f"重新設定後只能有測試通知，不能補傳以前的買賣：{len(got39)}")
+dg39.off.click()
+check(not d.PHONE_FILE.exists() and d.S["phone_notify"] is False and not pet.phone.ready(), "取消連結要刪掉代碼和密碼、關掉通知")
+hf.now_tw = hour39
+h37.refresh_view(); pet.house = house39
+pp.HTTP = _no_push
+for w in [w for w in d._OPEN_WINDOWS if isinstance(w, d.PhoneDialog)]:
+    w.close()
+pet.bubble.hide(); app.processEvents()
 
 if st_backup30 is None:
     st_file.unlink(missing_ok=True)
