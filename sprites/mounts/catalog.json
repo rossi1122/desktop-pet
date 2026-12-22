@@ -1,0 +1,31 @@
+[
+ {
+  "id": "chubby_bunny",
+  "name": "圓滾滾大兔",
+  "kind": "ground",
+  "seat": 40,
+  "rider_dx": -6,
+  "rider_scale": 0.7,
+  "added": "2026-12-23",
+  "arrival": "run_in",
+  "arrival_name": "從遠方蹦蹦跳跳跑過來",
+  "desc": "奶油色的胖兔子，背上鋪著藍綠色小毯子。走路一蹦一蹦，載著你慢慢散步。",
+  "ride": 24,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    0
+   ],
+   "move": [
+    0,
+    -3,
+    -5,
+    -2
+   ]
+  }
+ }
+]

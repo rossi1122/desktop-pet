@@ -26,6 +26,9 @@
 | `gift_enabled`、`gift_interval_minutes` | 是否掉禮物、幾分鐘掉一個（預設 30） |
 | `jlpt_enabled`、`jlpt_daily_popup` | 日語單字功能、每天是否掉「單字扭蛋」 |
 | `jlpt_drop_time` | 單字扭蛋幾點掉下來（預設 `"09:00"`） |
+| `mounts_enabled` | 坐騎（預設 `true`）：每天最多送 1 隻坐騎到桌面上，點一下收服就能騎著散步；右鍵 → 坐騎 可以騎上、下來、看坐騎圖鑑 |
+| `postcards_enabled` | 旅行明信片（預設 `true`）：每天傍晚 5 點以後寄一張原創風景明信片，右鍵 → 冒險 → 明信片冊 |
+| `three_things_enabled` | 每日三件事（預設 `true`）：早上提醒寫下今天最重要的 3 件事，傍晚 6 點後問你完成了沒 |
 | `jp_voice` | 日語單字旁邊的「念給我聽」按鈕（Windows 內建的日文語音，不連網；沒有日文語音要先在 Windows 設定新增「日本語」語音） |
 | `word_note` | 單字小抽考：每天下午 2～7 點寵物舉便條考你一個學過的單字（錯題本優先） |
 | `focus_minutes`、`focus_long_minutes` | 專注模式的兩種長度（預設 25、50 分鐘） |

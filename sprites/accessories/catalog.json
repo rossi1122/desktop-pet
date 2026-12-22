@@ -449,5 +449,105 @@
    11
   ],
   "added": "2026-12-22"
+ },
+ {
+  "id": "riding_helmet",
+  "name": "騎乘小頭盔",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "carrot_clip",
+  "name": "紅蘿蔔髮夾",
+  "slot": "head",
+  "pivot": [
+   14,
+   18
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "bunny_ears",
+  "name": "毛絨兔耳髮箍",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "wind_goggles",
+  "name": "防風騎乘眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "star_patch",
+  "name": "星星眼罩",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "saddle_bell",
+  "name": "坐騎鈴鐺項圈",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "travel_cape",
+  "name": "旅行短披肩",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "reins",
+  "name": "小韁繩",
+  "slot": "hand",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "carrot_snack",
+  "name": "大紅蘿蔔",
+  "slot": "hand",
+  "pivot": [
+   15,
+   18
+  ],
+  "added": "2026-12-23"
+ },
+ {
+  "id": "whistle_flag",
+  "name": "旅行小旗",
+  "slot": "hand",
+  "pivot": [
+   11,
+   20
+  ],
+  "added": "2026-12-23"
  }
 ]
