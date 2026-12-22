@@ -2985,7 +2985,8 @@ rep_ev29 = run29(2026, 12, 19, 9, 0)                                     # 星�
 check([e["type"] for e in rep_ev29] == ["report"] and "2026-W51" in h29.state["reports"], f"星期六要產生這週的復盤報告：{rep_ev29}")
 rep29 = h29.state["reports"].get("2026-W51", {})
 check([t for t, _ in rep29.get("sections", [])] == ["一、本週成績", "二、每一筆交易", "三、休息的日子", "四、後見之明",
-                                                   "五、線索檢討", "六、下週調整", "七、策略比較", "八、可以做得更好"], "復盤報告的段落不齊")
+                                                   "五、線索檢討", "六、下週調整", "七、策略比較", "八、模型比較",
+                                                   "九、可以做得更好"], "復盤報告的段落不齊")
 check((dir29 / "reports" / "2026-W51.txt").exists() and "不是投資建議" in (dir29 / "reports" / "2026-W51.txt").read_text(encoding="utf-8"),
       "復盤報告要存成文字檔，而且寫明不是投資建議")
 check(len(h29.state["model"]["log"]) == 2 and h29.state["model"]["log"][-1]["label"] == "2026-W51", "每週要重新學一次")
@@ -3177,8 +3178,8 @@ _sh29.rmtree(dir29, ignore_errors=True)
 # v1.30.0 買房基金：模型自己決定什麼時候賣（每天 10:00 續抱或賣）、5 種策略、每天假裝買前 5 支來比較策略、換策略的門檻、
 # 早盤走勢不偷看下午、v1.29 存檔升級時封存並歸零、手動重新開始、畫面（續抱泡泡、策略卡、策略比較、重新開始）
 import copy as _cp30, threading as _th30
-check(set(hf.STRAT) == {"next", "hold3", "hold5", "score", "guard"} and hf.DEFAULT_CFG["strategy"] == "auto"
-      and d.DEFAULT_SETTINGS.get("house_strategy") == "auto", "要有 5 種賣法，預設讓寵物自己選")
+check(set(hf.STRAT) == {"next", "hold3", "hold5", "score", "guard", "vguard", "switch"} and hf.DEFAULT_CFG["strategy"] == "auto"
+      and d.DEFAULT_SETTINGS.get("house_strategy") == "auto", "要有 7 種賣法，預設讓寵物自己選")
 h30u = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house30u-")))
 h30u.ensure_state(TW29(2026, 12, 14, 9, 0))
 pos30 = {"code": "1101", "price": 100.0, "held": 1, "date": "20261214"}
@@ -3246,7 +3247,9 @@ st30 = h30.state
 check(abs(hf.state_value(st30) - (1000 + sum(t["pnl"] for t in st30["trades"]))) < 1e-6, "抱好幾天以後錢帳還是要對")
 # 早盤走勢：歷史資料估算不出來 → 不學、比重固定；估算的日子不算分
 check(all(st30["model"]["m"][hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for hk in ("1", "3", "5"))
-      and all(e["m"][hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for e in st30["wh"].values() for hk in e["m"]),
+      and all(cw[hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for e in st30["wh"].values() for cw in e["c"].values()
+              for hk in cw)
+      and all(cw[hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for cw in st30["model"]["c"].values() for hk in cw),
       "早盤走勢的比重要固定（不能從估算的價格學，會偷看到下午）")
 h30.memo = {}
 dd30 = next((x for x in (h30.day_data(i) for i in range(len(h30.market.dates()) - 2, 0, -1)) if x), None)
@@ -3399,7 +3402,7 @@ menu30 = d.build_menu(pet)
 hm30m = next((a.menu() for a in menu30.actions() if a.text() == "寵物買房基金（模擬股票）"), None)
 t30m = [a.text() for a in hm30m.actions()] if hm30m else []
 sub30 = next((a.menu() for a in hm30m.actions() if a.text() == "使用的策略"), None) if hm30m else None
-check(any("策略比較" in t for t in t30m) and any("重新開始" in t for t in t30m) and sub30 and len(sub30.actions()) == 6,
+check(any("策略比較" in t for t in t30m) and any("重新開始" in t for t in t30m) and sub30 and len(sub30.actions()) == 8,
       f"右鍵選單缺少策略比較、使用的策略、重新開始：{t30m}")
 next(a for a in sub30.actions() if a.text() == "抱 5 天").trigger()
 check(d.S["house_strategy"] == "hold5" and h30a.active()["key"] == "hold5" and "抱 5 天" in pet.bubble.text, "選單選策略沒有作用")
@@ -3419,6 +3422,218 @@ pet.bubble.hide()
 hf.HTTP, hf.SLEEP = _real_http29, _real_sleep29
 for p30 in (dir30, dir30a, dir30m):
     _sh29.rmtree(p30, ignore_errors=True)
+
+# v1.32.0 買房基金照研究改良：新線索（盤中／開盤跳空拆開、外資連續買超、最近暴漲過、成交金額）、6 種學法的模型錦標賽
+# （每天用那時候的比重算預測準度、明顯又可靠才換）、學的時候不偷看之後的股價、舊模型升級、2 種新賣法、模型比較畫面
+import random as _rd32, math
+mk32, d32, c32, rows32 = hf.Market(), [f"202611{k + 1:02d}" for k in range(21)], 100.0, []
+for k32 in range(21):
+    on32 = 0.02 if k32 == 20 else (0.003 if k32 % 2 else -0.002)
+    in32 = 0.08 if k32 == 12 else (0.01 if k32 == 20 else (0.004 if k32 % 3 else -0.004))
+    o32 = c32 * (1 + on32)
+    cl32 = o32 * (1 + in32)
+    v32 = 3_000_000 + 10_000 * k32
+    rows32.append([o32, max(o32, cl32) + 1, min(o32, cl32) - 1, cl32, v32, cl32 * v32, cl32 - c32])
+    mk32.add_day(d32[k32], {"s": {"9999": rows32[-1]}, "names": {"9999": "測試股"}})
+    mk32.add_inst(d32[k32], {"9999": [50_000 if k32 >= 16 else 9_000_000, 30_000]})
+    c32 = cl32
+f32 = hf.daily_feats(mk32, d32, 20)["9999"]["f"]
+rets32 = [rows32[k][3] / rows32[k - 1][3] - 1 for k in range(1, 21)]
+check(abs(f32["ret_in"] - 0.01) < 1e-9 and abs(f32["ret_on"] - 0.02) < 1e-9, f"昨天的漲跌要拆成盤中和開盤跳空：{f32}")
+check(abs(f32["frn5"] - 250_000 / sum(r[4] for r in rows32[16:])) < 1e-12, "外資連續買超要算最近 5 天（不能算到更早）")
+check(abs(f32["max"] - max(rets32)) < 1e-12 and max(rets32) > 0.07, "最近暴漲過要找最近 20 天最大的單日漲幅")
+check(abs(f32["liq"] - math.log(sum(r[5] for r in rows32[1:]) / 20)) < 1e-9, "成交金額要用最近 20 天的平均")
+check(abs(f32["risk"] - hf.stdev(rets32[-10:])) < 1e-12, "波動大小要用最近 10 天")
+rows32[20][6] = rows32[20][3] - rows32[19][3] * 0.95             # 除息：證交所的漲跌是跟「除息後的參考價」比
+check(abs(hf.daily_feats(mk32, d32, 20)["9999"]["f"]["ret_on"] - (rows32[20][0] / (rows32[19][3] * 0.95) - 1)) < 1e-9,
+      "除權息的日子開盤跳空要跟參考價比（用證交所的漲跌）")
+rows32[20][6] = None
+check(abs(hf.daily_feats(mk32, d32, 20)["9999"]["f"]["ret_on"] - 0.02) < 1e-9, "沒有漲跌欄位時開盤跳空要用前一天的收盤")
+check(hf.daily_feats(mk32, d32, 19) == {} and hf.HISTORY_NEED == 21, "線索要 21 天的資料")
+check(all(k in hf.KEYS for k in ("ret_in", "ret_on", "frn5", "max", "liq")) and "ret1" not in hf.KEYS
+      and all(hf.reason_text(k, dict(f32, volx=1.0)) for k in ("ret_in", "ret_on", "frn5", "max", "liq"))
+      and "億元" in hf.reason_text("liq", f32) and "暴漲過" in hf.reason_text("max", f32), "新線索要有名字和白話說明")
+check(hf.rank_ic(list(range(12)), [x * 2 for x in range(12)]) == 1.0 and hf.rank_ic(list(range(12)), list(range(12, 0, -1))) == -1.0
+      and hf.rank_ic([1, 2, 3], [1, 2, 3]) is None and hf.rank([3, 1, 1, 2]) == [3.0, 0.5, 0.5, 2.0], "預測準度（排名相關）算錯")
+# 學法：同一份資料，不同的學法學出不同的比重；「精簡」不用新線索；拉很緊的時候接近研究的起始比重
+rng32 = _rd32.Random(32)
+smp32 = []
+for dd in range(12):
+    for _ in range(60):
+        z = {k: rng32.gauss(0, 1) for k in hf.KEYS}
+        smp32.append((f"2026110{dd % 10}{dd}", z, 0.002 * z["frn5"] - 0.001 * z["max"] + rng32.gauss(0, 0.01)))
+sums32 = hf.day_sums(smp32)
+pr32 = hf.prior_for(1)
+a32, w32 = hf.fit_sums(sums32, pr32, 300, 15)
+_, wb32 = hf.fit_sums(sums32, hf.cand_prior("basic", 1), 300, 15, hf.RESEARCH_KEYS)
+_, wt32 = hf.fit_sums(sums32, pr32, 1e9, 15)
+check(w32["frn5"] > pr32["frn5"] and w32["max"] < pr32["max"] and all(wb32[k] == 0.0 for k in hf.RESEARCH_KEYS)
+      and all(abs(wt32[k] - pr32[k]) < 1e-6 for k in hf.KEYS), "學法的比重算錯（精簡不能用新線索、拉很緊要接近起始比重）")
+check(hf.fit_ridge(smp32, pr32) == hf.fit_sums(sums32, pr32), "照日期加總再學，要跟一筆一筆學一樣")
+smp32b = []
+for dd in range(12):                                   # 前 6 天爆量會漲、後 6 天爆量會跌：記性短的要比較快學到「會跌」
+    for _ in range(60):
+        z = {k: rng32.gauss(0, 1) for k in hf.KEYS}
+        smp32b.append((f"202611{dd + 1:02d}", z, (0.004 if dd < 6 else -0.004) * z["vol"] + rng32.gauss(0, 0.005)))
+sb32 = hf.day_sums(smp32b)
+check(hf.fit_sums(sb32, pr32, 100, 2)[1]["vol"] < hf.fit_sums(sb32, pr32, 100, 1e9)[1]["vol"] - 0.0005,
+      "越近的資料要越重要（記性短的學法要比較快跟上）")
+check(len(hf.MODELS) == 6 and hf.DEFAULT_MODEL == "normal" and all(set(x) >= {"key", "name", "desc"} for x in hf.MODELS),
+      "要有 6 種學法，一開始用標準")
+mx32 = hf.mix_weights({"a": {"1": {"w": dict(pr32, vol=0.003), "a": 0.1}}, "b": {"1": {"w": dict(pr32, vol=0.001), "a": 0.3}}},
+                      ("a", "b"))
+check(abs(mx32["1"]["w"]["vol"] - 0.002) < 1e-12 and abs(mx32["1"]["a"] - 0.2) < 1e-12, "綜合 = 平均")
+
+# 學的時候不能偷看之後的股價：改掉之後幾天的價格，學出來的比重要一模一樣（改之前的價格就要不一樣）
+h32 = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house32-")))
+h32.ensure_state(TW29(2026, 12, 23, 9, 0))
+h32.market = hf.Market(_cp30.deepcopy(h30.market.d))
+dt32 = h32.market.dates()
+last32 = len(dt32) - 6
+fa32 = h32.fit_at(last32)
+
+
+def bump32(days):
+    for D in days:
+        for row in h32.market.days[D]["s"].values():
+            row[0] *= 0.93
+            row[3] *= 1.08
+            row[5] *= 1.1
+    h32.memo = {}
+
+
+bump32(dt32[last32 + 1:])
+fb32 = h32.fit_at(last32)
+bump32([dt32[last32 - 3]])
+fc32 = h32.fit_at(last32)
+check(fa32 and set(fa32["c"]) == set(hf.MODEL) and json.dumps(fa32["c"], sort_keys=True) == json.dumps(fb32["c"], sort_keys=True)
+      and json.dumps(fa32["c"], sort_keys=True) != json.dumps(fc32["c"], sort_keys=True),
+      "學的時候不能偷看之後的股價（每種學法都是）")
+check(all(fa32["c"][m][hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for m in fa32["c"] for hk in fa32["c"][m])
+      and all(fa32["c"]["basic"][hk]["w"][k] == 0.0 for hk in ("1", "3", "5") for k in hf.RESEARCH_KEYS)
+      and fa32["c"]["prior"]["1"]["w"] == hf.prior_for(1), "早盤走勢要固定、精簡不用新線索、研究起點不學")
+
+# 模型錦標賽：明顯又可靠才換（只多一點點、天數不夠、只有一天運氣好都不換）
+h32t = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house32t-")))
+h32t.ensure_state(TW29(2026, 12, 23, 9, 0))
+
+
+def tour32(gain_of, days=40, seed=7):
+    r = _rd32.Random(seed)
+    ic = {}
+    for i in range(days):
+        base = 0.03 + r.gauss(0, 0.02)
+        ic[f"2026{9 + i // 20:02d}{i % 20 + 1:02d}"] = {"final": True, "c": {
+            m["key"]: {"ic": [base + gain_of(m["key"], i, r)] * 3, "top": [0.001] * 3} for m in hf.MODELS}}
+    st = h32t.state
+    st["tour"], st["model"] = hf.new_tour(), hf.new_model()
+    st["model"]["c"]["nimble"]["1"]["a"] = 0.123
+    st["strat"]["weeks"] = {"2026-W50": {"x": 1}}
+    h32t.score_days = lambda: ic
+    return h32t.tournament(TW29(2026, 12, 26, 9, 0))
+
+
+e32 = tour32(lambda k, i, r: (0.02 + r.gauss(0, 0.005)) if k == "nimble" else (-0.001 if k != "normal" else 0.0))
+st32 = h32t.state
+check(e32 and e32[0]["type"] == "model" and e32[0]["from"] == "normal" and e32[0]["to"] == "nimble" and e32[0]["t"] >= hf.TOUR_T
+      and h32t.champ() == "nimble" and st32["model"]["m"]["1"]["a"] == 0.123 and st32["strat"]["weeks"] == {}
+      and st32["tour"]["history"][-1]["to"] == "nimble", f"別的學法每天都明顯比較準 → 要換：{e32}")
+check(any("換學法" in x for x in h32t.tour_lines(e32)) and any("靈活" in x for x in h32t.tour_lines(e32)), "復盤報告要說明換學法")
+check(tour32(lambda k, i, r: (0.02 + r.gauss(0, 0.005)) if k == "nimble" else 0.0, days=15) == [] and h32t.champ() == "normal"
+      and h32t.state["tour"]["last_check"]["n"] == 15, "天數不夠（不到 20 天）不能換")
+check(tour32(lambda k, i, r: (0.005 + r.gauss(0, 0.001)) if k == "nimble" else 0.0) == [] and h32t.champ() == "normal",
+      "只多一點點（不到 1 分）不能換")
+check(tour32(lambda k, i, r: (0.5 if i == 3 else -0.002) if k == "nimble" else 0.0) == [] and h32t.champ() == "normal"
+      and h32t.state["tour"]["last_check"]["gain"] >= hf.TOUR_GAIN, "只有一天運氣特別好不能換（統計上不可靠）")
+check(any("先不換" in x for x in h32t.tour_lines([])), "還沒超過門檻要說明先不換")
+check(tour32(lambda k, i, r: 0.0) == [] and set(h32t.state["tour"]["results"]) == set(hf.MODEL), "大家一樣準就不用換")
+# 實際跑過的存檔：每天都有預測準度、復盤報告有模型比較、買進時記下學法和波動
+sec32 = dict(rep30.get("sections") or [])
+check("八、模型比較" in sec32 and any("預測準度" in x for x in sec32["八、模型比較"]), f"復盤報告要有模型比較：{sec32.get('八、模型比較')}")
+tr32 = st30["trades"]
+check(tr32 and all(t.get("model") in hf.MODEL and t.get("sig") is not None for t in tr32), "買進時要記下用哪個學法、這支股票的波動")
+check(st30["tour"]["ic"] and all(set(x["c"]) == set(hf.MODEL) for x in st30["tour"]["ic"].values()),
+      "每天都要算每種學法的預測準度")
+
+# 舊模型（v1.31）升級：線索換了 → 模型重新學、策略成績重算；錢、交易紀錄、指定的策略都不動
+dir32m = Path(_tf29.mkdtemp(prefix="house32m-"))
+old32 = hf.new_state(TW29(2026, 12, 20, 9, 0))
+old32.update(cash=1234.5, trades=[{"code": "2330", "pnl": 10.0}])
+old32["model"] = {"m": {"1": {"w": {"ret1": 0.1}, "a": 0.0}}, "scales": {}, "warm": True, "log": [{"label": "舊"}]}
+old32["wh"] = {"2026-W51": {"m": {}, "scales": {}, "src": "live"}}
+old32["strat"].update(active="hold5", chosen=True, weeks={"2026-W51": {}}, results={"hold5": {}})
+old32.pop("tour", None)
+(dir32m / "state.json").write_text(json.dumps(old32), encoding="utf-8")
+hu32 = hf.HouseFund(dir32m)
+su32 = hu32.state
+check(su32 and su32["cash"] == 1234.5 and su32["trades"] == old32["trades"] and su32["model"]["v"] == hf.MODEL_V
+      and not su32["model"]["warm"] and su32["wh"] == {} and su32["strat"]["weeks"] == {} and su32["strat"]["active"] == "hold5"
+      and su32["strat"]["chosen"] and su32["tour"]["champ"] == "normal", "舊模型升級不對（錢和紀錄要留著、模型重新學）")
+hu32b = hf.HouseFund(dir32m)
+check(hu32b.state["model"]["v"] == hf.MODEL_V and hu32b.state["cash"] == 1234.5, "升級過的存檔再打開不能又重來")
+hu32b.market = hf.Market(_cp30.deepcopy(h30.market.d))
+hu32b.fetch_market = lambda *a, **k: 0
+evu32 = hu32b.run(TW29(2026, 12, 23, 9, 0))
+su32 = hu32b.state
+check(su32["model"]["warm"] and su32["strat"]["results"] and su32["tour"]["results"] and su32["strat"]["active"] == "hold5"
+      and not any(e["type"] == "restart" for e in evu32), "升級後第一次打開就要重新學、重算策略成績和模型比較（不能等到星期六）")
+
+# 2 種新賣法：看波動停損停利（線照股票平常的波動調整）、有更好的才換（多賺的要超過換股成本）
+
+
+def ex32(key, price, held, sig=None, sc=None, alt=None):
+    h30u.score_one = lambda *a, **k: sc
+    h30u.pack = lambda *a, **k: None
+    h30u.pre_scores = lambda *a, **k: ({"1101": sc or 0.0, "2330": alt} if alt is not None else {"1101": sc or 0.0})
+    return h30u.exit_check(hf.STRAT[key], dict(pos30, held=held, sig=sig), "20261215", "20261214", price,
+                           h30u.state["model"], "t")[:2]
+
+
+check(ex32("vguard", 95.9, 1, 0.02) == (True, "vstop") and ex32("vguard", 96.1, 1, 0.02) == (False, "vguard_ok")
+      and ex32("vguard", 106.1, 1, 0.02) == (True, "vtake") and ex32("vguard", 105.9, 1, 0.02) == (False, "vguard_ok")
+      and ex32("vguard", 96.9, 1, 0.005) == (True, "vstop") and ex32("vguard", 104.1, 1, 0.005) == (True, "vtake")
+      and ex32("vguard", 101, 10, 0.02) == (True, "max"), "看波動停損停利：停損 2 倍、停利 3 倍波動（最少 3%、4%）")
+check(ex32("switch", 100, 2, sc=-0.001) == (True, "score") and ex32("switch", 100, 2, sc=0.002, alt=0.004) == (False, "keep")
+      and ex32("switch", 100, 2, sc=0.002, alt=0.03) == (True, "better") and ex32("switch", 100, 10, sc=0.01) == (True, "max")
+      and ex32("switch", 100, 2, sc=None) == (False, "keep"), "有更好的才換：多賺的要超過換股成本才換")
+check("停損" in hf.plan_text("vguard", "20261214", 0.02) and "4.0%" in hf.plan_text("vguard", "20261214", 0.02)
+      and "最多抱 10 天" in hf.plan_text("switch", "20261214") and "換股" in hf.exit_text("better", hf.STRAT["switch"], 0, 0.001)
+      and "停損" in hf.exit_text("vstop", hf.STRAT["vguard"], -0.05) and "續抱" not in hf.exit_text("keep", hf.STRAT["switch"], 0, 0.002),
+      "新賣法的說明不對")
+del h30u.score_one, h30u.pack, h30u.pre_scores
+
+# 畫面：模型比較視窗、換學法卡片、選單、買房基金顯示學法
+pet.house = pet.house_worker.house = h32t
+h32t.refresh_view()
+_OPEN32 = list(d._OPEN_WINDOWS)
+pet.house_q, pet.house_ui = [], False
+md32 = d.ModelDialog(pet)
+md32.show(); app.processEvents()
+t32 = " ".join(l.text() for l in md32.findChildren(d.QLabel))
+check(md32.grab().width() > 300 and "★現在用" in t32 and all(m["name"] in t32 for m in hf.MODELS) and "預測準度" in t32,
+      "模型比較視窗要列出 6 種學法和預測準度、標出現在用哪一個")
+md32.close()
+pet.on_house_events(e32)
+mc32 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.ModelCard)]
+tc32 = " ".join(l.text() for w in mc32 for l in w.findChildren(d.QLabel))
+check(mc32 and "標準" in tc32 and "靈活" in tc32 and "預測準度" in tc32, "換學法要跳卡片（從哪個換成哪個、每種學法的準度）")
+hd32 = d.HouseDialog(pet)
+check("學法" in " ".join(l.text() for l in hd32.findChildren(d.QLabel)), "買房基金要顯示現在的學法")
+hd32.close()
+menu32 = d.build_menu(pet)
+hm32 = next((a.menu() for a in menu32.actions() if a.text() == "寵物買房基金（模擬股票）"), None)
+mi32 = next((a for a in hm32.actions() if a.text().startswith("模型比較")), None) if hm32 else None
+check(mi32 is not None, "右鍵選單要有模型比較")
+if mi32:
+    mi32.trigger()
+    check(any(isinstance(w, d.ModelDialog) for w in d._OPEN_WINDOWS), "選單的模型比較打不開")
+for w in list(d._OPEN_WINDOWS):
+    if w not in _OPEN32:
+        w.close()
+pet.house_q, pet.house_ui = [], False
+pet.bubble.hide()
+for p32 in (h32.dir, h32t.dir, dir32m):
+    _sh29.rmtree(p32, ignore_errors=True)
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None

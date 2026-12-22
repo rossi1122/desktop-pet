@@ -211,7 +211,7 @@ DEFAULT_SETTINGS = {
     "house_rest_margin": 1.0,
     "_house_rest_margin 說明": "預估漲幅低於「買賣成本 × 這個數字」就休息一天（1 = 賺不過成本就休息；調小會比較常買）",
     "house_strategy": "auto",
-    "_house_strategy 說明": "什麼時候賣：auto = 寵物比較 5 種策略自己選最好的；也可以指定 next（隔天就賣）、hold3（抱 3 天）、hold5（抱 5 天）、score（看好就續抱）、guard（停損停利）",
+    "_house_strategy 說明": "什麼時候賣：auto = 寵物比較 7 種策略自己選最好的；也可以指定 next（隔天就賣）、hold3（抱 3 天）、hold5（抱 5 天）、score（看好就續抱）、guard（停損停利）、vguard（看波動停損停利）、switch（有更好的才換）",
     "chatter_enabled": True,
     "chatter_minutes": 20,
     "_chatter 說明": "寵物偶爾在頭上冒對話泡泡，說符合自己個性的話（專注模式中不會吵你）",
@@ -7061,6 +7061,8 @@ class HouseDialog(MovableCard):
         who = "你指定的" if v.get("_locked") else ("寵物自己選的" if (v.get("strat") or {}).get("chosen") else "還在比較，先用這個")
         info.append(f"策略：「{strat_name(active)}」（{who}）："
                     f"{html.escape(house_fund.STRAT.get(active, house_fund.STRAT[house_fund.DEFAULT_STRATEGY])['desc'])}")
+        ch = v.get("_champ") or house_fund.DEFAULT_MODEL
+        info.append(f"學法：「{model_name(ch)}」（寵物每週比較 {len(house_fund.MODELS)} 種學法，選預測最準的）")
         rs = v.get("restart")
         if rs:
             info.append(f"{house_fund.mmdd(rs['date'])} 歸零重新開始（上一局 {rs.get('from', 0):,.0f} 元）")
@@ -7177,13 +7179,16 @@ class ClueDialog(MovableCard):
             else "還沒學過：先用研究給的起始比重"
         lay.addWidget(house_label(
             "比重是正的：這個線索越強越加分；負的：越強越扣分。數字代表「這個線索比平常強一級時，預估多漲（跌）幾 %」。<br>"
-            f"抱 1、3、5 天各學一組，現在的策略「{active['name']}」用打★的那一組。"
-            "每週末寵物會用最近 30 個交易日全部上市股票的結果重新學，每次只往新答案走 30%，"
+            f"抱 1、3、5 天各學一組，現在的策略「{active['name']}」用打★的那一組；"
+            f"上面是現在用的學法「{model_name(v.get('_champ') or house_fund.DEFAULT_MODEL)}」學出來的比重。"
+            f"每週末寵物會用最近 30 個交易日全部上市股票的結果，用 {len(house_fund.MODELS)} 種學法各重新學一次，"
             "研究給的起始比重也會拉著它，不會因為一週運氣好壞就整個亂改。<br>" + last, 12))
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        mdl = secondary(QPushButton("模型比較"))
+        mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
-        button_row(lay, ok)
+        button_row(lay, mdl, ok)
 
 
 class HoldCard(MovableCard):
@@ -7250,7 +7255,7 @@ class StrategyCard(MovableCard):
 
 
 class StrategyDialog(MovableCard):
-    """5 種賣法：規則、成績、現在用哪一個、換過哪些"""
+    """7 種賣法：規則、成績、現在用哪一個、換過哪些"""
     def __init__(self, pet):
         super().__init__(None)
         self.setWindowTitle("策略比較")
@@ -7258,7 +7263,7 @@ class StrategyDialog(MovableCard):
         sd = v.get("strat") or {}
         res = sd.get("results") or {}
         active = v.get("_active") or sd.get("active") or house_fund.DEFAULT_STRATEGY
-        lay = dialog_frame(self, "寵物的 5 種賣法", plane_pixmap(3), 540)
+        lay = dialog_frame(self, f"寵物的 {len(house_fund.STRATEGIES)} 種賣法", plane_pixmap(3), 540)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(2)
@@ -7295,6 +7300,101 @@ class StrategyDialog(MovableCard):
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
+
+
+def model_name(key):
+    return (house_fund.MODEL.get(key) or house_fund.MODEL[house_fund.DEFAULT_MODEL])["name"]
+
+
+def model_rule_text():
+    return (f"每週六比一次：別的學法預測準度要多 {house_fund.TOUR_GAIN * 100:.0f} 分以上、而且統計上夠可靠"
+            f"（可靠程度 {house_fund.TOUR_T} 以上、至少 {house_fund.TOUR_MIN} 天的成績）才會換。"
+            "一起比好幾個學法，難免有一個剛好運氣好，所以門檻比一般高")
+
+
+IC_NOTE = ("預測準度 = 每天全部股票「預測的排名」跟「真正漲跌的排名」有多像，0 分跟亂猜一樣；"
+           "研究和開源量化工具裡，好的模型大約 3～5 分。每一天都只用那一週以前學到的比重來算，不偷看")
+
+
+class ModelDialog(MovableCard):
+    """6 種學法：說明、預測準度、現在用哪一個、換過哪些"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.setWindowTitle("模型比較")
+        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
+        tour = v.get("tour") or {}
+        res = tour.get("results") or {}
+        ch = v.get("_champ") or tour.get("champ") or house_fund.DEFAULT_MODEL
+        act = house_fund.STRAT.get(v.get("_active") or (v.get("strat") or {}).get("active"),
+                                   house_fund.STRAT[house_fund.DEFAULT_STRATEGY])
+        lay = dialog_frame(self, f"寵物的 {len(house_fund.MODELS)} 種學法", plane_pixmap(3), 560)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(2)
+        for i, m in enumerate(house_fund.MODELS):
+            row = i * 2
+            r = res.get(m["key"])
+            grid.addWidget(house_label(f"<b>{m['name']}</b>" + ("　★現在用" if m["key"] == ch else ""), 14), row, 0)
+            grid.addWidget(house_label(f"預測準度 <b>{r['ic'] * 100:+.1f}</b> 分" if r else "還沒有成績", 13,
+                                       money_color(r["ic"] * 10000) if r else "#8A6A5E"), row, 1, Qt.AlignRight)
+            detail = html.escape(m["desc"])
+            if r:
+                top = (r.get("top") or {}).get(str(act["h"]))
+                detail += f"<br>{r['hit'] * 100:.0f}% 的日子猜對方向"
+                if top is not None:
+                    detail += f"、每天前 {house_fund.EVAL_TOP} 名{house_fund.horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
+            grid.addWidget(house_label(detail, 12, "#6A4E44"), row + 1, 0, 1, 2)
+        box = QWidget()
+        box.setLayout(grid)
+        lay.addWidget(FitScroll(box, 0.5))
+        info = []
+        e = tour.get("eval") or {}
+        if e and e.get("days"):
+            info.append(f"最近一次比較：{house_fund.mmdd(e['date'])}，用了 {e['days']} 個交易日的成績")
+        info.append(model_rule_text())
+        lc = tour.get("last_check") or {}
+        if lc.get("best") in house_fund.MODEL and lc["best"] != ch and lc.get("gain", 0) > 0 and not lc.get("switched"):
+            info.append(f"「{model_name(lc['best'])}」比較準一點（多 {lc['gain'] * 100:.1f} 分、可靠程度 {lc.get('t', 0):.1f}、"
+                        f"{lc.get('n', 0)} 天），還沒超過門檻，先不換")
+        hist = (tour.get("history") or [])[-5:]
+        if hist:
+            info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {model_name(x['from'])}→{model_name(x['to'])}"
+                                            for x in hist))
+        info.append(IC_NOTE)
+        lay.addWidget(house_label("<br>".join(html.escape(x) for x in info), 12))
+        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        ok = QPushButton("關閉")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
+
+
+class ModelCard(MovableCard):
+    """寵物換學法了：換成哪個、為什麼、每種學法的預測準度"""
+    def __init__(self, pet, ev):
+        super().__init__(None)
+        self.setWindowTitle("買房基金換學法")
+        lay = dialog_frame(self, "寵物換學法了", house_pixmap(2, 2), 460)
+        lay.addWidget(house_label(f"「{model_name(ev['from'])}」 → <b>「{model_name(ev['to'])}」</b>", 18))
+        lay.addWidget(house_label(f"最近 {ev.get('n', 0)} 天，預測準度平均多 {ev.get('gain', 0) * 100:.1f} 分"
+                                  f"（可靠程度 {ev.get('t', 0):.1f}，門檻 {house_fund.TOUR_T}）", 13))
+        lay.addWidget(house_label(html.escape(house_fund.MODEL[ev["to"]]["desc"]), 13))
+        res = ev.get("results") or {}
+        lines = []
+        for m in sorted(house_fund.MODELS, key=lambda x: -res.get(x["key"], {}).get("ic", -9)):
+            if m["key"] not in res:
+                continue
+            ic = res[m["key"]]["ic"]
+            mark = "　← 現在用" if m["key"] == ev["to"] else ("　（原本的）" if m["key"] == ev["from"] else "")
+            lines.append(f"{m['name']}：預測準度 <span style='color:{money_color(ic * 10000)};'>{ic * 100:+.1f}</span> 分{mark}")
+        if lines:
+            lay.addWidget(house_label("<b>每種學法的預測準度</b><br>" + "<br>".join("・" + x for x in lines), 13))
+        lay.addWidget(house_label(IC_NOTE, 11, "#8A6A5E"))
+        more = secondary(QPushButton("模型比較"))
+        more.clicked.connect(lambda: (self.accept(), show_dialog(ModelDialog(pet))))
+        ok = QPushButton("知道了")
+        ok.clicked.connect(self.accept)
+        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        button_row(lay, more, ok)
 
 
 class RestartDialog(MovableCard):
@@ -7381,9 +7481,12 @@ def add_house_menu(menu, pet):
     r = QAction("每週復盤報告", hm)
     r.triggered.connect(lambda: show_dialog(ReportDialog(pet)))
     hm.addAction(r)
-    sg = QAction("策略比較（5 種賣法的成績）", hm)
+    sg = QAction(f"策略比較（{len(house_fund.STRATEGIES)} 種賣法的成績）", hm)
     sg.triggered.connect(lambda: show_dialog(StrategyDialog(pet)))
     hm.addAction(sg)
+    mc = QAction(f"模型比較（{len(house_fund.MODELS)} 種學法誰預測最準）", hm)
+    mc.triggered.connect(lambda: show_dialog(ModelDialog(pet)))
+    hm.addAction(mc)
     k = QAction("線索比重（模型學到什麼）", hm)
     k.triggered.connect(lambda: show_dialog(ClueDialog(pet)))
     hm.addAction(k)
@@ -8066,6 +8169,8 @@ class Pet(QWidget):
                 self.house_bubble(e)                       # 沒有買賣的日子：小泡泡說一聲，點了才打開卡片
             elif t == "strategy":
                 self.house_push(lambda e=e: self.house_card(StrategyCard(self, e)))
+            elif t == "model":
+                self.house_push(lambda e=e: self.house_card(ModelCard(self, e)))
             elif t == "report":
                 self.house_push(lambda e=e: self.house_report(e))
             elif t == "closed":

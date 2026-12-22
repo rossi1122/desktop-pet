@@ -98,7 +98,7 @@
 | `house_fee_min` | 零股手續費最低幾元（預設 `1`） |
 | `house_slippage_pct` | 零股價差 %（預設 `0.1`：買的時候多付、賣的時候少拿這麼多） |
 | `house_rest_margin` | 預估漲幅低於「買賣成本 × 這個數字」就休息（預設 `1`；調小會比較常買） |
-| `house_strategy` | 什麼時候賣：`auto`（預設，寵物每週比較 5 種賣法、明顯比較好才換）、`next`（隔天就賣）、`hold3`（抱 3 天）、`hold5`（抱 5 天）、`score`（看好就續抱，最多 10 天）、`guard`（跌 5% 停損、漲 8% 停利，最多 10 天）；右鍵 → 寵物買房基金 → 使用的策略 也可以選 |
+| `house_strategy` | 什麼時候賣：`auto`（預設，寵物每週比較 7 種賣法、明顯比較好才換）、`next`（隔天就賣）、`hold3`（抱 3 天）、`hold5`（抱 5 天）、`score`（看好就續抱，最多 10 天）、`guard`（跌 5% 停損、漲 8% 停利，最多 10 天）、`vguard`（停損停利線照股票平常的波動調整，最多 10 天）、`switch`（有明顯更好、值得付換股成本的才換，最多 10 天）；右鍵 → 寵物買房基金 → 使用的策略 也可以選 |
 | `chatter_enabled`、`chatter_minutes` | 是否偶爾冒對話泡泡、大約幾分鐘說一次（預設 20） |
 | `water_enabled`、`water_minutes`、`water_goal` | 喝水提醒、幾分鐘提醒一次（預設 60）、一天目標幾杯（預設 8） |
 | `cpu_sense`、`cpu_busy_percent` | 電腦忙碌感應、CPU 超過幾 % 算很忙（預設 85） |
@@ -229,8 +229,9 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、選股、手續費、每週復盤、模型學習
+house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、選股、手續費、每週復盤、模型學習（6 種學法比預測準度）
 house_fund/         買房基金的本機資料（帳本、證交所資料快取、每週復盤報告 reports/、歸零前的舊紀錄 archive/），不會 commit
+docs/HOUSE_FUND_RESEARCH.md  買房基金的模型參考了哪些研究（白話＋出處），還有在假資料上驗證的結果
 sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作＋日常小動作，meta.json 記錄動作清單、播幾秒、躺下時轉的角度）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt）
