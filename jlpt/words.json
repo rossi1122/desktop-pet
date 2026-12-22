@@ -1222,6 +1222,222 @@
    "pos": "い形容詞",
    "example": "冬は日が短いです。",
    "example_zh": "冬天白天很短。"
+  },
+  {
+   "level": "N5",
+   "word": "兄",
+   "reading": "あに",
+   "meaning": "哥哥（自己的）",
+   "pos": "名詞",
+   "example": "兄は大学生です。",
+   "example_zh": "我哥哥是大學生。"
+  },
+  {
+   "level": "N5",
+   "word": "姉",
+   "reading": "あね",
+   "meaning": "姊姊（自己的）",
+   "pos": "名詞",
+   "example": "姉は料理が上手です。",
+   "example_zh": "我姊姊很會做菜。"
+  },
+  {
+   "level": "N5",
+   "word": "弟",
+   "reading": "おとうと",
+   "meaning": "弟弟",
+   "pos": "名詞",
+   "example": "弟と公園で遊びました。",
+   "example_zh": "和弟弟在公園玩了。"
+  },
+  {
+   "level": "N5",
+   "word": "妹",
+   "reading": "いもうと",
+   "meaning": "妹妹",
+   "pos": "名詞",
+   "example": "妹は猫が好きです。",
+   "example_zh": "妹妹喜歡貓。"
+  },
+  {
+   "level": "N5",
+   "word": "父",
+   "reading": "ちち",
+   "meaning": "父親（自己的）",
+   "pos": "名詞",
+   "example": "父は毎朝新聞を読みます。",
+   "example_zh": "我爸爸每天早上看報紙。"
+  },
+  {
+   "level": "N5",
+   "word": "母",
+   "reading": "はは",
+   "meaning": "母親（自己的）",
+   "pos": "名詞",
+   "example": "母に手紙を書きました。",
+   "example_zh": "寫了信給媽媽。"
+  },
+  {
+   "level": "N5",
+   "word": "家族",
+   "reading": "かぞく",
+   "meaning": "家人",
+   "pos": "名詞",
+   "example": "家族は四人です。",
+   "example_zh": "我家有四個人。"
+  },
+  {
+   "level": "N5",
+   "word": "子供",
+   "reading": "こども",
+   "meaning": "小孩",
+   "pos": "名詞",
+   "example": "子供が公園で遊んでいます。",
+   "example_zh": "小孩在公園玩。"
+  },
+  {
+   "level": "N5",
+   "word": "男",
+   "reading": "おとこ",
+   "meaning": "男人",
+   "pos": "名詞",
+   "example": "あの男の人は先生です。",
+   "example_zh": "那位男士是老師。"
+  },
+  {
+   "level": "N5",
+   "word": "女",
+   "reading": "おんな",
+   "meaning": "女人",
+   "pos": "名詞",
+   "example": "あの女の人は誰ですか。",
+   "example_zh": "那位女士是誰？"
+  },
+  {
+   "level": "N5",
+   "word": "名前",
+   "reading": "なまえ",
+   "meaning": "名字",
+   "pos": "名詞",
+   "example": "お名前は何ですか。",
+   "example_zh": "請問你叫什麼名字？"
+  },
+  {
+   "level": "N5",
+   "word": "言葉",
+   "reading": "ことば",
+   "meaning": "話語；詞",
+   "pos": "名詞",
+   "example": "この言葉の意味が分かりません。",
+   "example_zh": "我不懂這個詞的意思。"
+  },
+  {
+   "level": "N5",
+   "word": "色",
+   "reading": "いろ",
+   "meaning": "顏色",
+   "pos": "名詞",
+   "example": "好きな色は青です。",
+   "example_zh": "喜歡的顏色是藍色。"
+  },
+  {
+   "level": "N5",
+   "word": "白い",
+   "reading": "しろい",
+   "meaning": "白色的",
+   "pos": "い形容詞",
+   "example": "白い猫がいます。",
+   "example_zh": "有一隻白色的貓。"
+  },
+  {
+   "level": "N5",
+   "word": "黒い",
+   "reading": "くろい",
+   "meaning": "黑色的",
+   "pos": "い形容詞",
+   "example": "黒い鞄を買いました。",
+   "example_zh": "買了黑色的包包。"
+  },
+  {
+   "level": "N5",
+   "word": "赤い",
+   "reading": "あかい",
+   "meaning": "紅色的",
+   "pos": "い形容詞",
+   "example": "赤いりんごを食べました。",
+   "example_zh": "吃了紅色的蘋果。"
+  },
+  {
+   "level": "N5",
+   "word": "青い",
+   "reading": "あおい",
+   "meaning": "藍色的",
+   "pos": "い形容詞",
+   "example": "今日は空が青いです。",
+   "example_zh": "今天天空很藍。"
+  },
+  {
+   "level": "N5",
+   "word": "広い",
+   "reading": "ひろい",
+   "meaning": "寬廣的",
+   "pos": "い形容詞",
+   "example": "この部屋は広いです。",
+   "example_zh": "這個房間很寬敞。"
+  },
+  {
+   "level": "N5",
+   "word": "狭い",
+   "reading": "せまい",
+   "meaning": "狹窄的",
+   "pos": "い形容詞",
+   "example": "この道は狭いです。",
+   "example_zh": "這條路很窄。"
+  },
+  {
+   "level": "N5",
+   "word": "重い",
+   "reading": "おもい",
+   "meaning": "重的",
+   "pos": "い形容詞",
+   "example": "この本は重いです。",
+   "example_zh": "這本書很重。"
+  },
+  {
+   "level": "N5",
+   "word": "軽い",
+   "reading": "かるい",
+   "meaning": "輕的",
+   "pos": "い形容詞",
+   "example": "この鞄は軽いです。",
+   "example_zh": "這個包包很輕。"
+  },
+  {
+   "level": "N5",
+   "word": "忙しい",
+   "reading": "いそがしい",
+   "meaning": "忙碌的",
+   "pos": "い形容詞",
+   "example": "今週はとても忙しいです。",
+   "example_zh": "這週非常忙。"
+  },
+  {
+   "level": "N5",
+   "word": "楽しい",
+   "reading": "たのしい",
+   "meaning": "快樂的；好玩的",
+   "pos": "い形容詞",
+   "example": "旅行は楽しかったです。",
+   "example_zh": "旅行很好玩。"
+  },
+  {
+   "level": "N5",
+   "word": "易しい",
+   "reading": "やさしい",
+   "meaning": "簡單的",
+   "pos": "い形容詞",
+   "example": "この問題は易しいです。",
+   "example_zh": "這個問題很簡單。"
   }
  ]
 }

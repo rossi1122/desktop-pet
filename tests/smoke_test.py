@@ -56,6 +56,12 @@ _tok_file_top.unlink(missing_ok=True)
 _ytok_top = d.YT_TOKEN_FILE.read_bytes() if d.YT_TOKEN_FILE.exists() else None
 d.YT_TOKEN_FILE.unlink(missing_ok=True)
 app = QApplication.instance() or QApplication(sys.argv)
+# 雲端測試機的中文字型（Noto CJK）行距比 Windows 的微軟正黑體大很多，排版高度的檢查會不準：
+# 測試時先用跟 Windows 比較接近的字型（電腦上有微軟正黑體就用它，沒有才用文泉驛正黑）
+from PySide6.QtGui import QFont as _QF_top
+_font_top = _QF_top(app.font())
+_font_top.setFamilies(["Microsoft JhengHei UI", "Microsoft JhengHei", "WenQuanYi Zen Hei"])
+app.setFont(_font_top)
 
 pet = d.Pet()
 pet.show()
@@ -5440,6 +5446,206 @@ if st_backup30 is None:
 else:
     st_file.write_text(st_backup30, encoding="utf-8")
 pet.finish_switch("gecko"); pet.bubble.hide(); pet.state = "idle"
+
+# ======================= v1.40.0 坐騎、明信片、營火說故事、每日三件事、猜拳、午睡鬧鐘、新動作、新配件 =======================
+import datetime as _dt40
+st_bk40 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+pet.finish_switch("gecko"); pet.hatch = None; pet.bubble.hide(); pet.state = "idle"
+cat40 = d.load_mount_catalog()
+check(cat40 == pet.mount_catalog and len(cat40) >= 1, "坐騎圖鑑資料讀不到")
+ids40 = [m["id"] for m in cat40]
+check(len(ids40) == len(set(ids40)), f"坐騎 id 重複：{ids40}")
+arr40 = [m["arrival"] for m in cat40]
+check(len(arr40) == len(set(arr40)), f"每一隻坐騎的出現方式都要不一樣：{arr40}")
+check(all(a in d.ARRIVALS and hasattr(d.MountArrival, "paint_arrival_" + a) for a in arr40), f"出現方式沒有畫法：{arr40}")
+check("chubby_bunny" in ids40 and next(m for m in cat40 if m["id"] == "chubby_bunny")["added"] == "2026-12-23"
+      and next(m for m in cat40 if m["id"] == "chubby_bunny")["arrival"] == "run_in", "缺少今天的新坐騎（圓滾滾大兔、從遠方跑過來）")
+for m in cat40:
+    check(m.get("kind") in d.MOUNT_KINDS and m.get("name") and m.get("added") and m.get("ride") == 64 - m["seat"], f"{m['id']} 的資料不完整")
+    for st_, n_ in m["frames"].items():
+        for k in range(n_):
+            for layer in ("back", "front"):
+                check((d.MOUNT_DIR / m["id"] / f"{st_}_{layer}_{k}.png").exists(), f"{m['id']} 少了 {st_}_{layer}_{k}.png")
+check(not any(w in "".join(m["name"] + m.get("desc", "") for m in cat40) for w in ("陸行鳥", "貓巴士", "筋斗雲", "寶可夢")), "坐騎名字不能用別的作品的")
+# 送坐騎：一天最多一隻，照加入順序；累積的之後每天補一隻
+fake40 = [{"id": "a", "added": "2026-12-01"}, {"id": "b", "added": "2026-12-02"}, {"id": "c", "added": "2027-01-05"}]
+ms40 = {"owned": {}, "riding": "", "last_arrival": ""}
+got40 = []
+for day in range(20, 26):
+    dd = _dt40.date(2026, 12, day)
+    m = d.next_mount_due(fake40, ms40, dd)
+    if m:
+        ms40["owned"][m["id"]] = dd.isoformat(); ms40["last_arrival"] = dd.isoformat()
+        check(d.next_mount_due(fake40, ms40, dd) is None, "同一天不能送兩隻坐騎")
+    got40.append(m and m["id"])
+check(got40 == ["a", "b", None, None, None, None], f"累積的坐騎要每天補送一隻、還沒加入的不送：{got40}")
+# 真的送一隻：出現動畫每一格都畫得出來 → 點一下收服 → 進圖鑑、自動騎上去
+st_file.unlink(missing_ok=True)
+pet.mount_catalog = cat40
+today40 = _dt40.date(2026, 12, 23)
+m40 = pet.check_mount_arrival(today40)
+check(m40 is not None and m40["id"] == cat40[0]["id"] and pet.mount_arrival is not None, "今天應該有一隻坐騎送上門")
+w40 = pet.mount_arrival
+w40.timer.stop()
+for t in range(w40.total + 4):
+    w40.t = t
+    w40.repaint()
+    img40 = w40.grab().toImage()
+    check(not img40.isNull(), f"出現動畫第 {t} 格畫不出來")
+check(w40.arrived, "出現動畫播完要停在桌面上")
+check(pet.check_mount_arrival(today40) is None, "已經有一隻在等就不能再送")
+from PySide6.QtGui import QMouseEvent as _QME40
+from PySide6.QtCore import QPointF as _QPF40, QEvent as _QE40
+_ev40 = _QME40(_QE40.MouseButtonRelease, _QPF40(10, 10), _QPF40(10, 10), d.Qt.LeftButton, d.Qt.NoButton, d.Qt.NoModifier)
+w40.mouseReleaseEvent(_ev40)
+ms40 = d.mount_state()
+check(ms40["owned"].get(m40["id"]) == today40.isoformat() and ms40["last_arrival"] == today40.isoformat(), "收服的日期不對")
+check(m40["id"] in ms40["owned"] and ms40["riding"] == m40["id"] and pet.mount and pet.mount["id"] == m40["id"]
+      and pet.mount_arrival is None and pet.fan is not None, f"點一下要收服、進圖鑑、自動騎上去：{ms40}")
+check(pet.check_mount_arrival(today40) is None and d.next_mount_due(cat40, ms40, today40) is None, "同一天不會送兩隻")
+pet.fan = None
+# 三隻角色都騎得上去、畫得出來，而且看起來不一樣（有坐騎）
+for c in ("gecko", "cat", "tooth"):
+    pet.finish_switch(c)
+    check(pet.ride(m40["id"], quiet=True), f"{c} 騎不上去")
+    for stt, dr in (("idle", 1), ("walk", -1)):
+        pet.state, pet.direction = stt, dr
+        for fr in range(0, 24, 5):
+            pet.frame = fr
+            pet.repaint()
+            check(not pet.grab().toImage().isNull(), f"{c} 騎著 {stt} 畫不出來")
+    fr_, st_ = pet.pick_frames()
+    check(st_ == "idle", f"{c} 騎著走路時角色要坐著（現在 {st_}）")
+    pet.state = "idle"; pet.frame = 0; pet.repaint()
+    ridden = pet.grab().toImage()
+    pet.mount = None; pet.repaint()
+    plain = pet.grab().toImage()
+    check(ridden != plain, f"{c} 騎上去的樣子跟沒騎一樣")
+    pet.ride(m40["id"], quiet=True)
+# 換角色、累倒、拖曳時自動下來；要做動作也會先下來；騎著只散步
+pet.choose_next()
+check(pet.mount is not None and pet.state in ("walk", "idle"), "騎著坐騎只散步或停下來看看")
+pet.switch_character("gecko")
+check(pet.mount is None and d.mount_state()["riding"] == "", "換角色要從坐騎上下來")
+for t in range(d.HATCH_END + 2):
+    pet.tick()
+pet.hatch = None
+pet.ride(m40["id"], quiet=True)
+pet.faint()
+check(pet.mount is None, "累倒要從坐騎上下來")
+pet.revive(); pet.bubble.hide()
+pet.ride(m40["id"], quiet=True)
+from PySide6.QtCore import QPoint as _QP40
+pet.press_pos = _QP40(100, 100); pet.drag_offset = _QP40(5, 5)
+pet.mouseMoveEvent(_QME40(_QE40.MouseMove, _QPF40(50, 50), _QPF40(160, 160), d.Qt.NoButton, d.Qt.LeftButton, d.Qt.NoModifier))
+check(pet.state == "drag" and pet.mount is None, "拖曳時要從坐騎上下來")
+pet.drag_offset = None; pet.state = "idle"; pet.move(pet.x(), pet.ground_y())
+pet.ride(m40["id"], quiet=True)
+check(pet.do_action(pet.actions()[0]["id"]) and pet.mount is None, "要做動作時先從坐騎上下來")
+pet.state = "idle"
+# 重新開機還騎著
+pet.ride(m40["id"], quiet=True)
+pet2_40 = d.Pet()
+check(pet2_40.mount is not None and pet2_40.mount["id"] == m40["id"], "重新開機要記得正在騎哪一隻")
+pet2_40.timer.stop(); pet2_40.close()
+# 飛行、水上坐騎：浮在空中、底下有水波（用假的資料測畫法）
+for kind40 in ("fly", "water"):
+    pet.mount = dict(pet.mount, kind=kind40)
+    check(pet.mount_lift() == (int(d.SIZE * d.FLY_LIFT) if kind40 == "fly" else 0), f"{kind40} 坐騎的高度不對")
+    pet.repaint(); check(not pet.grab().toImage().isNull(), f"{kind40} 坐騎畫不出來")
+pet.ride(m40["id"], quiet=True)
+# 右鍵選單和圖鑑
+menu40 = d.build_menu(pet)
+mm40 = next((a.menu() for a in menu40.actions() if a.menu() and a.text().startswith("坐騎")), None)
+check(mm40 is not None and any(a.text().startswith(f"騎上「{m40['name']}」") and a.isChecked() for a in mm40.actions())
+      and any(a.text() == "下來走路" and a.isEnabled() for a in mm40.actions())
+      and any(a.text().startswith("坐騎圖鑑") for a in mm40.actions()), "右鍵 → 坐騎 的選項不對")
+next(a for a in mm40.actions() if a.text() == "下來走路").trigger()
+check(pet.mount is None, "按「下來走路」要下來")
+cx40 = d.MountCodexDialog(pet)
+check(dict(cx40.cells).get(m40["id"]) is True, "收服的坐騎要出現在圖鑑")
+cx40.close()
+ms_save40 = d.mount_state(); ms_save40["owned"] = {}; d.save_mount_state(ms_save40)
+cx40 = d.MountCodexDialog(pet)
+check(all(not g for _, g in cx40.cells), "還沒拿到的坐騎要顯示剪影＋？？？")
+cx40.close()
+d.S["mounts_enabled"] = False
+check(pet.check_mount_arrival(_dt40.date(2026, 12, 24)) is None and not pet.ride(m40["id"]), "關掉坐騎就不送也不騎")
+d.S["mounts_enabled"] = True
+check("mounts_enabled" in d.DEFAULT_SETTINGS and "mounts_enabled" in (ROOT / "README.md").read_text(encoding="utf-8"), "README 設定表格要有 mounts_enabled")
+
+# 新動作（每隻 5 個）
+for sp40, acts40 in (("gecko", ["eyeblink", "chirp", "tongue_tap", "tail_sway", "dig"]),
+                     ("cat", ["zoomies", "chatter", "rub", "window", "gift_mouse"]),
+                     ("tooth", ["milk", "brrr", "dentist", "rope", "braces"])):
+    meta40 = json.loads((ROOT / "sprites" / sp40 / "meta.json").read_text(encoding="utf-8"))
+    have40 = {a["id"] for a in meta40["actions"]}
+    for a in acts40:
+        check(a in have40 and all((ROOT / "sprites" / sp40 / f / f"{a}_{k}.png").exists()
+                                  for f in ("base", "overear_cloak", "wired_night") for k in range(4)), f"{sp40} 少了新動作 {a}")
+pet.finish_switch("cat")
+check(pet.do_action("window") and pet.state == "window", "小咪要能看窗外發呆")
+pet.repaint(); check(not pet.grab().toImage().isNull(), "看窗外畫不出來")
+pet.finish_switch("gecko"); pet.state = "idle"
+# 新配件（10 個）
+acc40 = json.loads((ROOT / "sprites" / "accessories" / "catalog.json").read_text(encoding="utf-8"))
+new40 = [a for a in acc40 if a.get("added") == "2026-12-23"]
+check(len(new40) >= 10 and all((ROOT / "sprites" / "accessories" / f"{a['id']}.png").exists() for a in new40), f"新配件不夠：{len(new40)}")
+check({"campfire", "scroll", "parachute"} <= set(d.TRANSITIONS), "缺少營火、地圖卷軸、降落傘換場")
+
+# 旅行明信片：傍晚 5 點後一天一張
+st_file.unlink(missing_ok=True)
+pet.bubble.hide()
+check(pet.check_postcard(_dt40.datetime(2026, 12, 23, 16, 0)) is None, "5 點以前不寄明信片")
+pc40 = pet.check_postcard(_dt40.datetime(2026, 12, 23, 17, 30))
+check(pc40 and pc40["kind"] in d.POSTCARD_KINDS and pet.check_postcard(_dt40.datetime(2026, 12, 23, 20, 0)) is None, "明信片一天只寄一張")
+check(pet.check_postcard(_dt40.datetime(2026, 12, 24, 18, 0)) is not None and len(d.load_json(st_file, {})["postcards"]) == 2, "隔天要再寄一張")
+for k in d.POSTCARD_KINDS:
+    check(not d.postcard_pixmap(k, 3).isNull(), f"明信片 {k} 畫不出來")
+pd40 = d.PostcardDialog(pet); check(pd40.count == 2, "明信片冊張數不對"); pd40.close()
+# 營火說故事：同一天同一隻說的一樣，不同天不一樣
+s1 = d.story_text(_dt40.date(2026, 12, 23), "gecko")
+check(s1 == d.story_text(_dt40.date(2026, 12, 23), "gecko") and "大蛇丸" in s1
+      and len({d.story_text(_dt40.date(2026, 12, x), "cat") for x in range(1, 15)}) >= 8, "營火故事要每天不一樣")
+check(pet.can_tell_story(_dt40.datetime(2026, 12, 23, 19, 0)) and not (pet.campfire is None and pet.can_tell_story(_dt40.datetime(2026, 12, 23, 10, 0))), "營火說故事只在晚上")
+check(pet.tell_story(_dt40.date(2026, 12, 23)) == s1 and pet.bubble.isVisible(), "說故事要冒泡泡")
+pet.bubble.hide()
+# 每日三件事
+st_file.unlink(missing_ok=True)
+check(pet.check_three(_dt40.datetime(2026, 12, 23, 9, 0)) == "nudge" and pet.check_three(_dt40.datetime(2026, 12, 23, 9, 30)) is None, "早上提醒寫三件事一次")
+tt40 = d.ThreeThingsDialog(pet)
+tt40.edits[0].setText("寫論文第三章"); tt40.edits[2].setText("回老師信"); tt40.checks[2].setChecked(True)
+tt40.save()
+t40 = d.three_today(_dt40.date.today())
+check(t40["items"] == ["寫論文第三章", "回老師信"] and t40["done"] == [False, True], f"三件事存得不對：{t40}")
+t40["date"] = "2026-12-23"; d.save_three(t40)
+check(pet.check_three(_dt40.datetime(2026, 12, 23, 17, 0)) is None and pet.check_three(_dt40.datetime(2026, 12, 23, 18, 30)) == "ask"
+      and pet.check_three(_dt40.datetime(2026, 12, 23, 19, 0)) is None, "傍晚問一次完成了沒")
+pet.bubble.hide()
+# 猜拳
+class _R40:
+    def __init__(self, v): self.v = v
+    def choice(self, seq): return self.v
+check(d.rps_result("rock", "scissors") == "win" and d.rps_result("rock", "paper") == "lose" and d.rps_result("paper", "paper") == "draw", "猜拳輸贏算錯")
+st_file.unlink(missing_ok=True)
+rp40 = d.RpsDialog(pet, rnd=_R40("scissors"))
+res40 = [rp40.play("rock") for _ in range(5)]
+check(res40 == ["win"] * 5 and d.gems() == d.RPS_GEMS_PER_DAY, f"猜拳一天最多拿 {d.RPS_GEMS_PER_DAY} 顆晶石：{d.gems()}")
+rp40.rnd = _R40("paper"); check(rp40.play("rock") == "lose" and d.gems() == d.RPS_GEMS_PER_DAY, "輸了不能拿晶石")
+rp40.close()
+# 午睡鬧鐘
+pet.start_nap_alarm(20, now=1000.0)
+check(pet.nap_end == 1000.0 + 1200 and d.load_json(st_file, {}).get("nap_alarm") == pet.nap_end, "午睡鬧鐘沒存起來")
+check(not pet.check_nap_alarm(now=1000.0 + 600) and pet.check_nap_alarm(now=1000.0 + 1201) and pet.nap_end is None
+      and "nap_alarm" not in d.load_json(st_file, {}), "午睡時間到要叫你起床")
+_m40 = d.QMenu()
+lm40 = d.add_life_menu(_m40, pet)
+check(any("每日三件事" in a.text() for a in lm40.actions()) and any("午睡" in a.text() for a in lm40.actions()), "生活提醒選單要有三件事和午睡")
+pet.bubble.hide(); pet.state = "idle"; pet.mount = None
+if st_bk40 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_bk40, encoding="utf-8")
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
