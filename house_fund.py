@@ -11,7 +11,7 @@
     每天假裝買模型最看好的前 5 支、照每種賣法算到賣出，每週比一次，明顯比較好才換
   - 電腦沒開 → 一樣交易：用證交所當天公布的開盤價和均價估算「當時的股價」
   - 賠光（剩不到 100 元）→ 直接開始下一輪，模型學到的東西留著
-  - 每週末：復盤報告＋重新學每個線索的比重（抱 1／3／5 天各一組）
+  - 每個交易日收盤資料出來就重新學每個線索的比重（抱 1／3／5 天各一組，v1.33 起；之前是每週一次）；每週末復盤報告
   - v1.32 照研究改良（使用者 2026-12-22 要求「模型要能一直優化自己」）：
     * 新線索：外資連續買超、最近暴漲過（樂透股效應）、成交金額；昨天的漲跌拆成「盤中」和「開盤跳空」
     * 模型錦標賽：6 種學法（穩健／標準／靈活／精簡／綜合／不學）同時學，每天用「那時候的比重」打分數，
@@ -20,6 +20,7 @@
 資料只用臺灣證券交易所：www.twse.com.tw（每日收盤行情、三大法人）、mis.twse.com.tw（即時行情）。
 這是遊戲：不連券商、不會真的下單，也不是投資建議。
 """
+import bisect
 import copy
 import datetime
 import json
@@ -76,12 +77,13 @@ MIN_EVAL_WEEKS = 4                # 至少要有 4 週的成績才會換策略
 SWITCH_MARGIN = 0.01              # 別的策略每個月要多賺 1 個百分點以上，
 WIN_SHARE = 0.6                   # 而且最近 8 週裡有 6 成以上的週比較好，才換（避免只是運氣好）
 MONTH_DAYS = 21                   # 一個月大約 21 個交易日
-MODEL_V = 2                       # v1.32 的模型（線索換了 → 舊的比重不能用，重新學）
+MODEL_V = 3                       # v1.33 的模型（v1.32 每週學一次 → 每天學；v1.31 以前的線索不一樣，要重新學）
+WH_KEEP = 60                      # 每天「那時候會用的比重」留最近 60 個交易日（模型比較、策略比較都用這些）
 TOUR_DAYS = 40                    # 模型比較看最近 40 個交易日
 TOUR_MIN = 20                     # 至少要有 20 天的成績才會換學法
 TOUR_GAIN = 0.01                  # 預測準度要多 1 分以上，
 TOUR_T = 2.33                     # 而且統計上夠可靠（一起比 5 個對手，門檻比一般的 1.65 高，避免只是運氣好）
-TOUR_OVERLAP = 5                  # 同一週用同一組比重、抱 5 天的答案也會重疊 → 有效天數只算 1/5（大約等於「幾週」，保守）
+TOUR_OVERLAP = 5                  # 每天的比重只差一天的資料、抱 5 天的答案也會重疊 → 有效天數只算 1/5（大約等於「幾週」，保守）
 TOUR_KEEP = 70                    # 每天的預測準度留 70 天
 
 STAGES = [(1000, "空地"), (2000, "打地基"), (5000, "蓋牆壁"), (10000, "蓋屋頂"),
@@ -803,6 +805,25 @@ def tidy(w, h):
     return out
 
 
+def derive_c(c):
+    """不用存的學法：研究起點（固定不學）和綜合（平均）直接算出來"""
+    out = dict(c)
+    for m in MODELS:
+        if m["key"] in out:
+            continue
+        if "mix" in m:
+            out[m["key"]] = {hk: {"w": tidy(x["w"], int(hk)), "a": round(x["a"], 8)}
+                             for hk, x in mix_weights(out, m["mix"]).items()}
+        elif "lam" not in m:
+            out[m["key"]] = {str(h): {"w": tidy(cand_prior(m["key"], h), h), "a": 0.0} for h in HORIZONS}
+    return out
+
+
+def pack_c(c):
+    """存檔時只存真的學出來的學法（研究起點和綜合可以算出來，省空間）"""
+    return {k: v for k, v in c.items() if "lam" in MODEL.get(k, {})}
+
+
 def mix_weights(c, keys):
     """好幾個學法的平均（線性模型：平均比重 = 平均預測）"""
     out = {}
@@ -928,11 +949,21 @@ class HouseFund:
 
     @staticmethod
     def upgrade_model(st):
-        """v1.31 的模型：線索換了，舊的比重不能用 → 重新學（錢、房子、交易紀錄都不動）；策略成績用新模型重算"""
-        if (st.get("model") or {}).get("v") != MODEL_V:
+        """舊的模型升級（錢、房子、交易紀錄都不動）：
+        v1.32（每週學一次）→ 比重還能用、現在用的學法留著，每天的比重和預測準度、策略成績重算；
+        v1.31 以前：線索換了，舊的比重不能用 → 重新學"""
+        mv = (st.get("model") or {}).get("v")
+        sd = st.setdefault("strat", new_strat(datetime.date.today()))
+        if mv == 2:
+            st["wh"] = {}
+            t = st.setdefault("tour", new_tour())
+            t.update(ic={}, results={}, eval={}, last_check=None)
+            st["model"]["v"] = MODEL_V
+            st["model"].pop("upto", None)
+            sd["weeks"], sd["results"] = {}, {}
+        elif mv != MODEL_V:
             st["model"] = new_model()
             st["wh"] = {}
-            sd = st.setdefault("strat", new_strat(datetime.date.today()))
             sd["weeks"], sd["results"] = {}, {}
             st["tour"] = new_tour()
         st.setdefault("tour", new_tour())
@@ -1061,10 +1092,11 @@ class HouseFund:
                 r["shown"] = True
                 ev.append(dict(r, type="restart"))
             self.fetch_market(now, budget=100)             # 第一次要抓 90 天的資料（分幾次抓，每次大約 6 分鐘），之後每天 2 次
-            if not st["model"]["warm"] and len(self.market.days) >= WARM_DAYS:
-                self.refit(now, label="第一次學習")         # 先學一次再開始挑股票
-            if st["model"]["warm"] and self.fill_history():
-                mev = self.tournament(now)                # 有新的歷史資料：比較學法
+            added = self.fill_history()                   # 有新的一天的資料 → 每種學法重新學一次
+            self.sync_live(now)                           # 接下來的交易用最新學到的比重
+            if st["model"]["warm"] and added:
+                tour = st["tour"]                         # 每天更新各學法的準度；要不要換學法每週六才決定（第一次例外）
+                mev = self.tournament(now, check=not tour.get("last_check"))
                 ev += mev
                 if mev or not st["strat"]["chosen"] or not st["strat"].get("results"):
                     ev += self.evaluate(now)              # 還沒選過策略、換了學法或剛升級（成績要重算）：比較一次策略
@@ -1208,6 +1240,8 @@ class HouseFund:
                 break
             cached = D in mk.days
             s = self.active()
+            wkey, wmodel = self.weights_for(D)                   # 只用 D 以前的資料學到的比重（補做的日子也不偷看）
+            model, mkey = (wmodel, "wh:" + wkey) if wmodel else (st["model"], "live")
             pos = st["pos"]
             if pos and pos["date"] < D:                          # ---- 10:00 手上的股票：續抱還是賣 ----
                 if cached:
@@ -1232,7 +1266,7 @@ class HouseFund:
                 else:
                     break
                 pos["held"] = pos.get("held", 0) + 1
-                go, why, pred = self.exit_check(s, pos, D, P, price, st["model"], "live")
+                go, why, pred = self.exit_check(s, pos, D, P, price, model, mkey)
                 if not go:
                     ev.append(self.hold(price, D, live, now, why, pred, s))
                     st["last_day"] = D
@@ -1242,9 +1276,9 @@ class HouseFund:
                 st["last_day"] = D
                 continue
             if cached:                                           # ---- 11:00 挑股票 ----
-                dec = self.decide(D, P, h=s["h"])
+                dec = self.decide(D, P, model=model, h=s["h"], key=mkey)
             elif BUY_START <= mins <= BUY_END:
-                cands = self.candidates(P, s["h"])
+                cands = self.candidates(P, s["h"], model=model, key=mkey)
                 q = self.quotes(cands) if cands else {"date": D, "q": {}}
                 if q is None:
                     break
@@ -1253,7 +1287,7 @@ class HouseFund:
                     self.market_dirty = True
                     ev.append({"type": "closed", "date": D})
                     break
-                dec = self.decide(D, P, quotes=q, h=s["h"])
+                dec = self.decide(D, P, quotes=q, model=model, h=s["h"], key=mkey)
             else:
                 break                    # 還沒 11:00，或電腦 13:25 以後才開 → 等收盤資料出來再估算
             ev.append(self.apply_decision(dec, now, s))
@@ -1589,7 +1623,7 @@ class HouseFund:
             return None
         scales = {k: round(v, 8) for k, v in self.estimate_scales([x for _, x in days]).items()}
         zs = [standardize(raws, scales, DAILY_CONT + list(INTRADAY)) for _, (_, raws, _) in days]
-        c = {m["key"]: {} for m in MODELS}
+        c = {m["key"]: {} for m in MODELS if "lam" in m}
         n, smp = {}, {}
         for h in HORIZONS:
             hk = str(h)
@@ -1602,42 +1636,63 @@ class HouseFund:
                 return None
             sums = day_sums(samples) if len(samples) >= 50 else []
             for m in MODELS:
-                if "mix" in m:
+                if "lam" not in m:
                     continue
                 pr = cand_prior(m["key"], h)
-                fit = fit_sums(sums, pr, m["lam"], m["hl"], m.get("off", ())) if sums and "lam" in m else None
+                fit = fit_sums(sums, pr, m["lam"], m["hl"], m.get("off", ())) if sums else None
                 a, w = fit if fit else (0.0, pr)
                 c[m["key"]][hk] = {"w": tidy(w, h), "a": round(0.5 * a, 8)}       # 平均漲跌（大盤）只信一半
             n[hk], smp[hk] = len(samples), samples
-        for m in MODELS:
-            if "mix" in m:
-                c[m["key"]] = {hk: {"w": tidy(x["w"], int(hk)), "a": round(x["a"], 8)}
-                               for hk, x in mix_weights(c, m["mix"]).items()}
+        c = derive_c(c)
         return {"c": c, "m": c[DEFAULT_MODEL], "scales": scales, "n": n, "days": len(days), "smp": smp}
 
-    def refit(self, now, label=""):
-        """重新學一次：用最近 30 個交易日的全部上市股票，每種學法各學一組比重（抱 1／3／5 天各一組）；
-        接下來用「現在最準的學法」那一組（下週用的比重，就是之後拿來比較準度的那一組，不會不一樣）"""
-        model = self.state["model"]
+    def sync_live(self, now):
+        """接下來的交易用「最新一天的資料學到的比重」（每個交易日收盤資料出來就更新一次）；有更新回傳 True"""
+        st = self.state
         dates = self.market.dates()
-        if len(dates) < WARM_DAYS:
-            return None, {}
-        fit = self.fit_at(len(dates) - 1)
-        if fit is None:
-            return None, {}
+        model = st["model"]
+        if not dates or dates[-1] not in st["wh"] or model.get("upto") == dates[-1]:
+            return False
+        e = st["wh"][dates[-1]]
+        c = self.fit_cands(dates[-1])
         ch = self.champ()
-        entry = {"label": label, "date": ymd(now.date()), "n": fit["n"]["1"], "nh": fit["n"], "days": fit["days"],
-                 "w": {}, "champ": ch}
-        for hk, new in fit["c"][ch].items():
-            entry["w"][hk] = {"old": dict(model["m"][hk]["w"]), "new": dict(new["w"])}
-        model["c"] = fit["c"]
-        model["m"] = copy.deepcopy(fit["c"][ch])
-        model["scales"] = fit["scales"]
-        model["warm"] = True
-        model["log"].append(entry)
-        model["log"] = model["log"][-30:]
+        if not model["warm"]:
+            model["log"].append({"label": "第一次學習", "date": ymd(now.date()), "upto": dates[-1], "n": e.get("n", 0),
+                                 "days": e.get("days", 0), "champ": ch,
+                                 "w": {hk: {"old": dict(model["m"][hk]["w"]), "new": dict(c[ch][hk]["w"])} for hk in c[ch]}})
+            model["log"] = model["log"][-30:]
+        model.update(c=copy.deepcopy(c), m=copy.deepcopy(c[ch]), scales=dict(e["scales"]), warm=True, upto=dates[-1],
+                     n=e.get("n", 0), days=e.get("days", 0))
         self.memo = {k: v for k, v in self.memo.items() if not (k[0] == "pack" and k[2] == "live")}
-        return entry, fit["smp"]
+        return True
+
+    def fit_cands(self, P):
+        """用到 P 那天的資料學到的每種學法的比重（研究起點、綜合直接算出來）"""
+        key = ("cands", P)
+        if key not in self.memo:
+            e = self.state["wh"].get(P)
+            self.memo[key] = derive_c(e["c"]) if e else None
+        return self.memo[key]
+
+    def review_entry(self, mon, now, label):
+        """這週比重的變化（現在用的學法）：這週一開始用的 → 這週最後一天學到的"""
+        st = self.state
+        dates = self.market.dates()
+        ms, fri = ymd(mon), ymd(mon + datetime.timedelta(days=4))
+        before = [d for d in dates if d < ms]
+        upto = [d for d in dates if d <= fri]
+        if not upto or upto[-1] not in st["wh"]:
+            return None
+        ch = self.champ()
+        new = self.fit_cands(upto[-1])[ch]
+        old_c = self.fit_cands(before[-1]) if before else None
+        old = old_c[ch] if old_c else start_weights(ch)
+        e = st["wh"][upto[-1]]
+        entry = {"label": label, "date": ymd(now.date()), "upto": upto[-1], "n": e.get("n", 0), "days": e.get("days", 0),
+                 "champ": ch, "w": {hk: {"old": dict(old[hk]["w"]), "new": dict(new[hk]["w"])} for hk in new}}
+        st["model"]["log"].append(entry)
+        st["model"]["log"] = st["model"]["log"][-30:]
+        return entry
 
     def use_champ(self, key):
         """換學法：接下來用這個學法最新的比重"""
@@ -1650,7 +1705,7 @@ class HouseFund:
 
     # ---------- 模型錦標賽：每天用「那時候的比重」打分數，看哪種學法預測得準 ----------
     def score_days(self):
-        """每個交易日、每種學法的預測準度（用那一週以前學的比重，不偷看）；答案還沒全出來的日子之後會重算"""
+        """每個交易日、每種學法的預測準度（用前一個交易日以前的資料學的比重，不偷看）；答案還沒全出來的日子之後會重算"""
         st, mk = self.state, self.market
         tour = st["tour"]
         ic = tour.setdefault("ic", {})
@@ -1660,14 +1715,14 @@ class HouseFund:
             old = ic.get(D)
             if old and old.get("final"):
                 continue
-            e = st["wh"].get(week_id(week_monday(to_date(D))))
+            e = st["wh"].get(dates[d - 1])                       # 前一個交易日以前的資料學到的比重
             x = self.day_data(d) if e else None
             if not x:
                 continue
             _, raws, ys = x
             z = standardize(raws, e["scales"], DAILY_CONT + list(INTRADAY))
             row, final = {}, True
-            for key, cw in e["c"].items():
+            for key, cw in self.fit_cands(dates[d - 1]).items():
                 ics, tops = [], []
                 for h in HORIZONS:
                     m = cw[str(h)]
@@ -1694,8 +1749,9 @@ class HouseFund:
         v = [i for i in (x or {}).get("ic", []) if i is not None]
         return sum(v) / len(v) if v else None
 
-    def tournament(self, now):
-        """比較每種學法的預測準度。要比現在用的「多 1 分以上、而且統計上夠可靠」才換（一起比好幾個，門檻提高）"""
+    def tournament(self, now, check=True):
+        """比較每種學法的預測準度。要比現在用的「多 1 分以上、而且統計上夠可靠」才換（一起比好幾個，門檻提高）。
+        check=False：只更新成績、不考慮換（每天看成績，但每週才決定一次，避免天天看、碰巧換掉）"""
         st = self.state
         tour = st["tour"]
         ic = self.score_days()
@@ -1716,6 +1772,8 @@ class HouseFund:
         tour["results"] = res
         tour["eval"] = {"date": ymd(now.date()), "days": len(days), "from": days[0] if days else "",
                         "to": days[-1] if days else ""}
+        if not check:
+            return []
         best, best_t, best_gain, best_n = None, 0.0, 0.0, 0
         for m in MODELS:
             if m["key"] == ch:
@@ -1749,46 +1807,43 @@ class HouseFund:
 
     # ---------- 比較策略：用過去的資料把每種策略重新跑一次 ----------
     def fill_history(self):
-        """最近幾週每一週「那時候會用的比重」（只用那週以前的資料學）；回傳補了幾週"""
+        """每個交易日「那時候會用的比重」：只用到那天（含）為止的資料學，key = 用到哪一天。
+        第 D 天的交易用前一個交易日的那一組；回傳這次新學了幾天"""
         st, mk = self.state, self.market
         dates = mk.dates()
-        if len(dates) < WARM_DAYS:
-            return 0
         wh = st["wh"]
         added = 0
-        for mon in sorted({week_monday(to_date(d)) for d in dates})[-20:]:
-            wk = week_id(mon)
-            if wk in wh:
-                continue
-            ms = ymd(mon)
-            last = sum(1 for d in dates if d < ms) - 1
-            if last + 1 < WARM_DAYS:
+        for last in range(len(dates) - 1, max(WARM_DAYS - 1, len(dates) - WH_KEEP) - 1, -1):
+            if dates[last] in wh:
                 continue
             fit = self.fit_at(last)
             if fit is None:
                 continue
-            wh[wk] = {"c": fit["c"], "scales": fit["scales"], "src": "back"}
+            wh[dates[last]] = {"c": pack_c(fit["c"]), "scales": fit["scales"], "n": fit["n"]["1"], "days": fit["days"]}
+            self.memo.pop(("cands", dates[last]), None)
             added += 1
-        for old in sorted(wh)[:-20]:
+        for old in sorted(wh)[:-WH_KEEP]:
             del wh[old]
         return added
 
     def weights_for(self, D):
-        """D 那一週「那時候會用的比重」（現在用的學法）→ (週:學法, {"m", "scales"})"""
-        wk = week_id(week_monday(to_date(D)))
-        e = self.state["wh"].get(wk)
-        if not e:
+        """D 那天「那時候會用的比重」（前一個交易日以前的資料學的、現在用的學法）→ ("前一天:學法", {"m", "scales"})"""
+        dates = self.market.dates()
+        i = bisect.bisect_left(dates, D)
+        P = dates[i - 1] if i > 0 else None
+        c = self.fit_cands(P) if P else None
+        if not c:
             return None, None
         ch = self.champ()
-        key = ("whm", wk, ch)
+        key = ("whm", P, ch)
         if key not in self.memo:
-            self.memo[key] = {"m": e["c"].get(ch) or e["c"][DEFAULT_MODEL], "scales": e["scales"]}
-        return wk + ":" + ch, self.memo[key]
+            self.memo[key] = {"m": c.get(ch) or c[DEFAULT_MODEL], "scales": self.state["wh"][P]["scales"]}
+        return P + ":" + ch, self.memo[key]
 
     def eval_weeks(self):
         """可以拿來比較策略的週：有「那時候的比重」、而且電腦裡還有那週的資料"""
-        have = {week_id(week_monday(to_date(d))) for d in self.market.dates()} & set(self.state["wh"])
-        return sorted(have)
+        dates, wh = self.market.dates(), self.state["wh"]
+        return sorted({week_id(week_monday(to_date(dates[i]))) for i in range(1, len(dates)) if dates[i - 1] in wh})
 
     def sim_exit(self, s, code, D, price, notional, cfg, sig=None):
         """D 11:00 用 price 買 notional 元，照策略 s 每個交易日 10:00 檢查（估算價格）
@@ -1929,18 +1984,15 @@ class HouseFund:
         st = self.state
         ev = []
         pend = self.pending_weeks(now)
+        dates = self.market.dates()
         for i, mon in enumerate(pend):
             wk = week_id(mon)
-            entry, smp = self.refit(now, label=wk)
-            nxt = mon + datetime.timedelta(days=7)
-            dates = self.market.dates()
-            if entry and (not dates or dates[-1] < ymd(nxt)):    # 下週的比重（下週還沒有資料才記，不偷看）
-                st["wh"][week_id(nxt)] = {"c": copy.deepcopy(st["model"]["c"]),
-                                          "scales": dict(st["model"]["scales"]), "src": "live"}
+            entry = self.review_entry(mon, now, wk)
+            fit = self.fit_at(dates.index(entry["upto"])) if entry else None   # 線索檢討用的資料
+            smp = fit["smp"] if fit else {}
             sev, mev = [], []
             if i == len(pend) - 1:
-                self.fill_history()
-                mev = self.tournament(now)
+                mev = self.tournament(now)                  # 每週六決定一次要不要換學法
                 sev = self.evaluate(now)
             rep = self.make_report(mon, entry, smp, now, sev, mev)
             st["reports"][wk] = rep
@@ -2025,7 +2077,7 @@ class HouseFund:
             if top is not None:
                 line += f"，每天前 {EVAL_TOP} 名{horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
             lines.append(line + ("　← 現在用的" if m["key"] == ch else ""))
-        lines.append(f"（用最近 {e.get('days', 0)} 個交易日、每天全部夠活躍的上市股票比較；每一天都只用那一週以前學到的比重，"
+        lines.append(f"（用最近 {e.get('days', 0)} 個交易日、每天全部夠活躍的上市股票比較；每一天都只用前一個交易日以前的資料學到的比重，"
                      "不偷看。預測準度 = 預測的排名跟真正漲跌的排名有多像，0 分跟亂猜一樣；"
                      "研究和開源量化工具裡，好的模型大約 3～5 分）")
         if mev:
@@ -2186,9 +2238,10 @@ class HouseFund:
                 lines.append(f"{NAMES[k]}：{o * 100:+.3f}% → {n * 100:+.3f}%（{how}）")
             if not lines:
                 lines.append("比重幾乎不變（這週的結果跟原本想的差不多）")
-            lines.append(f"（用最近 {entry['days']} 個交易日、{entry['n']:,} 筆資料，每種學法都重新學抱 1／3／5 天三組比重；"
-                         f"上面是現在用的學法「{MODEL[self.champ()]['name']}」、現在的策略用的「{horizon_text(act['h'])}」）")
-        sections.append(("六、下週調整", lines or ["資料還不夠，先用研究給的起始比重"]))
+            lines.append(f"（每個交易日都用最近 30 個交易日的資料重新學，每種學法都學抱 1／3／5 天三組比重；上面是這週一開始用的 → "
+                         f"{mmdd(entry['upto'])} 學到的（{entry['n']:,} 筆資料），現在用的學法「{MODEL[self.champ()]['name']}」、"
+                         f"現在的策略用的「{horizon_text(act['h'])}」）")
+        sections.append(("六、這週比重的變化", lines or ["資料還不夠，先用研究給的起始比重"]))
 
         sections.append(("七、策略比較", self.strategy_lines(sev or [])))
         sections.append(("八、模型比較", self.tour_lines(mev or [])))
@@ -2206,7 +2259,7 @@ class HouseFund:
             pos_w = [k for k in ic if old_w.get(k, 0) > 0 and ic[k] < -0.02]
             if pos_w:
                 k = min(pos_w, key=lambda x: ic[x])
-                tips.append(f"「{NAMES[k]}」最近不準（越強反而越跌），下週比重已經調低")
+                tips.append(f"「{NAMES[k]}」最近不準（越強反而越跌），比重已經調低")
             k = max(ic, key=lambda x: abs(ic[x]))
             if abs(ic[k]) > 0.03:
                 tips.append(f"最近最有參考價值的線索是「{NAMES[k]}」（{'越強越漲' if ic[k] > 0 else '越強越跌'}）")

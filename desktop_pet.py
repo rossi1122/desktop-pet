@@ -7174,15 +7174,19 @@ class ClueDialog(MovableCard):
         box = QWidget()
         box.setLayout(grid)
         lay.addWidget(FitScroll(box, 0.5))
-        log = model.get("log") or []
-        last = f"最近一次學習：{house_fund.mmdd(log[-1]['date'])}（{log[-1]['label']}，{log[-1]['n']:,} 筆資料）" if log \
-            else "還沒學過：先用研究給的起始比重"
+        if model.get("upto"):
+            last = (f"最近一次學習：用到 {house_fund.mmdd(model['upto'])} 的資料（{model.get('n', 0):,} 筆），"
+                    "下一個交易日就用這組比重")
+        else:
+            log = model.get("log") or []
+            last = f"最近一次學習：{house_fund.mmdd(log[-1]['date'])}（{log[-1]['label']}，{log[-1]['n']:,} 筆資料）" if log \
+                else "還沒學過：先用研究給的起始比重"
         lay.addWidget(house_label(
             "比重是正的：這個線索越強越加分；負的：越強越扣分。數字代表「這個線索比平常強一級時，預估多漲（跌）幾 %」。<br>"
             f"抱 1、3、5 天各學一組，現在的策略「{active['name']}」用打★的那一組；"
             f"上面是現在用的學法「{model_name(v.get('_champ') or house_fund.DEFAULT_MODEL)}」學出來的比重。"
-            f"每週末寵物會用最近 30 個交易日全部上市股票的結果，用 {len(house_fund.MODELS)} 種學法各重新學一次，"
-            "研究給的起始比重也會拉著它，不會因為一週運氣好壞就整個亂改。<br>" + last, 12))
+            f"每個交易日收盤資料出來後，寵物會用最近 30 個交易日全部上市股票的結果，用 {len(house_fund.MODELS)} 種學法各重新學一次，"
+            "研究給的起始比重也會拉著它，不會因為一兩天運氣好壞就整個亂改。<br>" + last, 12))
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
         mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
@@ -7313,7 +7317,7 @@ def model_rule_text():
 
 
 IC_NOTE = ("預測準度 = 每天全部股票「預測的排名」跟「真正漲跌的排名」有多像，0 分跟亂猜一樣；"
-           "研究和開源量化工具裡，好的模型大約 3～5 分。每一天都只用那一週以前學到的比重來算，不偷看")
+           "研究和開源量化工具裡，好的模型大約 3～5 分。每一天都只用前一個交易日以前的資料學到的比重來算，不偷看")
 
 
 class ModelDialog(MovableCard):

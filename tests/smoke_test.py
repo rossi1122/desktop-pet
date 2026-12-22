@@ -2985,7 +2985,7 @@ rep_ev29 = run29(2026, 12, 19, 9, 0)                                     # 星�
 check([e["type"] for e in rep_ev29] == ["report"] and "2026-W51" in h29.state["reports"], f"星期六要產生這週的復盤報告：{rep_ev29}")
 rep29 = h29.state["reports"].get("2026-W51", {})
 check([t for t, _ in rep29.get("sections", [])] == ["一、本週成績", "二、每一筆交易", "三、休息的日子", "四、後見之明",
-                                                   "五、線索檢討", "六、下週調整", "七、策略比較", "八、模型比較",
+                                                   "五、線索檢討", "六、這週比重的變化", "七、策略比較", "八、模型比較",
                                                    "九、可以做得更好"], "復盤報告的段落不齊")
 check((dir29 / "reports" / "2026-W51.txt").exists() and "不是投資建議" in (dir29 / "reports" / "2026-W51.txt").read_text(encoding="utf-8"),
       "復盤報告要存成文字檔，而且寫明不是投資建議")
@@ -3036,11 +3036,14 @@ val29 = st29["cash"] + (st29["pos"]["cost"] if st29["pos"] else 0)
 check(abs(val29 - (1000 + sum(t["pnl"] for t in st29["trades"] if t["round"] == st29["round"]))) < 1e-6, "買房基金的錢帳算不對")
 # 賠光 → 直接下一輪，模型學到的東西留著
 w_before29 = json.dumps(st29["model"]["m"], sort_keys=True)
+log_before29 = len(st29["model"]["log"])
 st29["cash"] = 20.0
 st29["pos"]["cost"], st29["pos"]["shares"] = 900.0, 0
 ev29 = run29(2026, 12, 30, 10, 1)
 check(ev29 and ev29[0]["type"] == "sell" and ev29[0]["broke"] == 2 and st29["round"] == 2 and st29["cash"] == 1000
-      and json.dumps(st29["model"]["m"], sort_keys=True) == w_before29 and st29["rounds"][0]["end"] == "20261230", "賠光要直接開始下一輪，比重不能重來")
+      and st29["model"]["warm"] and len(st29["model"]["log"]) >= log_before29
+      and json.dumps(st29["model"]["m"], sort_keys=True) != json.dumps(hf.start_weights(h29.champ()), sort_keys=True)
+      and st29["rounds"][0]["end"] == "20261230", "賠光要直接開始下一輪，比重不能重來")
 # 房子進度：照翻倍分段
 check(hf.stage_of(999) == 0 and hf.stage_of(2000) == 1 and hf.stage_of(100000) == 6 and abs(hf.progress(10000) - 0.5) < 1e-9,
       "房子階段或進度條位置算錯")
@@ -3110,7 +3113,7 @@ for w in cc29:
 app.processEvents(); d.time.sleep(0.35); app.processEvents()
 pet.on_house_events([{"type": "report", "week": "2026-W51"}])
 rd29 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.ReportDialog)]
-check(rd29 and "後見之明" in rd29[0].body.text() and "下週調整" in rd29[0].body.text(), "週末要跳出復盤報告")
+check(rd29 and "後見之明" in rd29[0].body.text() and "比重的變化" in rd29[0].body.text(), "週末要跳出復盤報告")
 for w in rd29:
     w.accept()
 app.processEvents(); d.time.sleep(0.35); app.processEvents()
@@ -3518,7 +3521,7 @@ h32t = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house32t-")))
 h32t.ensure_state(TW29(2026, 12, 23, 9, 0))
 
 
-def tour32(gain_of, days=40, seed=7):
+def tour32(gain_of, days=40, seed=7, chk=True):
     r = _rd32.Random(seed)
     ic = {}
     for i in range(days):
@@ -3530,7 +3533,7 @@ def tour32(gain_of, days=40, seed=7):
     st["model"]["c"]["nimble"]["1"]["a"] = 0.123
     st["strat"]["weeks"] = {"2026-W50": {"x": 1}}
     h32t.score_days = lambda: ic
-    return h32t.tournament(TW29(2026, 12, 26, 9, 0))
+    return h32t.tournament(TW29(2026, 12, 26, 9, 0), check=chk)
 
 
 e32 = tour32(lambda k, i, r: (0.02 + r.gauss(0, 0.005)) if k == "nimble" else (-0.001 if k != "normal" else 0.0))
@@ -3575,8 +3578,8 @@ hu32b.market = hf.Market(_cp30.deepcopy(h30.market.d))
 hu32b.fetch_market = lambda *a, **k: 0
 evu32 = hu32b.run(TW29(2026, 12, 23, 9, 0))
 su32 = hu32b.state
-check(su32["model"]["warm"] and su32["strat"]["results"] and su32["tour"]["results"] and su32["strat"]["active"] == "hold5"
-      and not any(e["type"] == "restart" for e in evu32), "升級後第一次打開就要重新學、重算策略成績和模型比較（不能等到星期六）")
+check(su32["model"]["warm"] and su32["strat"]["results"] and su32["tour"]["results"] and su32["strat"]["active"] in hf.STRAT
+      and su32["cash"] == 1234.5 and not any(e["type"] == "restart" for e in evu32), "升級後第一次打開就要重新學、重算策略成績和模型比較（不能等到星期六）")
 
 # 2 種新賣法：看波動停損停利（線照股票平常的波動調整）、有更好的才換（多賺的要超過換股成本）
 
@@ -3634,6 +3637,111 @@ pet.house_q, pet.house_ui = [], False
 pet.bubble.hide()
 for p32 in (h32.dir, h32t.dir, dir32m):
     _sh29.rmtree(p32, ignore_errors=True)
+
+# v1.33.0 買房基金每個交易日重新學：每天一組「那時候的比重」（只用前一天以前的資料）、接下來的交易用最新的一組、
+# 電腦沒開補做的日子也用那天以前學的比重（不偷看）、每天更新各學法的準度但每週才決定要不要換、v1.32 存檔升級
+h33 = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house33-")))
+h33.ensure_state(TW29(2026, 12, 23, 9, 0))
+h33.market = hf.Market(_cp30.deepcopy(h30.market.d))
+h33.fetch_market = lambda *a, **k: 0
+dt33 = h33.market.dates()
+n33 = h33.fill_history()
+wh33 = h33.state["wh"]
+check(n33 == min(hf.WH_KEEP, len(dt33) - hf.WARM_DAYS + 1) and sorted(wh33)[-1] == dt33[-1] and set(wh33) <= set(dt33),
+      f"每個交易日都要有一組比重（用到哪一天的資料）：{n33} {len(dt33)}")
+k33 = len(dt33) - 5
+check(json.dumps(wh33[dt33[k33]]["c"], sort_keys=True) == json.dumps(hf.pack_c(h33.fit_at(k33)["c"]), sort_keys=True)
+      and all(set(e["c"]) == {"steady", "normal", "nimble", "basic"} for e in wh33.values())
+      and set(h33.fit_cands(dt33[k33])) == set(hf.MODEL)
+      and h33.fit_cands(dt33[k33])["prior"] == hf.derive_c(h33.fit_at(k33)["c"])["prior"],
+      "每天的比重要只用到那天的資料學（研究起點、綜合不用存，直接算）")
+wk33, wm33 = h33.weights_for(dt33[k33 + 1])
+nx33 = hf.add_weekdays(dt33[-1], 1)
+while nx33 in h33.market.closed():
+    nx33 = hf.add_weekdays(nx33, 1)
+check(wk33 == dt33[k33] + ":normal" and wm33["m"] == h33.fit_cands(dt33[k33])["normal"]
+      and h33.weights_for(nx33)[0] == dt33[-1] + ":normal" and h33.weights_for(dt33[0]) == (None, None),
+      "第 D 天要用前一個交易日以前的資料學到的比重")
+check(h33.sync_live(TW29(2026, 12, 23, 9, 0)) and h33.state["model"]["upto"] == dt33[-1] and h33.state["model"]["warm"]
+      and h33.state["model"]["m"] == h33.fit_cands(dt33[-1])["normal"] and h33.state["model"]["log"][-1]["label"] == "第一次學習"
+      and not h33.sync_live(TW29(2026, 12, 23, 9, 1)), "接下來的交易要用最新一天學到的比重（第一次要記一筆學習紀錄）")
+# 模型比較的準度：第 D 天要用前一個交易日以前學的比重來算
+ic33 = h33.score_days()
+D33 = dt33[k33 + 1]
+_, raws33, ys33 = h33.day_data(k33 + 1)
+z33 = hf.standardize(raws33, wh33[dt33[k33]]["scales"], hf.DAILY_CONT + list(hf.INTRADAY))
+m33 = h33.fit_cands(dt33[k33])["nimble"]["1"]
+pr33 = [(m33["a"] + sum(m33["w"][k] * zz[k] for k in hf.KEYS), y) for zz, y in zip(z33, ys33[1]) if y is not None]
+check(D33 in ic33 and abs(ic33[D33]["c"]["nimble"]["ic"][0] - round(hf.rank_ic([a for a, _ in pr33], [y for _, y in pr33]), 5)) < 1e-9,
+      "模型比較每天的準度要用前一個交易日以前學的比重（不能偷看當天）")
+# 新的一天的資料進來 → 只多學一天，以前的比重不能變；現在用「靈活」的話，接下來就用靈活最新的比重
+h33.state["tour"]["champ"] = "nimble"
+old33 = json.dumps(wh33, sort_keys=True)
+last33 = dt33[-1]
+h33.market.add_day(nx33, {"s": {c: [x * 1.01 if i in (0, 1, 2, 3, 5) else x for i, x in enumerate(r)]
+                                for c, r in h33.market.days[last33]["s"].items()}, "names": {}})
+h33.market.add_inst(nx33, _cp30.deepcopy(h33.market.days[last33].get("i") or {}))
+h33.memo = {}
+check(h33.fill_history() == 1 and nx33 in wh33 and json.dumps({k: v for k, v in wh33.items() if k != nx33}, sort_keys=True)
+      == json.dumps({k: v for k, v in json.loads(old33).items() if k in wh33}, sort_keys=True)
+      and h33.sync_live(TW29(2026, 12, 24, 9, 0)) and h33.state["model"]["upto"] == nx33
+      and h33.state["model"]["m"] == h33.fit_cands(nx33)["nimble"], "每個交易日要多學一天（以前的比重不動、用現在的學法）")
+h33.state["tour"]["champ"] = "normal"
+# 電腦沒開的日子補做：每一天都要用「那天以前」學的比重
+dt33 = h33.market.dates()
+calls33 = []
+_dec33, _ex33 = h33.decide, h33.exit_check
+h33.decide = lambda D, P, **k: (calls33.append((D, k.get("key"))), _dec33(D, P, **k))[1]
+h33.exit_check = lambda s_, pos, D, P, price, model, key: (calls33.append((D, key)), _ex33(s_, pos, D, P, price, model, key))[1]
+h33.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+h33.state["last_day"], h33.state["pos"] = dt33[-5], None
+h33.memo = {}
+ev33 = h33.advance(TW29(2026, 12, 31, 9, 0))
+check(len(calls33) >= 4 and all(key and key.startswith("wh:" + dt33[dt33.index(D) - 1] + ":") for D, key in calls33)
+      and any(e["type"] == "buy" for e in ev33), f"補做的日子要用那天以前學的比重（不能用之後才學到的）：{calls33}")
+h33.decide, h33.exit_check = _dec33, _ex33
+# 每天更新準度，但只有第一次和每週六才會換學法
+chk33 = []
+_tour33 = h33.tournament
+h33.tournament = lambda now, check=True: (chk33.append(check), [])[1]
+_wk33, h33.weekly = h33.weekly, (lambda now: [])                 # 只看平常的日子（星期六的復盤另外測）
+for lc33 in (None, {"date": "20261219"}):
+    h33.state["tour"]["last_check"] = lc33
+    nd33 = hf.add_weekdays(h33.market.dates()[-1], 1)
+    h33.market.add_day(nd33, {"s": _cp30.deepcopy(h33.market.days[h33.market.dates()[-1]]["s"]), "names": {}})
+    h33.run(TW29(2026, 12, 31, 8, 0))
+check(chk33 == [True, False], f"平常的日子只更新準度、不換學法（第一次例外）：{chk33}")
+h33.tournament, h33.weekly = _tour33, _wk33
+e33 = tour32(lambda k, i, r: (0.02 + r.gauss(0, 0.005)) if k == "nimble" else 0.0, chk=False)
+check(e33 == [] and h32t.champ() == "normal" and h32t.state["tour"]["last_check"] is None
+      and h32t.state["tour"]["results"]["nimble"]["ic"] > h32t.state["tour"]["results"]["normal"]["ic"],
+      "只更新準度的時候不能換學法")
+# v1.32 的存檔（每週學）升級：比重和現在用的學法留著，每天的比重、準度、策略成績重算
+dir33m = Path(_tf29.mkdtemp(prefix="house33m-"))
+old33s = hf.new_state(TW29(2026, 12, 20, 9, 0))
+old33s["model"] = dict(hf.new_model(), v=2, warm=True, log=[{"label": "2026-W51"}])
+old33s["model"]["m"]["1"]["a"] = 0.0042
+old33s["wh"] = {"2026-W51": {"c": {}, "scales": {}, "src": "live"}}
+old33s["tour"].update(champ="nimble", history=[{"from": "normal", "to": "nimble"}], ic={"20261218": {}},
+                      last_check={"date": "20261219"}, results={"nimble": {}})
+old33s["strat"].update(weeks={"2026-W51": {}}, results={"hold3": {}}, active="guard", chosen=True)
+old33s["cash"] = 987.0
+(dir33m / "state.json").write_text(json.dumps(old33s), encoding="utf-8")
+su33 = hf.HouseFund(dir33m).state
+check(su33["model"]["v"] == hf.MODEL_V and su33["model"]["warm"] and su33["model"]["m"]["1"]["a"] == 0.0042
+      and su33["tour"]["champ"] == "nimble" and su33["tour"]["history"] and su33["tour"]["ic"] == {}
+      and su33["tour"]["last_check"] is None and su33["wh"] == {} and su33["strat"]["weeks"] == {}
+      and su33["strat"]["results"] == {} and su33["strat"]["active"] == "guard" and su33["cash"] == 987.0,
+      "v1.32 的存檔升級不對（比重、學法、錢要留著；每天的比重和成績重算）")
+# 畫面：線索比重寫最近一次學到哪一天
+pet.house = pet.house_worker.house = h33
+h33.refresh_view()
+cd33 = d.ClueDialog(pet)
+check("用到 " + hf.mmdd(h33.state["model"]["upto"]) in " ".join(l.text() for l in cd33.findChildren(d.QLabel)),
+      "線索比重要寫最近一次學習用到哪一天的資料")
+cd33.close()
+for p33 in (h33.dir, dir33m):
+    _sh29.rmtree(p33, ignore_errors=True)
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None
