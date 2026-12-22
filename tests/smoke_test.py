@@ -3863,6 +3863,185 @@ check(su34["model"]["v"] == hf.MODEL_V == 4 and su34["model"]["upto"] == "202612
       and su34["tour"]["ic"] == {} and su34["tour"]["results"] == {} and su34["strat"]["weeks"] == {}
       and su34["strat"]["active"] == "score" and su34["cash"] == 1500.0,
       "v1.33 的存檔升級不對（每天的比重、學法、錢留著；成績重算）")
+# v1.35.0 每天準度小圖：跟「預測準度」用同一批日子、最近 10 天平均、6 張同一個刻度、0 上面紅下面綠、滑鼠移上去 6 張一起標、數字表
+from PySide6.QtCore import QEvent as _QE35, QPoint as _QP35, QPointF as _QPF35
+from PySide6.QtGui import QMouseEvent as _QM35, QColor as _QC35
+MK35 = [m["key"] for m in hf.MODELS]
+def ic35(i, j):                                                 # 假的準度：-11～+11 分，每天、每種學法都不一樣
+    return ((i * 7 + j * 3) % 23 - 11) / 100
+def tour35(n):
+    """n 個交易日：最後一天還沒有答案、倒數第 2～5 天的答案只出來一部分"""
+    day, days = d.datetime.date(2026, 8, 3), []
+    while len(days) < n:
+        if day.weekday() < 5:
+            days.append(hf.ymd(day))
+        day += d.datetime.timedelta(days=1)
+    ic = {}
+    for i, D in enumerate(days):
+        left = n - 1 - i
+        row = lambda v: [None] * 3 if left == 0 else [v, None, None] if left < 5 else [v - 0.01, v, v + 0.01]
+        ic[D] = {"final": left >= 5, "c": {k: {"ic": row(ic35(i, j)), "top": [None] * 3, "cal": [None] * 3} for j, k in enumerate(MK35)}}
+    return days, {"champ": "normal", "ic": ic, "results": {}, "history": []}
+near35 = lambda a, b: a is not None and abs(a - b) < 1e-9
+mean35 = lambda v: sum(v) / len(v)
+dy35, tr35 = tour35(60)
+sr35 = hf.ic_series(tr35)
+check(sr35["days"] == dy35[-hf.TOUR_DAYS:-1] and len(sr35["days"]) == 39, "小圖要畫最近 40 個交易日、還沒有答案的那天不畫")
+check(all(near35(sr35["v"][k][i], ic35(21 - 1 + i, j)) for j, k in enumerate(MK35) for i in range(39)), "小圖每天的準度不對")
+check(sr35["final"] == [True] * 35 + [False] * 4, f"答案還沒全部出來的日子要標出來：{sr35['final'][-6:]}")
+check(all(near35(sr35["avg"][k][i], mean35([ic35(x, j) for x in range(20 + i - 9, 20 + i + 1)]))
+          for j, k in enumerate(MK35) for i in range(39)), "最近 10 天平均不對（小圖左邊外面的日子也要算進去）")
+sh35 = hf.ic_series(tour35(8)[1])
+check(len(sh35["days"]) == 7 and sh35["avg"]["normal"][:4] == [None] * 4 and near35(sh35["avg"]["normal"][4], mean35([ic35(x, 2) for x in range(5)]))
+      and near35(sh35["avg"]["normal"][6], mean35([ic35(x, 2) for x in range(7)])), "成績不到 5 天的時候不要畫平均線")
+gap35 = json.loads(json.dumps(tr35))
+del gap35["ic"][dy35[40]]["c"]["nimble"]                        # 有一天缺一種學法
+gap35["ic"][dy35[41]]["c"]["nimble"]["ic"] = [None, 0.05, None]
+gs35 = hf.ic_series(gap35)
+check(len(gs35["days"]) == 39 and gs35["v"]["nimble"][20] is None and near35(gs35["v"]["nimble"][21], 0.05)
+      and near35(gs35["avg"]["nimble"][20], mean35([ic35(x, 3) for x in range(30, 40)])) and gs35["v"]["steady"] == sr35["v"]["steady"],
+      "有一天缺一種學法的成績，其他的不能受影響")
+check(all(hf.ic_series(x) == {"days": [], "final": [], "v": {k: [] for k in MK35}, "avg": {k: [] for k in MK35}} for x in (None, {}, {"ic": {}})),
+      "沒有成績的時候小圖要是空的")
+# 真的引擎算出來的成績：小棒的平均 = 模型比較寫的「預測準度」
+tv35 = h33.state["tour"]
+rs35 = hf.ic_series(tv35)
+check(len(rs35["days"]) >= 20 and all(near35(mean35([x for x in rs35["v"][k] if x is not None]), tv35["results"][k]["ic"])
+                                      and sum(1 for x in rs35["v"][k] if x is not None) == tv35["results"][k]["n"] for k in MK35),
+      "小棒的平均要等於模型比較寫的預測準度")
+ln35 = " ".join(h33.tour_lines([]))
+check(f"用最近 {len(rs35['days'])} 個交易日" in ln35 and "準度小圖" in ln35 and "的日子比亂猜準" in ln35, f"復盤報告的天數要跟小圖一樣、寫小圖在哪裡：{ln35[:200]}")
+h33.refresh_view()
+md35 = d.ModelDialog(pet)
+check([s.vals for s in md35.strips] == [rs35["v"][k] for k in MK35] and md35.strips[0].series["days"] == rs35["days"], "模型比較要畫真的算出來的成績")
+md35.close()
+sc35 = lambda *v: hf.ic_scale({"v": {"a": list(v), "b": [None, 0.001]}})
+check([sc35(0.05), sc35(0.051), sc35(-0.28, 0.02), sc35(0.31), sc35(-0.99), sc35(None)] == [5, 10, 30, 40, 100, 5]
+      and hf.ic_scale(hf.ic_series({})) == 5, "小圖的刻度要是放得下最大那天的最小整數")
+check([d.ic_text(x) for x in (None, 0.0312, -0.1, -0.0001, 0.0)] == ["－", "+3.1", "-10.0", "+0.0", "+0.0"], "準度的文字不對")
+# 視窗：6 張小圖、同一個刻度、同一排日子、上下對齊，只有最下面那張有日期
+def view35(tour):
+    v = hf.new_state(TW29(2026, 12, 31, 9, 0))
+    tour = json.loads(json.dumps(tour))
+    s = hf.ic_series(tour)
+    tour["results"] = {k: {"ic": mean35([x for x in s["v"][k] if x is not None]), "n": len(s["days"]), "hit": 0.5, "top": {}} for k in MK35}
+    v["tour"].update(tour)
+    v["_champ"], v["_active"] = "normal", "hold3"
+    pet.house.view = v
+    return v
+v35 = view35(gap35)
+theme35 = d.S.get("ui_theme", "adventure")
+_OPEN35 = list(d._OPEN_WINDOWS)
+txt35 = lambda w: " ".join(l.text() for l in w.findChildren(d.QLabel))
+for th35 in ("adventure", "classic"):
+    d.S["ui_theme"] = th35
+    md35 = d.ModelDialog(pet)
+    md35.show(); app.processEvents()
+    st35 = md35.strips
+    check([s.key for s in st35] == MK35 and {s.scale for s in st35} == {15} and all(s.vals == gs35["v"][s.key] for s in st35)
+          and len({s.mapTo(md35, _QP35(0, 0)).x() for s in st35}) == 1 and len({s.width() for s in st35}) == 1
+          and [s.axis for s in st35] == [False] * 5 + [True] and st35[5].height() > st35[0].height(),
+          f"{th35} 模型比較要有 6 張小圖，用同一個刻度、同一排日子、上下對齊")
+    s35 = st35[3]                                               # 靈活（缺一天）
+    y35, half35 = s35.y_of(0), s35.plot_rect().height() / 2
+    br35 = s35.bar_rects()
+    check(br35[20] is None and all(abs(r.height() - abs(v) * 100 / 15 * half35) < 1e-6
+                                   and (abs(r.bottom() - y35) < 1e-6 if v >= 0 else abs(r.top() - y35) < 1e-6)
+                                   for r, v in zip(br35, s35.vals) if v is not None), "小棒的高度或方向不對（準的往上、不準的往下）")
+    gapw35 = [b.left() - a.right() for a, b in zip(br35, br35[1:]) if a and b]
+    check(min(gapw35) >= 2 and all(s35.plot_rect().left() <= r.left() and r.right() <= s35.plot_rect().right() for r in br35 if r),
+          f"小棒中間要留空隙、不能畫到外面：{min(gapw35)}")
+    check([s35.day_at(s35.x_of(i)) for i in range(39)] == list(range(39)) and s35.day_at(5) is None
+          and s35.day_at(s35.plot_rect().right() + 3) is None, "滑鼠的位置要對到正確的那一天")
+    im35 = s35.grab().toImage().convertToFormat(d.QImage.Format_RGB32)
+    def paint35(x, y):
+        c = _QC35(im35.pixel(int(x), int(y)))
+        return "red" if c.red() - c.green() > 60 else "green" if c.green() - c.red() > 40 else "ink" if c.lightness() < 90 else "bg"
+    seen35 = {"red": [0, 0], "green": [0, 0]}
+    for y in range(int(s35.plot_rect().top()), int(s35.plot_rect().bottom())):
+        for x in range(int(s35.plot_rect().left()), int(s35.plot_rect().right())):
+            c = paint35(x, y)
+            if c in seen35 and abs(y + 0.5 - y35) > 1.5:
+                seen35[c][0 if y < y35 else 1] += 1
+    check(seen35["red"][0] > 100 and seen35["green"][1] > 100 and seen35["red"][1] == 0 and seen35["green"][0] == 0,
+          f"{th35} 小圖 0 的上面要是紅色、下面要是綠色：{seen35}")
+    # 量小棒中間的顏色（避開平均線）：答案還沒全部出來的那幾天比較淡
+    midy35 = lambda i: s35.y_of(s35.vals[i] * 0.6)
+    sat35 = lambda i: _QC35(im35.pixel(int(s35.x_of(i)), int(midy35(i)))).saturation()
+    big35 = [i for i, v in enumerate(s35.vals) if v is not None and abs(v) > 0.05 and abs(s35.y_of(s35.avg[i]) - midy35(i)) > 4]
+    done35, wait35 = [sat35(i) for i in big35 if gs35["final"][i]], [sat35(i) for i in big35 if not gs35["final"][i]]
+    check(done35 and wait35 and min(done35) > max(wait35) + 30, f"{th35} 答案還沒全部出來的日子要畫淡一點：{done35} {wait35}")
+    ln35 = sum(1 for i in range(39) if any(paint35(s35.x_of(i), s35.y_of(s35.avg[i]) + dy) == "ink" for dy in (-1, 0, 1)))
+    check(ln35 >= 37, f"{th35} 要畫最近 10 天平均的粗線：{ln35}")
+    t35 = txt35(md35)
+    check("最近 10 天平均" in t35 and f"{hf.mmdd(gs35['days'][0])}～{hf.mmdd(gs35['days'][-1])}" in t35 and "淡色" in t35
+          and "看粗線比較準" in t35 and "★現在用" in t35, f"{th35} 小圖要有說明")
+    # 螢幕放得下的時候，6 張不用捲就一次看得完
+    fs35 = md35.findChild(d.FitScroll)
+    low35 = st35[5].mapTo(fs35.widget(), _QP35(0, st35[5].height())).y()
+    check(fs35.viewport().height() >= low35 or fs35.minimumHeight() >= fs35.max_height(), f"6 張小圖要一次看得完：{fs35.viewport().height()} {low35}")
+    md35.close()
+d.S["ui_theme"] = theme35
+# 滑鼠移上去：6 張一起標出同一天、提示框寫那天全部學法的分數；離開就清掉；按著拖曳的時候是移動視窗
+md35 = d.ModelDialog(pet)
+md35.show(); app.processEvents()
+st35 = md35.strips
+def mouse35(w, kind, x, y, btn):
+    pos = _QPF35(x, y)
+    ev = _QM35(kind, pos, _QPF35(w.mapToGlobal(pos)), d.Qt.LeftButton if kind != _QE35.MouseMove else d.Qt.NoButton, btn, d.Qt.NoModifier)
+    app.sendEvent(w, ev)
+mouse35(st35[1], _QE35.MouseMove, st35[1].x_of(7), 20, d.Qt.NoButton)
+check([s.hover for s in st35] == [7] * 6 and d.QToolTip.isVisible() and d.QToolTip.text() == st35[1].tip_text(7), "滑鼠移到一張小圖，6 張要一起標出同一天")
+hov35 = st35[4].grab().toImage()
+tip35, tipw35 = st35[1].tip_text(7), st35[1].tip_text(38)
+check(hf.day_label(gs35["days"][7]) in tip35 and f"穩健：{d.ic_text(gs35['v']['steady'][7])} 分" in tip35
+      and f"最近 10 天平均：{d.ic_text(gs35['avg']['steady'][7])} 分" in tip35
+      and all(f"{m['name']} {d.ic_text(gs35['v'][m['key']][7])}" in tip35 for m in hf.MODELS if m["key"] != "steady")
+      and "答案還沒" not in tip35 and "答案還沒" in tipw35 and "靈活 －" in st35[1].tip_text(20) and "靈活：－" in st35[3].tip_text(20),
+      f"小圖的提示框要寫日期和全部學法那天的分數：{tip35}")
+mouse35(st35[1], _QE35.MouseMove, 3, 20, d.Qt.NoButton)
+check([s.hover for s in st35] == [None] * 6, "滑鼠移到圖的外面要清掉標記")
+mouse35(st35[2], _QE35.MouseMove, st35[2].x_of(9), 20, d.Qt.NoButton)
+app.sendEvent(st35[2], _QE35(_QE35.Leave))
+check([s.hover for s in st35] == [None] * 6 and st35[4].grab().toImage() != hov35, "滑鼠離開小圖要清掉標記")
+at35 = md35.pos()
+mouse35(st35[2], _QE35.MouseButtonPress, 100, 20, d.Qt.LeftButton)
+mouse35(st35[2], _QE35.MouseMove, 130, 35, d.Qt.LeftButton)
+check(md35.pos() - at35 == _QP35(30, 15) and st35[2].hover is None, f"按著小圖拖曳要可以移動視窗：{md35.pos() - at35}")
+mouse35(st35[2], _QE35.MouseButtonRelease, 130, 35, d.Qt.NoButton)
+tk35 = st35[5].date_ticks()
+check(tk35[0] == 0 and tk35[-1] == 38 and all(abs(st35[5].x_of(a) - st35[5].x_of(b)) >= 40 for a, b in zip(tk35, tk35[1:]))
+      and all(i in (0, 38) or gs35["days"][i][:6] != gs35["days"][i - 1][:6] for i in tk35) and len(tk35) >= 3, f"小圖下面的日期不對：{tk35}")
+# 數字表：同樣的資料、平均在最上面、最新的在前面、還會變的日子有＊
+nb35 = next((b for b in md35.findChildren(d.QPushButton) if b.text() == "看每天的數字"), None)
+check(nb35 is not None and nb35.isEnabled(), "模型比較要有「看每天的數字」")
+if nb35:
+    nb35.click(); app.processEvents()
+tb35 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.AccuracyTableDialog)]
+check(len(tb35) == 1 and tb35[0].grab().width() > 300, "「看每天的數字」打不開")
+if tb35:
+    import re as _re35
+    rows35 = [[_re35.sub("<.*?>", "", c) for c in _re35.findall(r"<t[hd].*?</t[hd]>", r)]
+              for r in _re35.findall(r"<tr>.*?</tr>", next(l.text() for l in tb35[0].findChildren(d.QLabel) if "<table" in l.text()))]
+    want35 = [[hf.day_label(gs35["days"][i]) + ("" if gs35["final"][i] else "＊")] + [d.ic_text(gs35["v"][k][i]) for k in MK35] for i in range(38, -1, -1)]
+    check(rows35[0] == ["日期"] + [m["name"] + ("★" if m["key"] == "normal" else "") for m in hf.MODELS]
+          and rows35[1] == ["平均"] + [d.ic_text(v35["tour"]["results"][k]["ic"]) for k in MK35] and rows35[2:] == want35,
+          f"數字表的內容不對：{rows35[:3]} {want35[:1]}")
+    check("＊" in rows35[2][0] and "＊" not in rows35[6][0] and any("－" in r for r in rows35[2:]) and "還沒全部出來" in txt35(tb35[0]), "數字表要標出還會變的日子")
+md35.close()
+# 還沒有成績：不畫空的圖，說明什麼時候會有
+for empty35 in (None, hf.new_state(TW29(2026, 12, 23, 9, 0))):
+    pet.house.view = empty35
+    md35 = d.ModelDialog(pet)
+    md35.show(); app.processEvents()
+    nb35 = next(b for b in md35.findChildren(d.QPushButton) if b.text() == "看每天的數字")
+    check(md35.strips == [] and "還沒有成績" in txt35(md35) and "往上" not in txt35(md35) and not nb35.isEnabled()
+          and all(m["name"] in txt35(md35) for m in hf.MODELS), "還沒有成績的時候不要畫空的小圖")
+    md35.close()
+for w in list(d._OPEN_WINDOWS):
+    if w not in _OPEN35:
+        w.close()
+h33.refresh_view()
 for p33 in (h33.dir, dir33m, dir34m):
     _sh29.rmtree(p33, ignore_errors=True)
 

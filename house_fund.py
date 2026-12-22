@@ -87,6 +87,8 @@ TOUR_GAIN = 0.01                  # 預測準度要多 1 分以上，
 TOUR_T = 2.33                     # 而且統計上夠可靠（一起比 5 個對手，門檻比一般的 1.65 高，避免只是運氣好）
 TOUR_OVERLAP = 5                  # 每天的比重只差一天的資料、抱 5 天的答案也會重疊 → 有效天數只算 1/5（大約等於「幾週」，保守）
 TOUR_KEEP = 70                    # 每天的預測準度留 70 天
+IC_AVG = 10                       # 每天準度小圖的粗線：最近幾個交易日的平均（v1.35）
+IC_AVG_MIN = 5                    # 至少有幾天成績才畫粗線
 CAL_DAYS = 40                     # 預估校正：看自己最近 40 個交易日的成績（v1.34）
 CAL_T = 1.0                       # 成績的可靠程度（t 值）到 1 以上 = 預估會多漲的真的有多漲 → 預估不打折；不到 → 照成績打折
 CAL_PRIOR = 10                    # 打折時先算 10 天份量的「不打折」，成績越多越照成績
@@ -648,6 +650,32 @@ def plan_text(skey, buy_date, sig=None):
                 f"不然最多抱 {s['max']} 天")
     return (f"策略「{s['name']}」：跌 {abs(s['stop']) * 100:.0f}% 停損、漲 {s['take'] * 100:.0f}% 停利，"
             f"不然最多抱 {s['max']} 天")
+
+
+def ic_series(tour):
+    """每天準度小圖的資料：跟「預測準度」用同一批日子（最近 TOUR_DAYS 天），所以小棒的平均就是那個分數。
+    最新的一天要等下一個交易日才知道答案，還沒有任何成績的日子不畫。
+    回傳 {"days": [日期], "final": [答案全部出來了嗎], "v": {學法: [那天的準度或 None]}, "avg": {學法: [最近 IC_AVG 天平均或 None]}}"""
+    ic = (tour or {}).get("ic") or {}
+    order = sorted(ic)
+    vals = {m["key"]: [HouseFund.day_ic((ic[D].get("c") or {}).get(m["key"])) for D in order] for m in MODELS}
+    out = {"days": [], "final": [], "v": {k: [] for k in vals}, "avg": {k: [] for k in vals}}
+    for i in range(max(0, len(order) - TOUR_DAYS), len(order)):
+        if all(v[i] is None for v in vals.values()):
+            continue
+        out["days"].append(order[i])
+        out["final"].append(bool(ic[order[i]].get("final")))
+        for k, v in vals.items():
+            past = [x for x in v[:i + 1] if x is not None][-IC_AVG:]       # 小圖左邊外面的日子也算進平均
+            out["v"][k].append(v[i])
+            out["avg"][k].append(sum(past) / len(past) if len(past) >= IC_AVG_MIN else None)
+    return out
+
+
+def ic_scale(series):
+    """小圖的刻度（最上面和最下面是幾分）：6 種學法用同一個，才能互相比"""
+    top = max((abs(x) * 100 for v in series["v"].values() for x in v if x is not None), default=0)
+    return next((s for s in (5, 10, 15, 20, 30, 40, 50, 60, 80) if top <= s), 100)
 
 
 def cal_factor(rows, h):
@@ -2150,14 +2178,15 @@ class HouseFund:
             if not r:
                 continue
             top = (r.get("top") or {}).get(hk)
-            line = f"{m['name']}：預測準度 {r['ic'] * 100:+.1f} 分（{r['hit'] * 100:.0f}% 的日子猜對方向）"
+            line = f"{m['name']}：預測準度 {r['ic'] * 100:+.1f} 分（{r['hit'] * 100:.0f}% 的日子比亂猜準）"
             if top is not None:
                 line += f"，每天前 {EVAL_TOP} 名{horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
             lines.append(line + ("　← 現在用的" if m["key"] == ch else ""))
         cal = (tour.get("cal") or {}).get(hk)
         if cal:
             lines.append("預估校正：" + cal_text(cal, act["h"]))
-        lines.append(f"（用最近 {e.get('days', 0)} 個交易日、每天全部夠活躍的上市股票比較；每一天都只用前一個交易日以前的資料學到的比重，"
+        lines.append(f"（用最近 {len(ic_series(tour)['days']) or e.get('days', 0)} 個交易日、每天全部夠活躍的上市股票比較，"
+                     "右鍵 → 寵物買房基金 → 模型比較 有每天的準度小圖；每一天都只用前一個交易日以前的資料學到的比重，"
                      "不偷看。預測準度 = 預測的排名跟真正漲跌的排名有多像，0 分跟亂猜一樣；"
                      "研究和開源量化工具裡，好的模型大約 3～5 分）")
         if mev:

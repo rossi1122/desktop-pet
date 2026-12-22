@@ -7331,8 +7331,186 @@ IC_NOTE = ("預測準度 = 每天全部股票「預測的排名」跟「真正�
            "研究和開源量化工具裡，好的模型大約 3～5 分。每一天都只用前一個交易日以前的資料學到的比重來算，不偷看")
 
 
+def ic_text(v):
+    """預測準度寫成「分」；四捨五入以後是 0 的不要寫成 -0.0"""
+    return "－" if v is None else f"{round(v * 100, 1) + 0.0:+.1f}"
+
+
+class AccuracyStrip(QWidget):
+    """一種學法每天的預測準度小圖：中間的線是 0 分（亂猜），那天比亂猜準往上、比亂猜差往下，粗線是最近 10 天平均。
+    6 張用同一個刻度、同一排日子、上下對齊；滑鼠移到一張上面，6 張一起標出同一天"""
+    MIN_SLOTS = 20                                              # 天數很少的時候，小棒也不要變得很粗
+    H, AXIS_H = 54, 15
+
+    def __init__(self, key, series, scale, peers, axis=False):
+        super().__init__()
+        self.key, self.series, self.scale, self.peers = key, series, scale, peers
+        self.vals, self.avg = series["v"][key], series["avg"][key]
+        self.axis = axis                                        # 最下面那一張多一排日期
+        self.hover = None
+        peers.append(self)
+        self.setMinimumWidth(300)
+        self.setFixedHeight(self.H + (self.AXIS_H if axis else 0))
+        self.setMouseTracking(True)
+
+    def plot_rect(self):
+        return QRectF(30, 3, self.width() - 34, self.H - 6)
+
+    def slot(self):
+        return self.plot_rect().width() / max(len(self.vals), self.MIN_SLOTS)
+
+    def x_of(self, i):
+        return self.plot_rect().left() + self.slot() * (i + 0.5)
+
+    def y_of(self, v):
+        pr = self.plot_rect()
+        return pr.center().y() - v * 100 / self.scale * pr.height() / 2
+
+    def bar_rects(self):
+        w = min(9.0, self.slot() - 2.5)
+        y0 = self.y_of(0)
+        return [None if v is None else QRectF(self.x_of(i) - w / 2, min(y0, self.y_of(v)), w, abs(self.y_of(v) - y0))
+                for i, v in enumerate(self.vals)]
+
+    def day_at(self, x):
+        i = int((x - self.plot_rect().left()) // self.slot())
+        return i if 0 <= i < len(self.vals) else None
+
+    def date_ticks(self):
+        """下面要標日期的日子：第一天、最後一天、每個月的第一個交易日（太擠就不標）"""
+        days = self.series["days"]
+        out = []
+        for i in [0, len(days) - 1] + [i for i in range(1, len(days)) if days[i][:6] != days[i - 1][:6]]:
+            if all(abs(self.x_of(i) - self.x_of(k)) >= 40 for k in out):
+                out.append(i)
+        return sorted(out)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        t = theme()
+        ink, soft = QColor(t["text"]), QColor(t["text"])
+        soft.setAlpha(150)
+        pr, y0 = self.plot_rect(), self.y_of(0)
+        f = p.font()
+        f.setPixelSize(10)
+        p.setFont(f)
+        p.setPen(soft)
+        for v, text in ((self.scale, f"+{self.scale}"), (0, "0"), (-self.scale, f"-{self.scale}")):
+            y = min(max(self.y_of(v / 100) - 7, 0), self.H - 14)
+            p.drawText(QRectF(0, y, 25, 14), Qt.AlignRight | Qt.AlignVCenter, text)
+        if self.axis:
+            for i in self.date_ticks():
+                x = min(max(self.x_of(i) - 20, 0), self.width() - 40)
+                p.drawText(QRectF(x, self.H, 40, self.AXIS_H), Qt.AlignCenter, house_fund.mmdd(self.series["days"][i]))
+        if self.hover is not None:
+            band = QColor(t["text"])
+            band.setAlpha(34)
+            p.fillRect(QRectF(self.x_of(self.hover) - self.slot() / 2, 0, self.slot(), self.H), band)
+        p.setPen(QPen(QColor(185, 174, 144), 1))
+        p.drawLine(QPointF(pr.left(), y0), QPointF(pr.right(), y0))
+        for i, r in enumerate(self.bar_rects()):
+            if r is None or r.height() <= 0:
+                continue
+            up = self.vals[i] > 0
+            color = QColor(HOUSE_UP if up else HOUSE_DOWN)
+            if not self.series["final"][i]:                     # 答案還沒全部出來 → 淡色
+                color.setAlpha(110)
+            tip, rad = (r.top() if up else r.bottom()), min(3.0, r.width() / 2, r.height())
+            path = QPainterPath()                               # 遠離 0 的那一頭是圓的、貼著 0 的那一頭是平的
+            path.moveTo(r.left(), y0)
+            path.lineTo(r.left(), tip + (rad if up else -rad))
+            path.quadTo(r.left(), tip, r.left() + rad, tip)
+            path.lineTo(r.right() - rad, tip)
+            path.quadTo(r.right(), tip, r.right(), tip + (rad if up else -rad))
+            path.lineTo(r.right(), y0)
+            path.closeSubpath()
+            p.fillPath(path, color)
+        pts = [QPointF(self.x_of(i), self.y_of(a)) for i, a in enumerate(self.avg) if a is not None]
+        if len(pts) > 1:
+            for color, w in ((QColor(t["bg"]), 3.6), (ink, 1.8)):   # 先畫一圈底色，粗線壓在小棒上才看得清楚
+                p.setPen(QPen(color, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.drawPolyline(QPolygonF(pts))
+        p.end()
+
+    def tip_text(self, i):
+        s = self.series
+        lines = [f"{house_fund.day_label(s['days'][i])}　{model_name(self.key)}：{ic_text(self.vals[i])} 分"]
+        if self.avg[i] is not None:
+            lines.append(f"最近 {house_fund.IC_AVG} 天平均：{ic_text(self.avg[i])} 分")
+        lines.append("其他：" + "、".join(f"{m['name']} {ic_text(s['v'][m['key']][i])}" for m in house_fund.MODELS
+                                          if m["key"] != self.key))
+        if not s["final"][i]:
+            lines.append("（答案還沒全部出來，之後會再變）")
+        return "\n".join(lines)
+
+    def set_hover(self, i):
+        for s in self.peers:
+            if s.hover != i:
+                s.hover = i
+                s.update()
+
+    def mouseMoveEvent(self, e):
+        if e.buttons():                                         # 按著拖曳：讓卡片自己移動
+            e.ignore()
+            return
+        i = self.day_at(e.position().x())
+        self.set_hover(i)
+        if i is None:
+            QToolTip.hideText()
+        else:
+            QToolTip.showText(e.globalPosition().toPoint(), self.tip_text(i), self)
+
+    def leaveEvent(self, e):
+        self.set_hover(None)
+        super().leaveEvent(e)
+
+
+def accuracy_legend(series):
+    days = series["days"]
+    gap = "&nbsp;" * 5
+    return (f"<b>每天的預測準度</b>（{house_fund.mmdd(days[0])}～{house_fund.mmdd(days[-1])}，一根小棒 = 一個交易日，"
+            f"{len(house_fund.MODELS)} 張用同一個刻度）<br>"
+            f"<span style='color:{HOUSE_UP};'>■</span> 往上：那天比亂猜準{gap}"
+            f"<span style='color:{HOUSE_DOWN};'>■</span> 往下：比亂猜差{gap}<b>━</b> 最近 {house_fund.IC_AVG} 天平均<br>"
+            "淡色：答案還沒全部出來，之後會再變。單獨一天會跳來跳去，看粗線比較準；滑鼠移上去看分數")
+
+
+class AccuracyTableDialog(MovableCard):
+    """每天準度小圖的數字版：每個交易日、每種學法的預測準度"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.setWindowTitle("每天的預測準度")
+        v = pet.house.view or {}
+        tour = v.get("tour") or {}
+        ch = v.get("_champ") or tour.get("champ") or house_fund.DEFAULT_MODEL
+        s, res = house_fund.ic_series(tour), tour.get("results") or {}
+        lay = dialog_frame(self, "每天的預測準度（分）", plane_pixmap(3), 560)
+
+        def row(first, vals, tag="td"):
+            pad = "padding:2px 10px;"
+            return (f"<tr><{tag} align='left' style='padding:2px 10px 2px 0;'>{first}</{tag}>" + "".join(
+                f"<{tag} align='right' style='{pad} color:{money_color((x or 0) * 10000)};'>{ic_text(x)}</{tag}>" for x in vals) + "</tr>")
+        keys = [m["key"] for m in house_fund.MODELS]
+        rows = ["<tr><th align='left' style='padding:2px 10px 2px 0;'>日期</th>" + "".join(
+                    f"<th align='right' style='padding:2px 10px;'>{model_name(k)}{'★' if k == ch else ''}</th>" for k in keys) + "</tr>",
+                row("平均", [(res.get(k) or {}).get("ic") for k in keys], "th")]
+        for i in reversed(range(len(s["days"]))):
+            rows.append(row(house_fund.day_label(s["days"][i]) + ("" if s["final"][i] else "＊"), [s["v"][k][i] for k in keys]))
+        box = QWidget()
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(house_label("<table width='100%'>" + "".join(rows) + "</table>", 12))
+        lay.addWidget(FitScroll(box, 0.6))
+        lay.addWidget(house_label("★ 現在用的學法｜＊ 那天的答案還沒全部出來，之後會再變<br>" + IC_NOTE, 12))
+        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        ok = QPushButton("關閉")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
+
+
 class ModelDialog(MovableCard):
-    """6 種學法：說明、預測準度、現在用哪一個、換過哪些"""
+    """6 種學法：預測準度、每天的準度小圖、現在用哪一個、換過哪些、每種怎麼學"""
     def __init__(self, pet):
         super().__init__(None)
         self.setWindowTitle("模型比較")
@@ -7342,34 +7520,42 @@ class ModelDialog(MovableCard):
         ch = v.get("_champ") or tour.get("champ") or house_fund.DEFAULT_MODEL
         act = house_fund.STRAT.get(v.get("_active") or (v.get("strat") or {}).get("active"),
                                    house_fund.STRAT[house_fund.DEFAULT_STRATEGY])
-        lay = dialog_frame(self, f"寵物的 {len(house_fund.MODELS)} 種學法", plane_pixmap(3), 560)
+        lay = dialog_frame(self, f"寵物的 {len(house_fund.MODELS)} 種學法", plane_pixmap(3), 600)
+        series, self.strips = house_fund.ic_series(tour), []
+        box = QWidget()                                         # 全部放在同一個可以捲的地方：螢幕小的時候按鈕還是看得到
+        col = QVBoxLayout(box)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(10)
+        scale, legend = house_fund.ic_scale(series), None
+        if series["days"]:
+            legend = house_label(accuracy_legend(series), 12)
+            col.addWidget(legend)
+        elif not res:
+            col.addWidget(house_label("還沒有成績：證交所的資料下載完（第一次大約 10 分鐘）、學過一次以後，"
+                                      "這裡會畫出每種學法每天的準度小圖", 13))
         grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(2)
-        for i, m in enumerate(house_fund.MODELS):
-            row = i * 2
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(1, 1)
+        for i, m in enumerate(house_fund.MODELS if res or series["days"] else []):
             r = res.get(m["key"])
-            grid.addWidget(house_label(f"<b>{m['name']}</b>" + ("　★現在用" if m["key"] == ch else ""), 14), row, 0)
-            grid.addWidget(house_label(f"預測準度 <b>{r['ic'] * 100:+.1f}</b> 分" if r else "還沒有成績", 13,
-                                       money_color(r["ic"] * 10000) if r else "#8A6A5E"), row, 1, Qt.AlignRight)
-            detail = html.escape(m["desc"])
-            if r:
-                top = (r.get("top") or {}).get(str(act["h"]))
-                detail += f"<br>{r['hit'] * 100:.0f}% 的日子猜對方向"
-                if top is not None:
-                    detail += f"、每天前 {house_fund.EVAL_TOP} 名{house_fund.horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
-            grid.addWidget(house_label(detail, 12, "#6A4E44"), row + 1, 0, 1, 2)
-        box = QWidget()
-        box.setLayout(grid)
-        lay.addWidget(FitScroll(box, 0.5))
+            name = f"<span style='font-size:14px;'><b>{m['name']}</b>{' ★現在用' if m['key'] == ch else ''}</span><br>"
+            name += (f"平均 <b style='color:{money_color(r['ic'] * 10000)};'>{ic_text(r['ic'])}</b> 分<br>"
+                     f"{r['hit'] * 100:.0f}% 的日子比亂猜準" if r else "還沒有成績")
+            lbl = house_label(name, 12)
+            lbl.setFixedWidth(126)
+            grid.addWidget(lbl, i, 0, Qt.AlignTop)
+            if series["days"]:
+                grid.addWidget(AccuracyStrip(m["key"], series, scale, self.strips, axis=m is house_fund.MODELS[-1]),
+                               i, 1, Qt.AlignTop)
+        col.addLayout(grid)
         info = []
         e = tour.get("eval") or {}
         if e and e.get("days"):
-            info.append(f"最近一次比較：{house_fund.mmdd(e['date'])}，用了 {e['days']} 個交易日的成績")
+            info.append(f"最近一次比較：{house_fund.mmdd(e['date'])}，用了 {len(series['days']) or e['days']} 個交易日的成績")
         cal = (tour.get("cal") or {}).get(str(act["h"]))
         if cal:
             info.append("預估校正（現在用的學法）：" + house_fund.cal_text(cal, act["h"]))
-        info.append(model_rule_text())
         lc = tour.get("last_check") or {}
         if lc.get("best") in house_fund.MODEL and lc["best"] != ch and lc.get("gain", 0) > 0 and not lc.get("switched"):
             info.append(f"「{model_name(lc['best'])}」比較準一點（多 {lc['gain'] * 100:.1f} 分、可靠程度 {lc.get('t', 0):.1f}、"
@@ -7378,12 +7564,30 @@ class ModelDialog(MovableCard):
         if hist:
             info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {model_name(x['from'])}→{model_name(x['to'])}"
                                             for x in hist))
-        info.append(IC_NOTE)
-        lay.addWidget(house_label("<br>".join(html.escape(x) for x in info), 12))
+        if info:
+            col.addWidget(house_label("<b>現在的狀況</b><br>" + bullet_html(info), 12))
+        how = []
+        for m in house_fund.MODELS:
+            top = ((res.get(m["key"]) or {}).get("top") or {}).get(str(act["h"]))
+            how.append(f"{m['name']}{'（★現在用）' if m['key'] == ch else ''}：{m['desc']}" + (
+                f"。每天前 {house_fund.EVAL_TOP} 名{house_fund.horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
+                if top is not None else ""))
+        col.addWidget(house_label("<b>每種學法怎麼學</b><br>" + bullet_html(how), 12))
+        col.addWidget(house_label("<b>什麼時候會換、分數怎麼算</b><br>" + bullet_html([model_rule_text(), IC_NOTE]), 12))
+        col.addStretch(1)
+        scroll = FitScroll(box, 0.7)
+        if legend:                                              # 螢幕放得下的話，6 張小圖不用捲就一次看得完
+            legend.ensurePolished()
+            charts = legend.heightForWidth(540) + col.spacing() + grid.sizeHint().height()
+            scroll.setMinimumHeight(min(charts, scroll.max_height()))
+        lay.addWidget(scroll)
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        nums = secondary(QPushButton("看每天的數字"))
+        nums.setEnabled(bool(series["days"]))
+        nums.clicked.connect(lambda: show_dialog(AccuracyTableDialog(pet)))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
-        button_row(lay, ok)
+        button_row(lay, nums, ok)
 
 
 class ModelCard(MovableCard):
@@ -7403,7 +7607,7 @@ class ModelCard(MovableCard):
                 continue
             ic = res[m["key"]]["ic"]
             mark = "　← 現在用" if m["key"] == ev["to"] else ("　（原本的）" if m["key"] == ev["from"] else "")
-            lines.append(f"{m['name']}：預測準度 <span style='color:{money_color(ic * 10000)};'>{ic * 100:+.1f}</span> 分{mark}")
+            lines.append(f"{m['name']}：預測準度 <span style='color:{money_color(ic * 10000)};'>{ic_text(ic)}</span> 分{mark}")
         if lines:
             lay.addWidget(house_label("<b>每種學法的預測準度</b><br>" + "<br>".join("・" + x for x in lines), 13))
         lay.addWidget(house_label(IC_NOTE, 11, "#8A6A5E"))
