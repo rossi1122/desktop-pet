@@ -952,6 +952,276 @@
    "pos": "名詞",
    "example": "頭が痛いです。",
    "example_zh": "頭痛。"
+  },
+  {
+   "level": "N5",
+   "word": "車",
+   "reading": "くるま",
+   "meaning": "車子；汽車",
+   "pos": "名詞",
+   "example": "車で大学へ行きます。",
+   "example_zh": "開車去大學。"
+  },
+  {
+   "level": "N5",
+   "word": "自転車",
+   "reading": "じてんしゃ",
+   "meaning": "腳踏車",
+   "pos": "名詞",
+   "example": "自転車に乗ります。",
+   "example_zh": "騎腳踏車。"
+  },
+  {
+   "level": "N5",
+   "word": "飛行機",
+   "reading": "ひこうき",
+   "meaning": "飛機",
+   "pos": "名詞",
+   "example": "飛行機で日本へ行きます。",
+   "example_zh": "搭飛機去日本。"
+  },
+  {
+   "level": "N5",
+   "word": "道",
+   "reading": "みち",
+   "meaning": "路；道路",
+   "pos": "名詞",
+   "example": "この道をまっすぐ行ってください。",
+   "example_zh": "請沿著這條路直走。"
+  },
+  {
+   "level": "N5",
+   "word": "店",
+   "reading": "みせ",
+   "meaning": "店；商店",
+   "pos": "名詞",
+   "example": "あの店のパンは美味しいです。",
+   "example_zh": "那家店的麵包很好吃。"
+  },
+  {
+   "level": "N5",
+   "word": "銀行",
+   "reading": "ぎんこう",
+   "meaning": "銀行",
+   "pos": "名詞",
+   "example": "銀行は駅の前にあります。",
+   "example_zh": "銀行在車站前面。"
+  },
+  {
+   "level": "N5",
+   "word": "図書館",
+   "reading": "としょかん",
+   "meaning": "圖書館",
+   "pos": "名詞",
+   "example": "図書館で本を借ります。",
+   "example_zh": "在圖書館借書。"
+  },
+  {
+   "level": "N5",
+   "word": "映画",
+   "reading": "えいが",
+   "meaning": "電影",
+   "pos": "名詞",
+   "example": "週末に映画を見ました。",
+   "example_zh": "週末看了電影。"
+  },
+  {
+   "level": "N5",
+   "word": "音楽",
+   "reading": "おんがく",
+   "meaning": "音樂",
+   "pos": "名詞",
+   "example": "音楽を聞きながら勉強します。",
+   "example_zh": "一邊聽音樂一邊讀書。"
+  },
+  {
+   "level": "N5",
+   "word": "写真",
+   "reading": "しゃしん",
+   "meaning": "照片",
+   "pos": "名詞",
+   "example": "猫の写真を撮りました。",
+   "example_zh": "拍了貓的照片。"
+  },
+  {
+   "level": "N5",
+   "word": "手紙",
+   "reading": "てがみ",
+   "meaning": "信",
+   "pos": "名詞",
+   "example": "友達に手紙を書きます。",
+   "example_zh": "寫信給朋友。"
+  },
+  {
+   "level": "N5",
+   "word": "傘",
+   "reading": "かさ",
+   "meaning": "傘",
+   "pos": "名詞",
+   "example": "雨ですから、傘を持って行きます。",
+   "example_zh": "因為下雨，帶傘出門。"
+  },
+  {
+   "level": "N5",
+   "word": "鞄",
+   "reading": "かばん",
+   "meaning": "包包；書包",
+   "pos": "名詞",
+   "example": "鞄の中にパソコンがあります。",
+   "example_zh": "包包裡有筆電。"
+  },
+  {
+   "level": "N5",
+   "word": "靴",
+   "reading": "くつ",
+   "meaning": "鞋子",
+   "pos": "名詞",
+   "example": "新しい靴を買いました。",
+   "example_zh": "買了新鞋子。"
+  },
+  {
+   "level": "N5",
+   "word": "帽子",
+   "reading": "ぼうし",
+   "meaning": "帽子",
+   "pos": "名詞",
+   "example": "暑いですから、帽子をかぶります。",
+   "example_zh": "因為很熱，戴上帽子。"
+  },
+  {
+   "level": "N5",
+   "word": "眼鏡",
+   "reading": "めがね",
+   "meaning": "眼鏡",
+   "pos": "名詞",
+   "example": "眼鏡をかけて本を読みます。",
+   "example_zh": "戴眼鏡看書。"
+  },
+  {
+   "level": "N5",
+   "word": "机",
+   "reading": "つくえ",
+   "meaning": "桌子；書桌",
+   "pos": "名詞",
+   "example": "机の上に辞書があります。",
+   "example_zh": "書桌上有字典。"
+  },
+  {
+   "level": "N5",
+   "word": "椅子",
+   "reading": "いす",
+   "meaning": "椅子",
+   "pos": "名詞",
+   "example": "この椅子に座ってください。",
+   "example_zh": "請坐這張椅子。"
+  },
+  {
+   "level": "N5",
+   "word": "窓",
+   "reading": "まど",
+   "meaning": "窗戶",
+   "pos": "名詞",
+   "example": "窓から山が見えます。",
+   "example_zh": "從窗戶看得到山。"
+  },
+  {
+   "level": "N5",
+   "word": "開ける",
+   "reading": "あける",
+   "meaning": "打開",
+   "pos": "動詞",
+   "example": "窓を開けてもいいですか。",
+   "example_zh": "可以打開窗戶嗎？"
+  },
+  {
+   "level": "N5",
+   "word": "閉める",
+   "reading": "しめる",
+   "meaning": "關上",
+   "pos": "動詞",
+   "example": "ドアを閉めてください。",
+   "example_zh": "請把門關上。"
+  },
+  {
+   "level": "N5",
+   "word": "走る",
+   "reading": "はしる",
+   "meaning": "跑",
+   "pos": "動詞",
+   "example": "毎朝公園を走ります。",
+   "example_zh": "每天早上在公園跑步。"
+  },
+  {
+   "level": "N5",
+   "word": "泳ぐ",
+   "reading": "およぐ",
+   "meaning": "游泳",
+   "pos": "動詞",
+   "example": "夏は海で泳ぎます。",
+   "example_zh": "夏天在海裡游泳。"
+  },
+  {
+   "level": "N5",
+   "word": "遊ぶ",
+   "reading": "あそぶ",
+   "meaning": "玩",
+   "pos": "動詞",
+   "example": "日曜日に友達と遊びました。",
+   "example_zh": "星期天和朋友玩了。"
+  },
+  {
+   "level": "N5",
+   "word": "歌う",
+   "reading": "うたう",
+   "meaning": "唱歌",
+   "pos": "動詞",
+   "example": "カラオケで歌を歌います。",
+   "example_zh": "在卡拉OK唱歌。"
+  },
+  {
+   "level": "N5",
+   "word": "作る",
+   "reading": "つくる",
+   "meaning": "做；製作",
+   "pos": "動詞",
+   "example": "晩ご飯を作ります。",
+   "example_zh": "做晚餐。"
+  },
+  {
+   "level": "N5",
+   "word": "使う",
+   "reading": "つかう",
+   "meaning": "使用",
+   "pos": "動詞",
+   "example": "このペンを使ってもいいですか。",
+   "example_zh": "可以用這支筆嗎？"
+  },
+  {
+   "level": "N5",
+   "word": "早い",
+   "reading": "はやい",
+   "meaning": "早的",
+   "pos": "い形容詞",
+   "example": "今日は早く起きました。",
+   "example_zh": "今天很早起床。"
+  },
+  {
+   "level": "N5",
+   "word": "長い",
+   "reading": "ながい",
+   "meaning": "長的",
+   "pos": "い形容詞",
+   "example": "この川はとても長いです。",
+   "example_zh": "這條河非常長。"
+  },
+  {
+   "level": "N5",
+   "word": "短い",
+   "reading": "みじかい",
+   "meaning": "短的",
+   "pos": "い形容詞",
+   "example": "冬は日が短いです。",
+   "example_zh": "冬天白天很短。"
   }
  ]
 }

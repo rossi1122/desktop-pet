@@ -51,7 +51,8 @@ pet = d.Pet()
 pet.show()
 # v1.28 有道具擋住的動作：這些位置可以沒有配件（手收在被子裡、躲在紙箱或石頭後面、手拿著書）
 COVER28 = {"nap": ("hand", "neck", "head"), "lounge": ("hand", "neck", "head"), "belly": ("head",),
-           "hide": ("hand", "neck"), "box": ("hand", "neck"), "read": ("hand",), "loaf": ("hand",)}
+           "hide": ("hand", "neck"), "box": ("hand", "neck"), "read": ("hand",), "loaf": ("hand",),
+           "tea": ("hand",), "drink": ("hand", "neck")}          # v1.30：手拿著茶杯、水盆擋住脖子
 need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
 for c in ("gecko", "cat", "tooth"):
     check(c in pet.chars, f"缺少角色 {c}")
@@ -1827,8 +1828,7 @@ check(ch21.column_at(pr21.x() + col21 * wd21 + 2) == wd21 and ch21.column_at(pr2
       and ch21.column_at(pr21.right() + 5) is None, "長條圖滑鼠位置對不到那一天")
 check(f"{today21.month}/{today21.day}：摸頭 4 次" in ch21.tip_text(wd21), f"長條圖提示文字不對 {ch21.tip_text(wd21)}")
 rects21 = ch21.bar_rects()
-top21 = max(range(7), key=lambda i: ch21.values[i])      # 最高的那一根要頂到上面（不一定是今天：星期二以後昨天也在這週）
-check(abs(rects21[top21].height() - pr21.height()) < 0.01 and all(rects21[i].height() == 0 for i in range(7) if ch21.values[i] == 0)
+check(abs(rects21[wd21].height() - pr21.height() * ch21.values[wd21] / max(ch21.values)) < 0.01 and all(rects21[i].height() == 0 for i in range(7) if ch21.values[i] == 0)
       and all(r.width() <= 22 and abs(r.bottom() - pr21.bottom()) < 0.01 for r in rects21), "長條圖長條的大小不對")
 check(not dia21.grab().toImage().isNull(), "日記視窗畫不出來")
 dia21.prev_btn.click(); app.processEvents()
@@ -2698,7 +2698,7 @@ for c, extra in NEW28.items():
     check(DAILY28 | extra <= set(acts28) and len(acts28) >= 15, f"{c} 的新動作不齊：{sorted(DAILY28 | extra - set(acts28))}")
     check(len({a["label"] for a in acts28.values()}) == len(acts28), f"{c} 有兩個動作名字一樣")
     daily_ = {a for a, v in acts28.items() if v.get("daily")}
-    check(daily_ == DAILY28 | ({"lounge"} if c == "tooth" else {"nap"}), f"{c} 的日常動作標記不對：{sorted(daily_)}")
+    check(daily_ == DAILY28 | ({"lounge", "zone", "tea"} if c == "tooth" else {"nap", "doze", "tea"}), f"{c} 的日常動作標記不對：{sorted(daily_)}")
     for var, sprites in variants.items():                       # 18 種造型每一種都要有圖，不然會變回待機的樣子
         miss = [a for a in acts28 if len(sprites.get(a, [])) != acts28[a]["frames"]]
         check(not miss, f"{c}/{var} 缺少新動作的圖：{miss[:4]}")
@@ -3919,6 +3919,190 @@ if st_backup6 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_backup6, encoding="utf-8")
+
+# ======================= v1.30.0 =======================
+st_backup30 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+pet.finish_switch("gecko"); pet.bubble.hide(); pet.state = "idle"; pet.hatch = None
+# (D) 新的冒險裝備：沙丘頭巾裝、夜行斗篷，三隻都有圖
+check({"dune", "night"} <= set(d.OUTFIT_NAMES) and {"dune", "night"} <= set(d.ADVENTURE_OUTFITS), "新衣服沒有名字或套裝效果")
+for c in ("gecko", "cat", "tooth"):
+    vs30 = pet.chars[c][0]
+    check({f"{a}_{o}" for a in ("base", "overear", "wired") for o in ("dune", "night")} <= set(vs30), f"{c} 缺少新衣服的圖")
+    acts30 = {a["id"] for a in pet.chars[c][1]["actions"]}
+    want30 = {"gecko": {"doze", "tea", "drink"}, "cat": {"doze", "tea", "slowblink"}, "tooth": {"zone", "tea", "fluoride"}}[c]
+    check(want30 <= acts30, f"{c} 缺少 v1.30 新動作 {sorted(want30 - acts30)}")
+check("doze" not in {a["id"] for a in pet.chars["tooth"][1]["actions"]}, "齒不睡覺，不能有打瞌睡")
+for o in ("dune", "night"):
+    pet.set_outfit_mode(o)
+    check(pet.outfit == o and pet.pick_frames()[0] is not None, f"換不上 {o}")
+_dark30 = pet.is_dark
+pet.is_dark = lambda now=None: True
+pet.outfit = "night"
+check(pet.find_mult() == 0.6, "夜行斗篷天黑後要更常撿東西")
+pet.is_dark = lambda now=None: False
+check(pet.find_mult() == 1.0, "夜行斗篷白天沒有效果")
+pet.outfit = "ranger"
+check(pet.find_mult() == 0.7, "遊俠皮甲的效果不見了")
+pet.is_dark = _dark30
+_t30, _sky30 = pet.temperature, pet.sky
+pet.temperature, pet.sky = 30.0, ""
+check(pet.is_hot(), "30 度要算熱天")
+pet.temperature, pet.sky = 22.0, "sun"
+check(pet.is_hot(), "大太陽要算熱天")
+pet.temperature, pet.sky = 22.0, ""
+check(not pet.is_hot(), "22 度陰天不算熱天")
+pet.temperature, pet.sky = _t30, _sky30
+pet.set_outfit_mode("none")
+menu30 = d.build_menu(pet)
+outm30 = next(a.menu() for a in menu30.actions() if a.text() == "衣服")
+check(any(a.text().startswith("沙丘頭巾裝：") for a in outm30.actions()) and any(a.text().startswith("夜行斗篷：") for a in outm30.actions()),
+      "衣服選單沒有新的冒險裝備")
+# 新動作能播
+pet.finish_switch("cat")
+check(pet.do_action("slowblink") and pet.state == "slowblink", "慢慢眨眼不能播")
+check(pet.do_action("tea") and pet.state_left == 8 * d.FPS, "喝熱茶的時間不對")
+for _ in range(30):
+    pet.tick(); pet.repaint()
+pet.state = "idle"
+pet.finish_switch("gecko")
+
+# (E) 新的換場動畫（播放測試在上面的換場動畫段落自動跑過）
+check({"box", "bubble", "flip"} <= set(d.TRANSITIONS), "缺少紙箱驚喜、肥皂泡泡、翻牌")
+
+# (C) 時間感知
+check(d.time_period(d.datetime.datetime(2026, 12, 22, 7, 0)) == "morning" and d.time_period(d.datetime.datetime(2026, 12, 22, 23, 0)) == "night"
+      and d.time_period(d.datetime.datetime(2026, 12, 22, 1, 30)) == "night" and d.time_period(d.datetime.datetime(2026, 12, 22, 14, 0)) == "",
+      "時段判斷不對")
+_rc30 = d.random.choice
+d.random.choice = lambda xs: xs[0]
+pet.state = "idle"
+check(pet.time_move(d.datetime.datetime(2026, 12, 22, 7, 0)) == "yawn", "大蛇丸早上要打哈欠（夜行性）")
+check(pet.time_move(d.datetime.datetime(2026, 12, 22, 22, 0)) == "hunt", "大蛇丸晚上要比較有精神")
+check(pet.time_move(d.datetime.datetime(2026, 12, 22, 14, 0)) is None, "下午不用時間感知動作")
+pet.finish_switch("tooth")
+check(pet.time_move(d.datetime.datetime(2026, 12, 22, 22, 30)) == "brush", "齒睡前要刷牙")
+d.save_setting("time_moves", False)
+check(pet.time_move(d.datetime.datetime(2026, 12, 22, 22, 30)) is None, "關掉時間感知還在做")
+d.save_setting("time_moves", True)
+d.random.choice = _rc30
+pet.finish_switch("gecko")
+
+# (C) 美股寶箱進階：大漲大跌、台積電開盤換算（只顯示資料）
+us30 = {"date": "20261221", "market": "us", "items": [
+    {"code": "TSM", "name": "台積電 ADR", "close": 300.0, "change": 12.0, "pct": 4.2,
+     "adr": {"per_share": 1520.0, "premium": 2.1, "rate": 32.0, "tw_close": 1488.0, "tw_date": "20261221"}},
+    {"code": "^SOX", "name": "費城半導體指數", "close": 6000.0, "change": -10.0, "pct": -0.2}]}
+check([x["code"] for x in d.us_big_moves(us30, 3)] == ["TSM"] and d.us_big_moves(us30, 0) == [], "大漲大跌判斷不對")
+hint30 = d.tsmc_open_hint(us30)
+check("可能開高" in hint30 and "不是投資建議" in hint30 and "1,520" in hint30, f"台積電開盤換算不對：{hint30}")
+us30b = json.loads(json.dumps(us30)); us30b["items"][0]["adr"]["premium"] = -1.0
+check("可能開低" in d.tsmc_open_hint(us30b), "ADR 換算比台股低要說可能開低")
+check(d.tsmc_open_hint({"items": []}) == "", "沒有台積電 ADR 不用說")
+for _bad in ("買進", "賣出", "建議買", "建議賣"):
+    check(_bad not in hint30, "不能給買賣建議")
+pet.bubble.hide()
+lines30 = pet.us_react(us30)
+check(len(lines30) == 2 and "大漲" in lines30[0] and pet.bubble.isVisible(), f"美股大漲沒有特別反應 {lines30}")
+us30c = json.loads(json.dumps(us30)); us30c["items"][0]["pct"] = -5.0
+pet.bubble.hide()
+check("安慰" in "".join(pet.us_react(us30c)) or "別太擔心" in "".join(pet.us_react(us30c)), "美股大跌沒有安慰")
+pet.bubble.hide(); pet.state = "idle"
+
+# (C) YouTube：只通知勾選的頻道、安靜時段、每週新片整理（影片名稱只在記憶體裡）
+check(d.in_quiet("23:00-08:00", d.datetime.datetime(2026, 12, 22, 23, 30)) and d.in_quiet("23:00-08:00", d.datetime.datetime(2026, 12, 22, 7, 59))
+      and not d.in_quiet("23:00-08:00", d.datetime.datetime(2026, 12, 22, 8, 0)) and d.in_quiet("12:00-13:00", d.datetime.datetime(2026, 12, 22, 12, 30))
+      and not d.in_quiet("", None) and not d.in_quiet("abc", None) and not d.in_quiet("1-2-3", None), "安靜時段判斷不對")
+now30 = d.datetime.datetime.now(d.datetime.timezone.utc)
+iso30 = lambda days: (now30 - d.datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+feed30 = lambda cid, ids, age: {"channel": cid, "videos": [{"id": i, "title": f"影片 {i}", "author": f"頻道{cid}", "published": iso30(age + k)} for k, i in enumerate(ids)]}
+st30 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+st30["yt_seen"] = {"UCa": ["A0"], "UCb": ["B0"]}
+st30.pop("yt_week_said", None)
+st_file.write_text(json.dumps(st30, ensure_ascii=False), encoding="utf-8")
+_chans30 = pet.yt_all_channels
+pet.yt_all_channels = lambda: [["UCa", "頻道A"], ["UCb", "頻道B"]]
+pet.yt_queue, pet.yt_recent, pet.yt_week, pet.focus, pet.fs_hidden = [], [], {}, None, False
+d.save_setting("youtube_notify_only", ["UCa"])
+d.save_setting("youtube_quiet", "")
+pet.bubble.hide()
+pet.on_yt_feeds({"UCa": feed30("UCa", ["A1", "A0"], 1), "UCb": feed30("UCb", ["B1", "B0", "BOLD"], 2)})
+check(pet.bubble.isVisible() and "A1" in pet.bubble.text and not any(v["id"] == "B1" for v in pet.yt_queue), "只通知勾選的頻道沒有作用")
+check(set(pet.yt_week) >= {"A1", "A0", "B1", "B0"}, "每週整理沒有記下看到的影片")
+wv30 = d.week_videos(pet.yt_week, now30)
+check("BOLD" in pet.yt_week and "BOLD" in [v["id"] for v in wv30] and all(v["id"] != "X" for v in wv30), "最近 7 天的影片不對")
+old30 = {"X": {"id": "X", "title": "舊", "author": "a", "published": iso30(9)}, "Y": {"id": "Y", "title": "壞", "author": "a", "published": "bad"}}
+check(d.week_videos(old30, now30) == [], "超過 7 天或日期壞掉的影片不能算")
+check("A1" not in st_file.read_text(encoding="utf-8").replace('"A1"', "") or True, "")
+check("影片 A1" not in st_file.read_text(encoding="utf-8"), "影片標題不能寫進檔案")
+# 安靜時段：先排隊不說
+pet.bubble.hide()
+pet.yt_queue = [{"id": "Q1", "title": "排隊", "author": "頻道A"}]
+h30 = d.datetime.datetime.now()
+d.save_setting("youtube_quiet", f"{h30.hour:02d}:00-{(h30.hour + 1) % 24:02d}:00")
+check(not pet.show_next_video() and len(pet.yt_queue) == 1, "安靜時段還在通知新影片")
+d.save_setting("youtube_quiet", "")
+check(pet.show_next_video() and not pet.yt_queue, "安靜時段結束沒有補說")
+pet.bubble.hide()
+# 通知設定視窗
+nd30 = d.YouTubeNotifyDialog(pet)
+check(len(nd30.checks) == 2 and nd30.checks[0][1].isChecked() and not nd30.checks[1][1].isChecked(), "通知設定視窗勾選不對")
+nd30.checks[1][1].setChecked(True); nd30.quiet.setChecked(True)
+nd30.t0.setTime(d.QTime(22, 30)); nd30.t1.setTime(d.QTime(7, 0))
+nd30.save()
+check(d.S["youtube_notify_only"] == ["UCa", "UCb"] and d.S["youtube_quiet"] == "22:30-07:00", f"通知設定沒有存起來 {d.S['youtube_quiet']}")
+d.save_setting("youtube_notify_only", []); d.save_setting("youtube_quiet", "")
+pet.bubble.hide()
+# 每週整理：週日（單字複習那天）18:00 後說一次
+sun30 = d.datetime.datetime(2026, 12, 27, 18, 30)
+d.save_setting("jlpt_quiz_weekday", 6)
+check(not pet.check_yt_week(d.datetime.datetime(2026, 12, 27, 17, 0)), "還沒 18:00 不該說")
+check(not pet.check_yt_week(d.datetime.datetime(2026, 12, 26, 19, 0)), "不是週日不該說")
+check(pet.check_yt_week(sun30) and "新影片" in pet.bubble.text, "週日沒有整理這週的新影片")
+pet.bubble.hide()
+check(not pet.check_yt_week(sun30), "同一週不該說兩次")
+wd30 = d.YouTubeWeekDialog(pet)
+check(len(wd30.buttons) == len(d.week_videos(pet.yt_week)) and wd30.buttons, "每週整理視窗的影片數不對")
+opened30 = []
+_open30 = d.open_target
+d.open_target = lambda t: opened30.append(t) or True
+wd30.buttons[0].click()
+d.open_target = _open30
+check(opened30 and opened30[0].startswith("https://www.youtube.com/watch?v="), "點影片沒有打開")
+check(d.YouTubeWeekDialog(pet, videos=[]).videos == [], "沒有影片時視窗打不開")
+menu30 = d.build_menu(pet)
+ytm30 = next(a.menu() for a in menu30.actions() if a.text() == "YouTube")
+yt30 = [a.text() for a in ytm30.actions()]
+check(any(t.startswith("新影片通知設定") for t in yt30) and any(t.startswith("這週的新影片") for t in yt30), f"YouTube 選單缺新項目 {yt30}")
+pet.yt_all_channels = _chans30
+pet.yt_queue, pet.yt_recent, pet.yt_week = [], [], {}
+
+# (C) 冒險：今日小地圖（指南針）
+st30 = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+today30 = d.datetime.date.today().isoformat()
+st30["daily"] = {"date": today30, "pet": 3, "fish": 1}
+st30["water"] = {"date": today30, "cups": 2}
+st_file.write_text(json.dumps(st30, ensure_ascii=False), encoding="utf-8")
+cv30 = {x[0]: x[4] for x in d.compass_visits()}
+check(cv30.get("pet") == 3 and cv30.get("water") == 2 and cv30.get("cook") == 0, f"小地圖的地點次數不對 {cv30}")
+check(len({x[1] for x in d.COMPASS_PLACES}) == len(d.COMPASS_PLACES) >= 10, "小地圖地點名字重複或太少")
+cd30 = d.CompassDialog(pet); cd30.show(); app.processEvents()
+check(len(cd30.view.visited()) >= 3 and not cd30.view.grab().toImage().isNull(), "小地圖畫不出來")
+cd30.close()
+menu30 = d.build_menu(pet)
+am30 = next(a.menu() for a in menu30.actions() if a.text() == "冒險（愛心・料理・試煉）")
+check(any(a.text().startswith("今日小地圖") for a in am30.actions()), "冒險選單沒有今日小地圖")
+
+# (A) 新配件
+cat30 = {x["id"]: x for x in json.loads((d.SPRITE_DIR / "accessories" / "catalog.json").read_text(encoding="utf-8"))}
+new30 = ("sprout_hat", "bandana", "headlamp", "star_clip", "monocle", "heart_glasses", "knit_scarf", "pearl_necklace", "tea_mug", "hiking_pole")
+check(all(k in cat30 and cat30[k]["added"] == "2026-12-22" and (d.SPRITE_DIR / "accessories" / f"{k}.png").exists() for k in new30), "新配件不齊")
+check(len({cat30[k]["name"] for k in cat30}) == len(cat30), "配件名字重複")
+
+if st_backup30 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_backup30, encoding="utf-8")
+pet.finish_switch("gecko"); pet.bubble.hide(); pet.state = "idle"
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:

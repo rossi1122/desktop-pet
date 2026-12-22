@@ -91,9 +91,26 @@ APPLE  = (220, 60, 64, 255)
 APPLED = (170, 36, 44, 255)
 MIRROR = (200, 228, 246, 255)
 HEART  = (240, 100, 140, 255)
+# v1.30 新的冒險裝備（原創配色）
+SAND   = (232, 206, 152, 255)    # 沙丘頭巾裝：米色長衫＋頭巾
+SANDD  = (196, 166, 112, 255)
+SANDL  = (248, 232, 196, 255)
+TERRA  = (194, 94, 62, 255)      # 赤陶色腰帶
+TERRAD = (150, 66, 44, 255)
+NIGHT  = (46, 54, 100, 255)      # 夜行斗篷：深藍＋銀色星星扣
+NIGHTD = (28, 32, 68, 255)
+NIGHTL = (88, 100, 156, 255)
+NTUNIC = (70, 80, 120, 255)
+SILVER = (214, 220, 236, 255)
+TEA    = (236, 236, 228, 255)    # 熱茶杯
+TEAD   = (190, 194, 196, 255)
+BOWL   = (120, 150, 190, 255)    # 守宮的水盆
+BOWLD  = (84, 108, 146, 255)
+WATER  = (170, 214, 244, 255)
+FLUOR  = (176, 224, 250, 255)    # 塗氟的淡藍色
 FRAME_INFO = {}                  # gecko() 每畫一格留下的額外資訊（躺下的角度、左右位移）給 meta 用
-OUTFITS = ("none", "short", "long", "cloak", "ranger", "snow")
-SLEEVE = {"short": TEE, "long": KNIT, "cloak": LINEN, "ranger": KHAKI, "snow": COAT}
+OUTFITS = ("none", "short", "long", "cloak", "ranger", "snow", "dune", "night")
+SLEEVE = {"short": TEE, "long": KNIT, "cloak": LINEN, "ranger": KHAKI, "snow": COAT, "dune": SAND, "night": NIGHTL}
 SHORT_SLEEVE = ("short", "ranger")
 
 # cat (小咪)
@@ -348,6 +365,39 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         arms = [("down", "hold"), ("down", "to_mouth"), ("down", "hold"), ("down", "hold")][i]
         eyes = ["open", "closed", "happy", "happy"][i]
         mouth = ["smile", "o", "chew", "tongue"][i]
+    # ----- v1.30 日常動作：打瞌睡點頭、坐椅子喝熱茶（齒不睡覺 → 坐著放空發呆）-----
+    elif state == "doze":            # 坐著打瞌睡：眼皮越來越重 → 頭一點一點 → 驚醒
+        legs, arms = "sit", ("rest", "rest")
+        dy = [4, 5, 6, 3][i]
+        eyes = ["half", "closed", "closed", "wide"][i]
+        mouth = ["smile", "smile", "o", "o"][i]
+        breathe = [0, 1, 1, 0][i]
+    elif state == "zone":            # 齒：坐著放空發呆（眼睛睜著、頭上飄「…」）
+        legs, arms = "sit", ("rest", "rest")
+        dy = [4, 4, 5, 4][i]
+        eyes = ["open", "lookU", "half", "blink"][i]
+        mouth = ["smile", "o", "smile", "smile"][i]
+    elif state == "tea":             # 坐椅子翹腳：拿著熱茶 → 吹一吹 → 喝一口 → 好舒服
+        dy = -5 if tooth else -6
+        legs = "crossed"
+        arms = [("rest", "hold"), ("rest", "hold"), ("rest", "to_mouth"), ("rest", "hold")][i]
+        eyes = ["open", "half", "closed", "happy"][i]
+        mouth = ["smile", "o", "smile", "smile"][i]
+        hide_slots = {"hand"}
+    # ----- v1.30 招牌動作 -----
+    elif state == "drink":           # 大蛇丸：在小水盆前面低頭用舌頭舔水
+        dy, legs = 3, "sit"
+        arms = ("none", "none")
+        eyes = ["half", "half", "half", "happy"][i]
+        mouth = ["smile", "lap", "smile", "lick2"][i]
+        hide_slots = {"hand", "neck"}
+    elif state == "slowblink":       # 小咪：對你慢慢眨眼（貓咪說「我喜歡你」）
+        eyes = ["open", "half", "closed", "half"][i]
+        breathe = [0, 1, 1, 0][i]
+    elif state == "fluoride":        # 齒：塗氟 → 全身閃一下淡藍色的光 → 亮晶晶
+        arms = [("up", "up"), ("down", "down"), ("down", "down"), ("down", "wave")][i]
+        eyes = ["closed", "closed", "happy", "happy"][i]
+        dy = [0, 0, -1, 0][i]
     sway = i % 2 if state in ("drag", "shiver") else 0
 
     Y = lambda y: y + dy
@@ -387,6 +437,13 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         d.line([(12, Y(56)), (52, Y(56))], fill=CAPED)
         d.line([(13, Y(54)), (17, Y(36))], fill=CAPEL)            # 內襯從邊邊露出來
         d.line([(51, Y(54)), (47, Y(36))], fill=CAPEL)
+    if not tex and not tooth and outfit == "night" and not lying:      # 夜行斗篷：深藍、長到腳邊，上面有小星點
+        d.polygon([(17, Y(32)), (47, Y(32)), (54, Y(58)), (10, Y(58))], fill=NIGHT)
+        d.line([(10, Y(58)), (54, Y(58))], fill=NIGHTD)
+        d.line([(11, Y(56)), (16, Y(35))], fill=NIGHTL)
+        d.line([(53, Y(56)), (48, Y(35))], fill=NIGHTL)
+        for sx_, sy_ in ((13, 48), (51, 44), (15, 54), (50, 53)):
+            d.point((sx_, Y(sy_)), fill=SILVER)
     if not tex and not tooth and outfit == "ranger" and not lying:
         d.polygon([(43, Y(26)), (48, Y(23)), (54, Y(40)), (49, Y(43))], fill=LEATHD)   # 斜背的箭袋
         d.line([(44, Y(27)), (49, Y(24))], fill=LEATHL)
@@ -431,6 +488,10 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             d.line([(x - 2 + side, Y(57)), (x + 2 + side, Y(57))], fill=PAW)
             return
         d.rectangle((x - 2, top, x + 2, foot_y), fill=LEG)
+        if outfit == "dune" and kind != "dangle" and foot_y - 3 > top:     # 沙丘頭巾裝的寬褲（褲管束在腳踝上面）
+            d.rectangle((x - 3, top, x + 3, foot_y - 2), fill=SAND)
+            d.line([(x - 3, foot_y - 2), (x + 3, foot_y - 2)], fill=TERRA)
+            d.line([(x + 2 * side, top + 1), (x + 2 * side, foot_y - 3)], fill=SANDD)
         if cat:
             d.rectangle((x - 2, foot_y - 1, x + 2, foot_y + 1), fill=PAW)   # white socks
         if kind == "dangle":
@@ -513,9 +574,9 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             cd.line([(32, Y(36)), (32, Y(49))], fill=KNITD)    # cable-knit stripe
         im.paste(cloth, (0, 0), smask)
         d = ImageDraw.Draw(im)
-    elif outfit in ("cloak", "ranger", "snow"):
+    elif outfit in ("cloak", "ranger", "snow", "dune", "night"):
         L, R = (4, 60) if tooth else (18, 46)          # 身體左右邊
-        hem = 54 if outfit == "snow" else 51           # 毛裘比較長
+        hem = 54 if outfit in ("snow", "dune") else 51  # 毛裘、沙丘長衫比較長
         smask = Image.new("L", (N, N), 0)
         sm = ImageDraw.Draw(smask)
         if tooth:
@@ -524,10 +585,17 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         else:
             sm.ellipse(body_box, fill=255)
         sm.rectangle((0, min(Y(hem), N), N, N), fill=0)
-        main = {"cloak": LINEN, "ranger": LEATH, "snow": COAT}[outfit]
+        main = {"cloak": LINEN, "ranger": LEATH, "snow": COAT, "dune": SAND, "night": NTUNIC}[outfit]
         cloth = Image.new("RGBA", (N, N), main)
         cd = ImageDraw.Draw(cloth)
-        cd.line([(0, Y(hem - 1)), (N, Y(hem - 1))], fill={"cloak": LINEND, "ranger": LEATHD, "snow": COATD}[outfit])
+        cd.line([(0, Y(hem - 1)), (N, Y(hem - 1))],
+                fill={"cloak": LINEND, "ranger": LEATHD, "snow": COATD, "dune": TERRA, "night": NIGHTD}[outfit])
+        if outfit == "dune":                           # 長衫前面的開襟＋下擺一排赤陶色小點
+            cd.line([(32, Y(36)), (32, N)], fill=SANDD)
+            for x in range(L + 3, R - 2, 3):
+                cd.point((x, Y(hem - 3)), fill=TERRA)
+        elif outfit == "night":                        # 深色內衫：中間一條銀色滾邊
+            cd.line([(32, 0), (32, N)], fill=NIGHTL)
         if outfit == "ranger":                         # 皮甲中間露出卡其色內衣＋交叉綁繩
             cd.rectangle((30, 0, 34, N), fill=KHAKI)
             for yy in range(37, 49, 3):
@@ -574,6 +642,30 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             d.rectangle((px0, Y(46), px0 + 5, Y(51)), fill=LEATHD)
             d.line([(px0, Y(47)), (px0 + 5, Y(47))], fill=STRAP)
             d.point((px0 + 2, Y(48)), fill=BRONZE)
+        elif outfit == "dune":                         # 赤陶色寬腰帶，打結的帶子垂下來
+            d.rectangle((L + 6 if tooth else 19, Y(45), R - 6 if tooth else 45, Y(47)), fill=TERRA)
+            d.line([(L + 6 if tooth else 19, Y(47)), (R - 6 if tooth else 45, Y(47))], fill=TERRAD)
+            kx = L + 12 if tooth else 24
+            d.polygon([(kx, Y(46)), (kx + 3, Y(46)), (kx + 2, Y(53)), (kx - 1, Y(52))], fill=TERRA)
+            d.line([(kx + 1, Y(48)), (kx + 1, Y(51))], fill=TERRAD)
+            d.line([(L + 9 if tooth else 23, Y(36)), (32, Y(41)), (R - 9 if tooth else 41, Y(36))], fill=SANDL)   # 領口
+        elif outfit == "night":                        # 斗篷從肩膀披下來，銀色星星扣（四角星，原創）
+            if tooth:
+                d.polygon([(L, Y(34)), (L + 13, Y(34)), (L + 9, Y(52)), (L + 1, Y(50))], fill=NIGHT)
+                d.polygon([(R, Y(34)), (R - 13, Y(34)), (R - 9, Y(52)), (R - 1, Y(50))], fill=NIGHT)
+                d.line([(L + 13, Y(34)), (L + 9, Y(52))], fill=NIGHTL)
+                d.line([(R - 13, Y(34)), (R - 9, Y(52))], fill=NIGHTL)
+                d.point([(L + 5, Y(42)), (R - 5, Y(45))], fill=SILVER)
+            else:
+                d.polygon([(17, Y(33)), (26, Y(33)), (22, Y(50)), (17, Y(48))], fill=NIGHT)
+                d.polygon([(47, Y(33)), (38, Y(33)), (42, Y(50)), (47, Y(48))], fill=NIGHT)
+                d.line([(26, Y(33)), (22, Y(50))], fill=NIGHTL)
+                d.line([(38, Y(33)), (42, Y(50))], fill=NIGHTL)
+            sy_ = Y(37)
+            d.line([(29, sy_), (35, sy_)], fill=SILVER)              # 四角星扣
+            d.line([(32, sy_ - 3), (32, sy_ + 3)], fill=SILVER)
+            d.point([(31, sy_ - 1), (33, sy_ - 1), (31, sy_ + 1), (33, sy_ + 1)], fill=SILVER)
+            d.point((32, sy_), fill=WHITE)
         else:                                          # 毛領、下擺毛邊
             for x in range(L + 6 if tooth else 21, (R - 5 if tooth else 44), 3):
                 d.ellipse((x - 2, Y(35), x + 2, Y(39)), fill=FUR)
@@ -763,6 +855,10 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             d.ellipse((26, my - 3, 38, my + 6), fill=OUT)
             d.ellipse((28, my, 36, my + 5), fill=PINKM)
             d.line([(29, my - 2), (35, my - 2)], fill=WHITE)
+        elif mouth == "lap":                                        # 舌頭伸下去舔水盆裡的水
+            d.line([(23, my), (25, my + 1), (39, my + 1), (41, my)], fill=OUT)
+            d.line([(32, my + 1), (32, 45)], fill=PINKM, width=2)
+            d.point([(31, 46), (33, 46)], fill=(176, 84, 100, 255))
         elif mouth == "bug":                                        # 嘴巴叼著蟋蟀，腳露在外面
             d.line([(23, my), (25, my + 1), (39, my + 1), (41, my)], fill=OUT)
             d.ellipse((36, my - 1, 42, my + 3), fill=CRICK)
@@ -787,6 +883,28 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         else:
             d.ellipse((30, my - 1, 34, my + 2), fill=OUT)
 
+    # ---------- 沙丘頭巾（包在頭頂，一角垂在右邊）----------
+    if outfit == "dune":
+        wmask = Image.new("L", (N, N), 0)
+        wm = ImageDraw.Draw(wmask)
+        if tooth:
+            wmask.paste(bmask, (0, 0))
+            wm.rectangle((0, Y(13), N, N), fill=0)
+            wm.rectangle((0, 0, N, Y(5)), fill=0)
+        else:
+            wm.ellipse((13, Y(6) if cat else Y(5), 51, Y(33)), fill=255)
+            wm.rectangle((0, Y(13), N, N), fill=0)
+        wrap = Image.new("RGBA", (N, N), SAND)
+        wd_ = ImageDraw.Draw(wrap)
+        for k_, yy in enumerate(range(-2, 16, 4)):                 # 一圈一圈纏起來的布紋
+            wd_.line([(0, Y(yy) + 4), (N, Y(yy))], fill=SANDD)
+            wd_.line([(0, Y(yy) + 5), (N, Y(yy) + 1)], fill=SANDL)
+        wd_.line([(0, Y(12)), (N, Y(12))], fill=TERRA)
+        im.paste(wrap, (0, 0), wmask)
+        d = ImageDraw.Draw(im)
+        tx = 56 if tooth else 47                                    # 垂下來的一角
+        d.polygon([(tx - 3, Y(9)), (tx + 1, Y(8)), (tx + 4, Y(18)), (tx + 1, Y(20)), (tx - 1, Y(14))], fill=SAND)
+        d.line([(tx, Y(10)), (tx + 2, Y(17))], fill=SANDD)
     # ---------- collar (name printed on it at runtime) ----------
     cx, cy, cw, ch = TOOTH_BAND if tooth else COLLAR_RECT
     d.rounded_rectangle((cx, Y(cy), cx + cw - 1, Y(cy) + ch - 1), radius=2, fill=COLLAR_CAT if cat else (TCOL if tooth else COLLAR))
@@ -875,11 +993,15 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
             w0 = (e[0] + (h[0] - e[0]) // 3, e[1] + (h[1] - e[1]) // 3)
             w1 = (e[0] + (h[0] - e[0]) * 3 // 4, e[1] + (h[1] - e[1]) * 3 // 4)
             outlined_line(d, [w0, w1], STRAP, 3)
-        elif outfit in ("cloak", "snow"):                       # 長袖（毛裘有毛毛袖口）
+        elif outfit in ("cloak", "snow", "dune", "night"):      # 長袖（毛裘有毛毛袖口）
             wrist = (e[0] + (h[0] - e[0]) * 2 // 3, e[1] + (h[1] - e[1]) * 2 // 3)
             outlined_line(d, [s, e, wrist], SLEEVE[outfit], 3)
             if outfit == "snow":
                 d.ellipse((wrist[0] - 2, wrist[1] - 2, wrist[0] + 2, wrist[1] + 2), fill=FUR)
+            elif outfit == "dune":
+                d.point(wrist, fill=TERRA)
+            elif outfit == "night":
+                d.point(wrist, fill=SILVER)
             else:
                 d.point(wrist, fill=LINEND)
         return h
@@ -1026,7 +1148,7 @@ def sweat(d, x, y):
 
 def behind_props(d, state, i, Y, cat, tooth):
     """畫在角色後面的道具（椅子、暖燈、貓抓柱）"""
-    if state == "chair":                                     # 原創的木頭椅子＋紅色椅墊
+    if state in ("chair", "tea"):                            # 原創的木頭椅子＋紅色椅墊
         if tooth:
             xl, xr, seat, top = 1, 62, Y(51), Y(8)
         else:
@@ -1143,6 +1265,25 @@ def front_props(im, state, i, Y, anchors, cat, tooth):
         ld.line([(ax, ay - 4), (ax + 1, ay - 7)], fill=WOOD)  # 梗＋葉子
         ld.ellipse((ax + 1, ay - 8, ax + 4, ay - 6), fill=(110, 180, 90, 255))
         im = Image.alpha_composite(im, layer)
+    elif state == "tea":                                     # 白色馬克杯，裡面是熱茶
+        cx, cy = (hx - 1, hy - 5) if i != 2 else (hx, hy - 3)
+        d.rectangle((cx - 4, cy - 4, cx + 3, cy + 4), fill=TEA, outline=out)
+        d.line([(cx - 3, cy - 3), (cx + 2, cy - 3)], fill=(176, 120, 70, 255))     # 茶的顏色
+        d.arc((cx + 2, cy - 2, cx + 7, cy + 3), 270, 90, fill=out)                  # 杯子把手
+        d.line([(cx - 3, cy + 1), (cx + 2, cy + 1)], fill=(214, 92, 96, 255))       # 杯子上的紅線
+        d.line([(cx - 3, cy - 2), (cx - 3, cy + 3)], fill=WHITE)
+        d.ellipse((cx - 6, cy + 2, cx - 2, cy + 6), fill=skin, outline=out)        # 抓著杯子的手
+    elif state == "drink":                                   # 原創的淺藍色小水盆
+        d.ellipse((14, 42, 50, 50), fill=BOWLD, outline=out)
+        d.rectangle((16, 46, 48, 58), fill=BOWL)
+        d.ellipse((16, 54, 48, 62), fill=BOWL, outline=out)
+        d.line([(14, 46), (16, 58)], fill=out)
+        d.line([(50, 46), (48, 58)], fill=out)
+        d.ellipse((17, 43, 47, 49), fill=WATER)
+        d.line([(20, 51), (44, 51)], fill=(150, 180, 214, 255))
+        if i in (1, 3):                                      # 舔水的時候水面起漣漪
+            d.arc((26, 44, 38, 48), 0, 360, fill=WHITE)
+        d.point([(22, 45), (23, 45)], fill=WHITE)
     elif state == "hunt" and i in (0, 1):                    # 原創的小蟋蟀
         cx, cy = (55, 59) if i == 0 else (57, 50)
         d.ellipse((cx - 3, cy - 2, cx + 3, cy + 1), fill=CRICK)
@@ -1355,6 +1496,57 @@ def action_effects(res, state, i, Y, anchors, cat, tooth):
         sparkle(fx, hx - 4, hy - 13, 1)
     elif state == "apple" and i == 3:
         pixel_heart(fx, 52, max(0, Y(2)))
+    # ----- v1.30 新動作的特效 -----
+    elif state == "doze":
+        if i in (1, 2):                                         # 頭上飄小 z（左右對稱的 z 不會被翻反）
+            zx, zy = 50, max(1, Y(4) - i * 2)
+            fx.line([(zx, zy), (zx + 3, zy)], fill=ZCOL)
+            fx.line([(zx + 3, zy), (zx, zy + 3)], fill=ZCOL)
+            fx.line([(zx, zy + 3), (zx + 3, zy + 3)], fill=ZCOL)
+            if i == 2:                                          # 鼻涕泡泡
+                fx.ellipse((40, Y(24), 46, Y(30)), outline=(150, 200, 240, 255), fill=(220, 240, 255, 255))
+                fx.point((42, Y(26)), fill=WHITE)
+        elif i == 3:                                            # 驚醒！
+            exclaim(fx, 54, max(1, Y(0)), out)
+            for x0 in (6, 56):
+                fx.line([(x0, Y(14)), (x0 + 2, Y(12))], fill=out)
+    elif state == "zone":                                       # 頭上飄一朵小雲＋「…」
+        by = 1 + i % 2
+        fx.ellipse((46, by, 60, by + 7), fill=WHITE, outline=out)
+        fx.point([(x, by + 3) for x in range(49, 49 + 2 * (1 + i % 3), 2)], fill=out)
+    elif state == "tea" and i in (0, 1, 3):                     # 熱氣（吹的時候往旁邊飄）
+        cx = hx - (0 if i != 1 else -3)
+        for k in range(2):
+            x0 = cx - 2 + k * 3
+            y0 = hy - 11 - (i + k) % 2
+            fx.line([(x0, y0), (x0 + 1, y0 - 2), (x0, y0 - 4)], fill=(220, 220, 230, 255))
+        if i == 1:                                              # 呼～吹一吹
+            for y in (Y(28), Y(30)):
+                fx.point([(hx - 8, y), (hx - 6, y)], fill=out)
+        if i == 3:
+            pixel_heart(fx, 52, max(0, Y(1)))
+    elif state == "drink" and i in (1, 3):                      # 濺起來的小水滴
+        for x, y in ((24, 40), (40, 39), (20, 37), (44, 36)):
+            fx.point((x, y), fill=WATER)
+            fx.point((x, y - 1), fill=WHITE)
+    elif state == "slowblink" and i in (2, 3):                  # 慢慢眨眼 → 冒出小愛心
+        pixel_heart(fx, 52, max(0, Y(3) - (i - 2) * 2))
+        if i == 3:
+            pixel_heart(fx, 7, max(0, Y(6)))
+    elif state == "fluoride":
+        px = res.load()
+        if i in (1, 2):                                         # 全身蒙上一層淡藍色的氟
+            for y in range(N):
+                for x in range(N):
+                    if px[x, y][:3] in (TW[:3], TS[:3], TSH[:3]):
+                        px[x, y] = FLUOR if px[x, y][:3] != TS[:3] else (140, 196, 232, 255)
+        if i == 0:                                              # 一滴一滴的藍色凝膠掉下來
+            for x, y in ((20, 1), (32, 0), (44, 2)):
+                fx.ellipse((x - 1, y, x + 1, y + 3), fill=(110, 180, 236, 255))
+        else:
+            stars = [((58, Y(8)), (5, Y(30))), ((60, Y(20)), (4, Y(6)), (58, Y(44))), ((57, Y(4)), (6, Y(18)))][i - 1]
+            for k, (x, y) in enumerate(stars):
+                sparkle(fx, x, max(2, y), 3 if k == 0 else 2)
     shift = SHIFT.get(state, [0, 0, 0, 0])[i]
     if shift:                                                   # 整隻左右晃（跳舞、炸毛發抖）
         moved = Image.new("RGBA", (N, N), (0, 0, 0, 0))
@@ -1997,6 +2189,129 @@ def acc_red_envelope():
     return im, (16, 22), "hand", "紅包"
 
 
+# ---------- v1.30 新配件（全部原創）----------
+def acc_sprout_hat():
+    """小芽髮夾：頭頂冒出兩片嫩葉"""
+    im, d = acc_img()
+    d.line([(16, 19), (16, 10)], fill=(96, 150, 70, 255), width=2)
+    d.polygon([(16, 11), (8, 6), (5, 9), (9, 13), (15, 13)], fill=(130, 200, 90, 255))
+    d.polygon([(16, 9), (23, 3), (27, 5), (24, 10), (17, 11)], fill=(150, 214, 100, 255))
+    d.line([(8, 9), (14, 12)], fill=(96, 160, 70, 255))
+    d.line([(24, 6), (18, 10)], fill=(110, 176, 80, 255))
+    d.ellipse((12, 17, 20, 21), fill=(150, 110, 70, 255))               # 小土堆髮夾
+    return im, (16, 19), "head", "小芽髮夾"
+
+
+def acc_bandana():
+    """探險方巾：深藍色方巾綁在頭上，後面兩個結尾巴"""
+    im, d = acc_img()
+    d.chord((5, 7, 27, 31), 180, 360, fill=(60, 96, 170, 255))
+    d.rectangle((5, 17, 27, 19), fill=(44, 72, 134, 255))
+    for x, y in ((10, 12), (16, 10), (22, 12), (13, 15), (19, 15)):     # 白色小點點
+        d.point((x, y), fill=(236, 240, 250, 255))
+    d.polygon([(26, 15), (31, 13), (30, 18)], fill=(60, 96, 170, 255))  # 綁起來的結
+    d.polygon([(26, 17), (30, 22), (27, 23)], fill=(44, 72, 134, 255))
+    return im, (16, 19), "head", "探險方巾"
+
+
+def acc_headlamp():
+    """頭燈：彈性帶＋圓圓的燈，晚上探險用"""
+    im, d = acc_img()
+    d.arc((4, 8, 28, 32), 180, 360, fill=(70, 70, 80, 255), width=3)
+    d.rectangle((11, 11, 21, 18), fill=(240, 196, 60, 255))
+    d.ellipse((13, 12, 19, 17), fill=(255, 250, 210, 255))
+    d.point((15, 13), fill=(255, 255, 255, 255))
+    for x0, y0, x1, y1 in ((10, 8, 7, 5), (16, 7, 16, 3), (22, 8, 25, 5)):   # 光
+        d.line([(x0, y0), (x1, y1)], fill=(255, 236, 150, 255))
+    return im, (16, 20), "head", "探險頭燈"
+
+
+def acc_star_clip():
+    """星星髮夾：金色五角星＋小緞帶"""
+    im, d = acc_img()
+    pts = []
+    for k in range(10):
+        r = 7 if k % 2 == 0 else 3
+        a = -math.pi / 2 + k * math.pi / 5
+        pts.append((20 + r * math.cos(a), 11 + r * math.sin(a)))
+    d.polygon(pts, fill=(252, 210, 70, 255))
+    d.point((19, 9), fill=(255, 250, 210, 255))
+    d.polygon([(12, 16), (8, 13), (8, 19)], fill=(240, 120, 150, 255))
+    d.polygon([(12, 16), (16, 13), (16, 19)], fill=(240, 120, 150, 255))
+    return im, (16, 19), "head", "星星髮夾"
+
+
+def acc_monocle():
+    """單片眼鏡：金框掛在右眼，細鏈子垂下來"""
+    im, d = acc_img()
+    d.ellipse((19, 9, 31, 21), outline=(200, 160, 60, 255), width=2)
+    d.point([(22, 12), (23, 12)], fill=(255, 255, 255, 255))
+    for k in range(5):
+        d.point((25 - k, 22 + k * 2), fill=(200, 160, 60, 255))
+    return im, (16, 16), "face", "單片眼鏡"
+
+
+def acc_heart_glasses():
+    """愛心眼鏡：粉紅愛心鏡框"""
+    im, d = acc_img()
+    for cx in (7, 25):
+        d.polygon([(cx - 6, 12), (cx - 3, 9), (cx, 12), (cx + 3, 9), (cx + 6, 12), (cx, 20)], fill=(240, 110, 150, 255))
+        d.polygon([(cx - 4, 12), (cx - 3, 11), (cx, 13), (cx + 3, 11), (cx + 4, 12), (cx, 17)], fill=(255, 190, 210, 255))
+    d.line([(13, 13), (19, 13)], fill=(240, 110, 150, 255))
+    return im, (16, 16), "face", "愛心眼鏡"
+
+
+def acc_knit_scarf():
+    """毛線圍巾：紅白條紋，一端垂在胸前"""
+    im, d = acc_img()
+    d.rounded_rectangle((4, 0, 28, 6), radius=3, fill=(214, 70, 64, 255))
+    for x in range(7, 27, 5):
+        d.line([(x, 1), (x, 5)], fill=(250, 240, 230, 255))
+    d.rectangle((19, 4, 24, 20), fill=(214, 70, 64, 255))
+    for y in (8, 14):
+        d.line([(19, y), (24, y)], fill=(250, 240, 230, 255), width=2)
+    for x in range(19, 25, 2):                                         # 流蘇
+        d.line([(x, 21), (x, 23)], fill=(214, 70, 64, 255))
+    return im, (16, 0), "neck", "毛線圍巾"
+
+
+def acc_pearl_necklace():
+    """珍珠項鍊：一圈白珍珠，中間一顆粉紅色"""
+    im, d = acc_img()
+    for k in range(9):
+        a = math.pi * (0.1 + 0.8 * k / 8)
+        x, y = 16 - 11 * math.cos(a), 1 + 7 * math.sin(a)
+        col = (250, 200, 214, 255) if k == 4 else (248, 246, 240, 255)
+        d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=col)
+        d.point((x - 1, y - 1), fill=(255, 255, 255, 255))
+    return im, (16, 0), "neck", "珍珠項鍊"
+
+
+def acc_tea_mug():
+    """熱茶馬克杯：冒著熱氣"""
+    im, d = acc_img()
+    d.rectangle((9, 14, 21, 27), fill=(244, 240, 228, 255))
+    d.line([(10, 15), (20, 15)], fill=(176, 120, 70, 255))
+    d.arc((19, 17, 26, 24), 270, 90, fill=(200, 196, 186, 255), width=2)
+    d.rectangle((9, 20, 21, 22), fill=(110, 170, 120, 255))
+    for x in (12, 17):
+        d.line([(x, 12), (x + 1, 9), (x, 6)], fill=(220, 220, 230, 255))
+    return im, (15, 22), "hand", "熱茶馬克杯"
+
+
+def acc_hiking_pole():
+    """登山杖：木頭杖身、皮革握把、底下尖尖的"""
+    im, d = acc_img()
+    d.line([(18, 2), (12, 31)], fill=(150, 104, 60, 255), width=2)
+    d.rectangle((15, 8, 19, 14), fill=(110, 70, 40, 255))
+    d.line([(17, 2), (21, 4)], fill=(200, 60, 56, 255), width=2)         # 手腕繩
+    d.point((12, 31), fill=(160, 160, 170, 255))
+    return im, (17, 11), "hand", "登山杖"
+
+
+NEW_ADDED = {k: "2026-12-22" for k in ("sprout_hat", "bandana", "headlamp", "star_clip", "monocle", "heart_glasses",
+                                        "knit_scarf", "pearl_necklace", "tea_mug", "hiking_pole")}
+
 EVENT_ONLY = {"santa_hat", "red_envelope"}
 
 SHOP_ONLY = {"acorn_hat", "compass_necklace", "map_scroll"}
@@ -2020,6 +2335,10 @@ ACCESSORIES = {
     "acorn_hat": acc_acorn_hat, "compass_necklace": acc_compass_necklace, "map_scroll": acc_map_scroll,
     # 節日限定
     "santa_hat": acc_santa_hat, "red_envelope": acc_red_envelope,
+    # v1.30
+    "sprout_hat": acc_sprout_hat, "bandana": acc_bandana, "headlamp": acc_headlamp, "star_clip": acc_star_clip,
+    "monocle": acc_monocle, "heart_glasses": acc_heart_glasses, "knit_scarf": acc_knit_scarf,
+    "pearl_necklace": acc_pearl_necklace, "tea_mug": acc_tea_mug, "hiking_pole": acc_hiking_pole,
 }
 
 
@@ -2034,7 +2353,7 @@ def make_accessories(folder):
     for aid, fn in ACCESSORIES.items():
         img, pivot, slot, name = fn()
         add_outline(img, ACC_OUT).save(f"{folder}/{aid}.png")
-        added = old.get(aid, {}).get("added", "2026-12-21")
+        added = old.get(aid, {}).get("added", NEW_ADDED.get(aid, "2026-12-21"))
         entry = {"id": aid, "name": name, "slot": slot, "pivot": list(pivot), "added": added}
         if aid in CRAFTED:
             entry["craft"] = True                                      # 只能在合成台做出來（不會出現在禮物和商店）
@@ -2625,7 +2944,8 @@ ACTIONS = {
               ("bask", "趴在暖燈下曬暖暖", 4, 16, False),
               ("hide", "躲在石頭後面偷看", 4, 14, False),
               ("yawn", "打一個大哈欠", 4, 12, True),
-              ("hunt", "撲蟋蟀", 4, 12, True)],
+              ("hunt", "撲蟋蟀", 4, 12, True),
+              ("drink", "在小水盆喝水", 4, 10, False)],
     "cat":   [("groom", "舔爪子洗臉", 4, 7, False),
               ("stretch", "伸懶腰打哈欠", 4, 12, True),
               ("knead", "踩踩（呼嚕呼嚕）", 4, 6, False),
@@ -2633,14 +2953,16 @@ ACTIONS = {
               ("belly", "翻肚子要摸摸", 4, 9, False),
               ("box", "鑽進紙箱", 4, 20, True),
               ("scratch", "磨爪子", 4, 6, False),
-              ("puff", "嚇一跳炸毛", 4, 9, True)],
+              ("puff", "嚇一跳炸毛", 4, 9, True),
+              ("slowblink", "慢慢眨眼（喜歡你）", 4, 14, True)],
     "tooth": [("brush", "刷牙", 4, 4, False),
               ("shine", "閃亮亮", 4, 5, False),
               ("shiver", "看到糖果發抖", 4, 2, False),
               ("floss", "用牙線清牙縫", 4, 8, False),
               ("gargle", "漱口咕嚕咕嚕", 4, 14, True),
               ("mirror", "照鏡子", 4, 12, False),
-              ("apple", "啃蘋果", 4, 14, True)],
+              ("apple", "啃蘋果", 4, 14, True),
+              ("fluoride", "塗氟亮晶晶", 4, 12, True)],
 }
 
 # v1.28 日常動作：三個角色都有（參考 Shimeji、VPet 這類桌面寵物和遊戲角色的待機動作）
@@ -2653,11 +2975,14 @@ DAILY_ACTIONS = [("chair", "坐椅子翹腳", 4, 12, False),
                  ("sneeze", "打噴嚏", 4, 10, True),
                  ("think", "托著下巴想事情", 4, 20, True),
                  ("exercise", "開合跳做體操", 4, 7, False),
-                 ("look", "東張西望", 4, 14, False)]
-DAILY_SWAP = {"tooth": {"nap": ("lounge", "躺著放空聽歌")}}
+                 ("look", "東張西望", 4, 14, False),
+                 ("doze", "坐著打瞌睡點頭", 4, 16, False),        # v1.30
+                 ("tea", "坐椅子喝熱茶", 4, 16, False)]
+DAILY_SWAP = {"tooth": {"nap": ("lounge", "躺著放空聽歌"), "doze": ("zone", "坐著放空發呆")}}
 # 會一直重複播的動作要播幾秒（沒寫的照格數算）
 ACTION_SECS = {"chair": 10, "nap": 14, "lounge": 10, "read": 10, "dance": 5, "wave": 3, "exercise": 5,
-               "bask": 10, "hide": 7, "loaf": 12, "belly": 6, "scratch": 4, "floss": 5, "mirror": 5}
+               "bask": 10, "hide": 7, "loaf": 12, "belly": 6, "scratch": 4, "floss": 5, "mirror": 5,
+               "doze": 8, "zone": 7, "tea": 8, "drink": 5}
 ACTION_ZZZ = {"nap": (22, 14)}        # 這些動作頭上要飄 z（程式畫，跟睡覺一樣）
 TAG_COLOR = {"gecko": COLLAR, "cat": COLLAR_CAT, "tooth": TCOL}
 

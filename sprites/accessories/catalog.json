@@ -349,5 +349,105 @@
   ],
   "added": "2026-12-21",
   "event": true
+ },
+ {
+  "id": "sprout_hat",
+  "name": "小芽髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "bandana",
+  "name": "探險方巾",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "headlamp",
+  "name": "探險頭燈",
+  "slot": "head",
+  "pivot": [
+   16,
+   20
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "star_clip",
+  "name": "星星髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "monocle",
+  "name": "單片眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "heart_glasses",
+  "name": "愛心眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "knit_scarf",
+  "name": "毛線圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "pearl_necklace",
+  "name": "珍珠項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "tea_mug",
+  "name": "熱茶馬克杯",
+  "slot": "hand",
+  "pivot": [
+   15,
+   22
+  ],
+  "added": "2026-12-22"
+ },
+ {
+  "id": "hiking_pole",
+  "name": "登山杖",
+  "slot": "hand",
+  "pivot": [
+   17,
+   11
+  ],
+  "added": "2026-12-22"
  }
 ]

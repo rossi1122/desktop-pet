@@ -35,7 +35,7 @@
 | `focus_idle_minutes` | 專注時幾分鐘沒動滑鼠鍵盤算「離開座位」並暫停倒數（預設 5，0 = 關閉） |
 | `focus_self_review` | 每輪結束是否問「這輪專心嗎？」 |
 | `focus_watch_apps`、`focus_distract_words` | 是否偵測分心網站／程式（預設關閉）、要偵測的關鍵字（只比對視窗標題，不記錄） |
-| `transition_mode` | 切換角色的換場動畫：`random` 每次隨機 / `egg` 孵蛋 / `smoke` 煙霧變身 / `portal` 傳送門 / `beam` 光束傳送 / `ruins` 遺跡光陣 |
+| `transition_mode` | 切換角色的換場動畫：`random` 每次隨機 / `egg` 孵蛋 / `smoke` 煙霧變身 / `portal` 傳送門 / `beam` 光束傳送 / `ruins` 遺跡光陣 / `box` 紙箱驚喜 / `bubble` 肥皂泡泡 / `flip` 翻牌 |
 | `ui_theme` | 介面風格：`adventure` 冒險風（預設）/ `classic` 原本的奶油橘 |
 | `glider_enabled` | 從高處放開時撐滑翔翼 |
 | `quests_enabled` | 冒險日誌（每日任務＋晶石） |
@@ -54,6 +54,7 @@
 | `bubble_frame` | 冒險風對話框外框：`ink` 深色墨水（預設）/ `parchment` 羊皮紙 / `night` 星夜 / `leaf` 林間葉子 / `ember` 營火餘燼（後四種要在晶石商店買） |
 | `minigames_enabled` | 小遊戲：齒打蛀牙蟲、大蛇丸抓蟋蟀、小咪追紅點（右鍵 → 冒險 → 小遊戲，一天最多拿 10 晶石） |
 | `eye_follow` | 視線跟著滑鼠：待機、走路時眼睛看向游標，游標停在旁邊會轉身過來看（只看游標位置，不記錄） |
+| `time_moves` | 時間感知：早上、晚上比較常做的動作（大蛇丸夜行性：早上打哈欠、晚上精神好） |
 | `welcome_back` | 離開電腦幾分鐘就睡覺，回來動一下滑鼠說「歡迎回來」和離開了多久（預設 10，0 = 關閉） |
 | `cat_climb` | 小咪爬窗簾：走到螢幕左右邊緣偶爾往上爬一段再跳下來 |
 | `feed_enabled` | 餵點心：右鍵 → 餵點心，大蛇丸吃蟋蟀、小咪吃罐罐、齒喝牛奶，一天最多 3 次 |
@@ -81,7 +82,7 @@
 | `device_rules` | 自訂耳機判斷，例如 `[["WH-1000XM5", "overear"], ["Realtek", "wired"]]` |
 | `auto_update` | `true` / `false` 是否自動更新 |
 | `update_check_hours` | 幾小時檢查一次更新 |
-| `outfit_mode` | `auto` 依溫度 / `short` 短袖 / `long` 長袖 / `none` 不穿 / 冒險裝備 `cloak` 旅人斗篷、`ranger` 遊俠皮甲、`snow` 雪原毛裘 |
+| `outfit_mode` | `auto` 依溫度 / `short` 短袖 / `long` 長袖 / `none` 不穿 / 冒險裝備 `cloak` 旅人斗篷、`ranger` 遊俠皮甲、`dune` 沙丘頭巾裝、`night` 夜行斗篷、`snow` 雪原毛裘 |
 | `weather_city`、`latitude`、`longitude` | 查氣溫的地點（預設台南） |
 | `temp_threshold` | 大於等於這個溫度穿短袖，低於穿長袖（預設 20） |
 | `stock_chest` | `true` / `false` 是否顯示台股收盤寶箱 |
@@ -90,6 +91,8 @@
 | `us_stocks` | 美股寶箱要看的代號（Yahoo Finance 代號，指數前面加 ^），預設 `[["TSM", "台積電 ADR"], ["^SOX", "費城半導體指數"]]` |
 | `us_stock_drop_time` | 美股收盤後早上幾點掉寶箱（預設 `"07:30"`） |
 | `us_adr_premium` | 台積電 ADR 換算台股價格和溢價 |
+| `us_big_move_pct` | 美股寶箱任何一個漲跌超過幾 % 寵物就特別反應（預設 3，0 = 關閉） |
+| `us_open_hint` | 美股寶箱掉下來時用台積電 ADR 換算說「今天可能開高／開低」（只是換算，不是投資建議） |
 | `house_enabled` | `true` / `false` 寵物買房基金（模擬股票交易遊戲：手上沒股票時每個交易日 11:00 選股，之後每個交易日 10:00 照策略決定續抱還是賣；遊戲幣，不是投資建議） |
 | `house_fee_discount` | 手續費折扣，預設 `0.6`（元大 6 折：買 4,750 元收 4 元）；`1` = 不打折 |
 | `house_fee_min` | 零股手續費最低幾元（預設 `1`） |
@@ -151,6 +154,9 @@
 | `youtube_enabled` | 新影片通知 |
 | `youtube_channels` | 追蹤的頻道（用右鍵的視窗管理比較方便） |
 | `youtube_check_minutes` | 幾分鐘檢查一次新影片（預設 30，最少 10） |
+| `youtube_notify_only` | 新影片只通知這些頻道（頻道 ID 清單，空的 = 全部）；右鍵 → YouTube → 新影片通知設定 可以勾選 |
+| `youtube_quiet` | 安靜時段不通知新影片，例如 `"23:00-08:00"`（空的 = 不設定），時段結束後再說 |
+| `youtube_weekly` | 每週（跟單字複習同一天）傍晚 6 點後整理這週追蹤頻道的新影片（只在記憶體裡，不存檔） |
 | `youtube_focus_url` | 專注時打開的 YouTube／YouTube Music 歌單網址 |
 | `focus_music_source` | 專注音樂用哪個：`auto` / `spotify` / `youtube` / `none` |
 | `hide_on_fullscreen` | 全螢幕時自動躲起來 |

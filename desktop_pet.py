@@ -43,7 +43,7 @@ from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGro
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit,
-                               QComboBox, QTimeEdit, QToolTip)
+                               QComboBox, QTimeEdit, QToolTip, QCheckBox)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -167,7 +167,7 @@ DEFAULT_SETTINGS = {
     "bubble_frame": "ink",
     "_bubble_frame 可用值": "冒險風對話框外框：ink(深色墨水) / parchment(羊皮紙) / night(星夜) / leaf(林間葉子) / ember(營火餘燼)，後面四種要在晶石商店買",
     "_weekly_chest 說明": "鑰匙與每週大寶箱：每天任務全部完成拿 1 把小鑰匙、桌面地圖全部點亮再拿 1 把，集滿 5 把在週日掉下大寶箱",
-    "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送) / ruins(遺跡光陣)，也可以從右鍵 → 切換角色 → 換場動畫 選",
+    "_transition_mode 可用值": "random(每次隨機) / egg(孵蛋) / smoke(煙霧變身) / portal(傳送門) / beam(光束傳送) / ruins(遺跡光陣) / box(紙箱驚喜) / bubble(肥皂泡泡) / flip(翻牌)，也可以從右鍵 → 切換角色 → 換場動畫 選",
     "size": 192,
     "pixel_art": True,
     "walk_speed": 2,
@@ -196,6 +196,10 @@ DEFAULT_SETTINGS = {
     "_us_stock_drop_time 說明": "美股收盤（台灣時間清晨 4～5 點）後，早上幾點掉下美股寶箱",
     "us_adr_premium": True,
     "_us_adr_premium 說明": "台積電 ADR 換算成台股每股價格，順便算 ADR 溢價（1 股 ADR = 5 股台積電）",
+    "us_big_move_pct": 3,
+    "_us_big_move_pct 說明": "美股寶箱裡任何一個漲跌超過幾 %，寵物就特別反應（大漲開心跳、大跌安慰你；0 = 關閉）",
+    "us_open_hint": True,
+    "_us_open_hint 說明": "美股寶箱掉下來時，用台積電 ADR 換算說一句「台積電今天可能開高／開低」（只是換算，不是投資建議）",
     "house_enabled": True,
     "_house 說明": "寵物買房基金（模擬股票交易遊戲）：本金 1,000 元遊戲幣，手上沒股票時每個交易日 11:00 挑一支上市股票買零股，之後每個交易日 10:00 照策略決定續抱還是賣，目標存到 10 萬元蓋房子。只用證交所的公開資料，不連券商、不會真的下單，不是投資建議",
     "house_fee_discount": 0.6,
@@ -281,6 +285,14 @@ DEFAULT_SETTINGS = {
     "youtube_use_subscriptions": True,
     "_youtube_use_subscriptions 說明": "連結帳號後，用你全部的訂閱頻道來通知新影片（頻道很多時會輪流檢查）",
     "youtube_save_playlist": "",
+    "youtube_notify_only": [],
+    "_youtube_notify_only 說明": "新影片只通知這些頻道（頻道 ID 清單；空的 = 全部都通知），右鍵 → YouTube → 新影片通知設定 可以勾選",
+    "youtube_quiet": "",
+    "_youtube_quiet 說明": "安靜時段不通知新影片，例如 \"23:00-08:00\"（空的 = 不設定）；時段結束後再一部一部說",
+    "youtube_weekly": True,
+    "_youtube_weekly 說明": "每週（跟單字複習同一天）傍晚 6 點後，整理這週追蹤頻道的新影片給你看（只顯示，不存檔）",
+    "time_moves": True,
+    "_time_moves 說明": "時間感知：早上比較常打招呼、做體操；晚上小咪伸懶腰打瞌睡、齒睡前刷牙；大蛇丸是夜行性，早上打哈欠、晚上精神好去喝水抓蟲",
     "_youtube_save_playlist 說明": "新影片「存起來」時放進哪個播放清單（第一次會自動建立一個私人清單「桌面寵物幫我存的」）",
     "_hide_on_fullscreen 說明": "全螢幕看影片、玩遊戲、簡報時寵物自動躲起來，退出全螢幕就回來（只判斷視窗大小，不看內容）",
     "_spotify_weekly_report 說明": "連結帳號後，每週日晚上 8 點後提醒你看「最近常聽的音樂」報告",
@@ -642,12 +654,16 @@ def mark_seen():
 
 # ======================= 天氣 → 衣服 =======================
 OUTFIT_NAMES = {"auto": "依溫度自動", "short": "短袖", "long": "長袖", "none": "不穿",
-                "cloak": "旅人斗篷", "ranger": "遊俠皮甲", "snow": "雪原毛裘"}
+                "cloak": "旅人斗篷", "ranger": "遊俠皮甲", "snow": "雪原毛裘",
+                "dune": "沙丘頭巾裝", "night": "夜行斗篷"}
 ADVENTURE_OUTFITS = {             # 冒險裝備的套裝效果
     "cloak": "滑翔時體力少用 40%、飄得更慢",
     "ranger": "更常撿到食材、發現光芽；每個任務多 3 晶石",
     "snow": "天冷不會發抖、冷天愛心恢復快一倍",
+    "dune": "大太陽或 28 度以上時愛心恢復快一倍",
+    "night": "天黑後更常撿到食材、發現光芽",
 }
+HOT_TEMP = 28                     # 幾度以上算大熱天（沙丘頭巾裝的套裝效果）
 WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
                "&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset,precipitation_probability_max"
                "&forecast_days=1&timezone=Asia%2FTaipei")
@@ -4915,6 +4931,187 @@ class MapDialog(MovableCard):
         button_row(lay, close)
 
 
+class CompassView(QWidget):
+    """今日小地圖：羊皮紙上畫出今天去過的「地點」（照任務進度），用虛線連起來，角落一個原創指南針"""
+    def __init__(self, pet):
+        super().__init__()
+        self.pet = pet
+        self.places = compass_visits()
+        self.setFixedSize(420, 270)
+
+    def visited(self):
+        return [x for x in self.places if x[4] > 0]
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        W, H = self.width(), self.height()
+        p.setPen(QPen(QColor(150, 110, 60), 3))
+        p.setBrush(QColor(238, 222, 180))
+        p.drawRoundedRect(QRectF(2, 2, W - 4, H - 4), 10, 10)
+        p.setPen(Qt.NoPen)                                   # 羊皮紙上淡淡的地形：小山和河流
+        p.setBrush(QColor(222, 204, 160))
+        for x, y in ((0.2, 0.12), (0.5, 0.9), (0.9, 0.15)):
+            p.drawEllipse(QPointF(W * x, H * y), 34, 12)
+        p.setPen(QPen(QColor(160, 196, 220), 5))
+        river = QPainterPath(QPointF(W * 0.55, H - 6))
+        river.cubicTo(QPointF(W * 0.6, H * 0.7), QPointF(W * 0.8, H * 0.72), QPointF(W - 6, H * 0.5))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(river)
+        pts = {q: QPointF(16 + (W - 32) * pos[0], 14 + (H - 28) * pos[1]) for q, _n, pos, _c, _v in self.places}
+        vis = self.visited()
+        if len(vis) >= 2:                                    # 今天走過的路線（照地圖順序連起來）
+            pen = QPen(QColor(170, 60, 50), 2, Qt.DashLine)
+            p.setPen(pen)
+            path = QPainterPath(pts[vis[0][0]])
+            for x in vis[1:]:
+                path.lineTo(pts[x[0]])
+            p.drawPath(path)
+        font = QFont()
+        font.setFamilies(["Microsoft JhengHei", "Noto Sans CJK TC", "PingFang TC"])
+        font.setPixelSize(12)
+        p.setFont(font)
+        for qid, name, pos, col, n in self.places:
+            c = pts[qid]
+            if n > 0:
+                p.setPen(QPen(QColor(90, 60, 30), 2))
+                p.setBrush(QColor(col))
+                p.drawEllipse(c, 9, 9)
+                p.setPen(QPen(QColor(255, 255, 255), 2))     # 打勾
+                p.drawLine(QPointF(c.x() - 4, c.y()), QPointF(c.x() - 1, c.y() + 3))
+                p.drawLine(QPointF(c.x() - 1, c.y() + 3), QPointF(c.x() + 4, c.y() - 3))
+                p.setPen(QColor(70, 50, 30))
+            else:
+                p.setPen(QPen(QColor(170, 150, 120), 1, Qt.DotLine))
+                p.setBrush(QColor(230, 218, 190))
+                p.drawEllipse(c, 7, 7)
+                p.setPen(QColor(160, 140, 110))
+            p.drawText(QRectF(c.x() - 40, c.y() + 10, 80, 16), Qt.AlignCenter, name + (f" ×{n}" if n > 1 else ""))
+        # 原創指南針：圓盤＋四角星指針，北邊紅色
+        cx, cy, r = W - 44, H - 46, 26
+        p.setPen(QPen(QColor(120, 84, 50), 2))
+        p.setBrush(QColor(246, 236, 210))
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        for k in range(4):
+            a = k * math.pi / 2
+            tip = QPointF(cx + math.sin(a) * (r - 4), cy - math.cos(a) * (r - 4))
+            l = QPointF(cx + math.sin(a + 1.2) * 5, cy - math.cos(a + 1.2) * 5)
+            rr = QPointF(cx + math.sin(a - 1.2) * 5, cy - math.cos(a - 1.2) * 5)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(200, 60, 50) if k == 0 else QColor(110, 100, 90))
+            p.drawPolygon(QPolygonF([tip, l, QPointF(cx, cy), rr]))
+        p.setPen(QColor(150, 40, 30))
+        p.drawText(QRectF(cx - 8, cy - r - 16, 16, 14), Qt.AlignCenter, "北")
+        p.end()
+
+
+class CompassDialog(MovableCard):
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        self.view = CompassView(pet)
+        n, total = len(self.view.visited()), len(self.view.places)
+        lay = dialog_frame(self, "今日小地圖<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"今天去過 {n} / {total} 個地方</span>", item_pm("map", 64), 460)
+        lay.addWidget(self.view, 0, Qt.AlignCenter)
+        left = [x[1] for x in self.view.places if x[4] <= 0]
+        tip = QLabel(("還沒去過：" + "、".join(left[:6]) + ("…" if len(left) > 6 else "")) if left
+                     else "今天每個地方都去過了，真是厲害的冒險家！")
+        tip.setWordWrap(True)
+        tip.setStyleSheet("font-size: 13px; color:#6A5A40;")
+        lay.addWidget(tip)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+
+
+class YouTubeNotifyDialog(MovableCard):
+    """新影片通知設定：只通知勾選的頻道、安靜時段"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.pet = pet
+        lay = dialog_frame(self, "新影片通知設定<br><span style='font-size:13px; font-weight:normal;'>"
+                                 "全部不勾 = 每個頻道都通知</span>", pet_icon_pixmap(pet), 400)
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 6, 0)
+        only = set(S.get("youtube_notify_only") or [])
+        self.checks = []
+        chans = pet.yt_all_channels()
+        if not chans:
+            v.addWidget(QLabel("還沒有追蹤任何頻道"))
+        for c in chans:
+            cb = QCheckBox(c[1] if len(c) > 1 and c[1] else c[0])
+            cb.setChecked(c[0] in only)
+            v.addWidget(cb)
+            self.checks.append((c[0], cb))
+        lay.addWidget(FitScroll(box, 0.4), 1)
+        self.quiet = QCheckBox("安靜時段不通知（時段結束後再說）")
+        a, b = (str(S.get("youtube_quiet") or "23:00-08:00").split("-") + ["08:00"])[:2]
+        self.quiet.setChecked(bool(S.get("youtube_quiet")))
+        lay.addWidget(self.quiet)
+        row = QHBoxLayout()
+        self.t0, self.t1 = QTimeEdit(), QTimeEdit()
+        for te, txt in ((self.t0, a), (self.t1, b)):
+            te.setDisplayFormat("HH:mm")
+            m = hhmm_min(txt.strip())
+            te.setTime(QTime((m or 0) // 60, (m or 0) % 60))
+        row.addWidget(QLabel("從"))
+        row.addWidget(self.t0)
+        row.addWidget(QLabel("到"))
+        row.addWidget(self.t1)
+        lay.addLayout(row)
+        ok, close = QPushButton("儲存"), secondary(QPushButton("取消"))
+        ok.clicked.connect(self.save)
+        close.clicked.connect(self.reject)
+        button_row(lay, ok, close)
+
+    def save(self):
+        save_setting("youtube_notify_only", [cid for cid, cb in self.checks if cb.isChecked()])
+        quiet = f"{self.t0.time().toString('HH:mm')}-{self.t1.time().toString('HH:mm')}" if self.quiet.isChecked() else ""
+        save_setting("youtube_quiet", quiet)
+        n = len(S["youtube_notify_only"])
+        self.pet.speak(("新影片只通知勾選的 " + str(n) + " 個頻道" if n else "每個頻道的新影片都會通知")
+                       + (f"，{quiet.replace('-', '～')} 安靜不吵你" if quiet else "") + " 📺", 6)
+        self.accept()
+
+
+class YouTubeWeekDialog(MovableCard):
+    """這週的新影片整理（只在記憶體裡，不存檔）"""
+    def __init__(self, pet, videos=None):
+        super().__init__(None)
+        vids = week_videos(pet.yt_week) if videos is None else videos
+        self.videos = vids
+        lay = dialog_frame(self, "這週的新影片<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"追蹤的頻道最近 7 天有 {len(vids)} 部（點一下打開）</span>", pet_icon_pixmap(pet), 420)
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 6, 0)
+        v.setSpacing(4)
+        if not vids:
+            note = QLabel("這週還沒看到新影片。\n（寵物開著的時候才會檢查；只記在記憶體裡，關掉就忘記）")
+            note.setWordWrap(True)
+            v.addWidget(note)
+        by_author = {}
+        for x in vids:
+            by_author.setdefault(x.get("author") or "？", []).append(x)
+        self.buttons = []
+        for author, xs in sorted(by_author.items(), key=lambda kv: -len(kv[1])):
+            h = QLabel(f"<b>{html.escape(author)}</b>（{len(xs)} 部）")
+            v.addWidget(h)
+            for x in xs:
+                title = x["title"] if len(x["title"]) <= 30 else x["title"][:29] + "…"
+                b = secondary(QPushButton(f"{x.get('published', '')[5:10].replace('-', '/')}  {title}"))
+                b.setStyleSheet(b.styleSheet() + "QPushButton { text-align: left; }")
+                b.clicked.connect(lambda _=False, vid=x["id"]: open_target(YT_WATCH.format(vid)))
+                v.addWidget(b)
+                self.buttons.append(b)
+        lay.addWidget(FitScroll(box, 0.55), 1)
+        close = QPushButton("關閉")
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+
+
 class FishingPond(QWidget):
     """釣魚小水池：點一下甩竿 → 等浮標沉下去 → 再點一下就釣到河魚（太早或太晚點，魚會跑掉）"""
     IDLE_LIFE = 3 * 60 * FPS                 # 3 分鐘沒人釣就收起來
@@ -6224,6 +6421,98 @@ def load_variants(char=None):
 
 
 EGG_FRAMES = ["egg_0", "egg_1", "egg_2", "egg_crack_0", "egg_crack_1", "egg_bottom", "egg_top"]
+def in_quiet(spec, now=None):
+    """安靜時段（例如 "23:00-08:00"，可以跨過半夜）：現在在裡面嗎？格式不對就當作沒設定"""
+    try:
+        a, b = [hhmm_min(x.strip()) for x in str(spec or "").split("-")]
+    except ValueError:
+        return False
+    if a is None or b is None or a == b:
+        return False
+    now = now or datetime.datetime.now()
+    m = now.hour * 60 + now.minute
+    return a <= m < b if a < b else (m >= a or m < b)
+
+
+def week_videos(cache, now=None, days=7):
+    """記憶體裡看過的新影片 → 最近 days 天發布的（新的在前面）；只在記憶體裡算，不存檔"""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=datetime.timezone.utc)
+    out = []
+    for v in cache.values():
+        try:
+            pub = datetime.datetime.fromisoformat(str(v.get("published", "")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if pub.tzinfo is None:
+            pub = pub.replace(tzinfo=datetime.timezone.utc)
+        if datetime.timedelta(0) <= now - pub <= datetime.timedelta(days=days):
+            out.append(v)
+    return sorted(out, key=lambda v: v.get("published", ""), reverse=True)
+
+
+def us_big_moves(data, pct=None):
+    """美股寶箱裡漲跌超過 pct % 的項目"""
+    pct = float(S["us_big_move_pct"] if pct is None else pct)
+    if pct <= 0:
+        return []
+    return [x for x in (data or {}).get("items", []) if abs(float(x.get("pct", 0))) >= pct]
+
+
+def tsmc_open_hint(data):
+    """用台積電 ADR 的換算價格和台股收盤比，說今天台積電「可能」開高還是開低（只是換算，不是投資建議）"""
+    tsm = next((x for x in (data or {}).get("items", []) if x.get("code") == "TSM"), None)
+    if not tsm:
+        return ""
+    adr = tsm.get("adr")
+    if adr:
+        prem = adr["premium"]
+        guess = "可能開高" if prem > 0.5 else "可能開低" if prem < -0.5 else "可能在平盤附近"
+        return (f"台積電 ADR 昨晚 {tsm['pct']:+.1f}%，換算台股約 {adr['per_share']:,.0f} 元"
+                f"（比台股收盤{'高' if prem >= 0 else '低'} {abs(prem):.1f}%）→ 今天台積電{guess}"
+                "\n（只是換算，不是投資建議）")
+    guess = "可能開高" if tsm["pct"] > 0.5 else "可能開低" if tsm["pct"] < -0.5 else "可能在平盤附近"
+    return f"台積電 ADR 昨晚 {tsm['pct']:+.1f}% → 今天台積電{guess}\n（只是換算，不是投資建議）"
+
+
+# 時間感知：早上、晚上比較常做的動作（大蛇丸夜行性，跟另外兩隻相反）
+TIME_MOVES = {
+    "gecko": {"morning": ["yawn", "nap", "bask"], "night": ["hunt", "drink", "tongue", "exercise"]},
+    "cat":   {"morning": ["wave", "stretch", "exercise"], "night": ["stretch", "doze", "loaf"]},
+    "tooth": {"morning": ["wave", "exercise", "shine"], "night": ["brush", "floss", "zone"]},
+}
+
+
+def time_period(now=None):
+    """早上 6～10 點 morning、晚上 21 點～凌晨 2 點 night，其他時間空字串"""
+    h = (now or datetime.datetime.now()).hour
+    return "morning" if 6 <= h < 10 else "night" if h >= 21 or h < 2 else ""
+
+
+# 今日小地圖：每個任務是一個原創的「地點」（名字、在地圖上的位置、顏色）
+COMPASS_PLACES = [
+    ("water", "清泉", (0.14, 0.30), "#4A90D9"), ("focus", "專注之塔", (0.34, 0.18), "#8A5AB8"),
+    ("words", "語言書庫", (0.56, 0.22), "#3F7F5F"), ("pet", "羈絆草原", (0.80, 0.30), "#D0607A"),
+    ("eyes", "遠望台", (0.88, 0.60), "#4AA0A0"), ("fish", "河邊釣點", (0.66, 0.76), "#3070B0"),
+    ("cook", "營火廚房", (0.44, 0.62), "#D0703A"), ("seed", "光芽森林", (0.22, 0.74), "#5A9A3A"),
+    ("gift", "寶物洞窟", (0.10, 0.56), "#A07A30"), ("feed", "點心小屋", (0.32, 0.44), "#C08050"),
+    ("game", "遊戲廣場", (0.62, 0.46), "#B05A9A"), ("stand", "散步小徑", (0.80, 0.82), "#7A8A40"),
+]
+
+
+def compass_visits(st=None, day=None):
+    """今天去過哪些地點（照任務進度）→ [(id, 名字, 位置, 顏色, 次數)]；設定關掉的功能不畫"""
+    st = st if st is not None else load_json(STATE_FILE, {})
+    out = []
+    for qid, name, pos, col in COMPASS_PLACES:
+        need = QUEST_NEEDS.get(qid)
+        if need and not S.get(need):
+            continue
+        out.append((qid, name, pos, col, quest_progress(qid, st, day)))
+    return out
+
+
 HATCH_SWITCH = 120          # 第幾格換成新角色（30 FPS → 4 秒）
 HATCH_END = 185
 
@@ -6234,6 +6523,9 @@ TRANSITIONS = {
     "portal": {"name": "傳送門", "switch": 70, "end": 132},
     "beam":   {"name": "光束傳送", "switch": 56, "end": 112},
     "ruins":  {"name": "遺跡光陣", "switch": 66, "end": 130},
+    "box":    {"name": "紙箱驚喜", "switch": 70, "end": 130},       # v1.30
+    "bubble": {"name": "肥皂泡泡", "switch": 66, "end": 120},
+    "flip":   {"name": "翻牌", "switch": 40, "end": 92},
 }
 
 
@@ -7250,6 +7542,7 @@ class Pet(QWidget):
         self.yt = YouTubeWatcher(self)              # YouTube 新影片通知
         self.yt.feeds.connect(self.on_yt_feeds)
         self.yt_queue, self.yt_recent = [], []
+        self.yt_week = {}                    # 這週看到的新影片（只在記憶體裡，關掉程式就忘記）
         self.fs_hidden = False                     # 全螢幕時自動躲起來
         self.ytapi = YouTubeAPI(self)              # YouTube 帳號連結
         self.ytapi.result.connect(self.on_ytapi_result)
@@ -7727,8 +8020,32 @@ class Pet(QWidget):
         if latest and (force or data["date"] > opened) and self.us_chest is None:
             self.us_chest = Chest(self, dict(data, market="us"))
             self.us_chest.show()
+            self.us_react(data)
             return True
         return False
+
+    def us_react(self, data):
+        """美股寶箱進階：大漲大跌特別反應＋台積電開盤換算（只顯示資料，不是投資建議）"""
+        lines = []
+        big = us_big_moves(data)
+        if big:
+            up = [x for x in big if x["pct"] > 0]
+            down = [x for x in big if x["pct"] < 0]
+            names = lambda xs: "、".join(f"{x['name']} {x['pct']:+.1f}%" for x in xs)
+            if up:
+                lines.append(f"哇！{names(up)}，昨晚大漲！")
+                self.set_state("happy", 2.5)
+            if down:
+                lines.append(f"昨晚{names(down)}，跌比較多…別太擔心，喝口水深呼吸 🍵")
+                if not up and self.action("think"):
+                    self.do_action("think")
+        if S["us_open_hint"]:
+            hint = tsmc_open_hint(data)
+            if hint:
+                lines.append(hint)
+        if lines:
+            self.speak("\n".join(lines) + "\n（美股寶箱在旁邊，點一下打開）", 18)
+        return lines
 
     # ---------- 寵物買房基金（模擬股票交易遊戲）----------
     def on_house_events(self, events):
@@ -8282,15 +8599,20 @@ class Pet(QWidget):
         st = load_json(STATE_FILE, {})
         seen = st.setdefault("yt_seen", {})
         new_all = []
+        only = set(S.get("youtube_notify_only") or [])
         for cid, info in feeds.items():
             ids = [v["id"] for v in info.get("videos", [])]
             if not ids:
                 continue
+            for v in info["videos"][:15]:                        # 每週整理用（只在記憶體裡）
+                self.yt_week[v["id"]] = dict(v, cid=cid)
             if cid not in seen:
                 seen[cid] = ids[:30]
                 continue
             new = [v for v in info["videos"] if v["id"] not in seen[cid]]
             seen[cid] = ([v["id"] for v in new] + seen[cid])[:30]
+            if only and cid not in only:                         # 只通知勾選的頻道
+                continue
             new_all += new[:3]                                   # 一個頻道一次最多報 3 部
         if self.yt_subs_synced or not self.ytapi.is_linked():
             keep = {c_[0] for c_ in self.yt_all_channels()}
@@ -8307,12 +8629,36 @@ class Pet(QWidget):
         """有新影片就說一部（專注中、全螢幕中、泡泡正在說話時先排隊）"""
         if not self.yt_queue or self.focusing() or self.hatch or self.fs_hidden or self.bubble.isVisible():
             return False
+        if in_quiet(S.get("youtube_quiet")):                     # 安靜時段：先排隊，時段結束再說
+            return False
         v = self.yt_queue.pop(0)
         self.set_state("happy", 1.5)
         more = f"\n（還有 {len(self.yt_queue)} 部新影片）" if self.yt_queue else ""
         hint = "（點我打開；右鍵 → YouTube 可以按讚、存起來）" if self.ytapi.is_linked() else "（點我打開）"
         self.speak(f"📺 {v['author']} 有新影片！\n{v['title']}\n{hint}{more}", seconds=25,
                    on_click=lambda vid=v["id"]: self.open_video(vid))
+        return True
+
+    def check_yt_week(self, now=None):
+        """每週（跟單字複習同一天）傍晚 6 點後，說一次「這週有幾部新影片」，點泡泡看整理"""
+        now = now or datetime.datetime.now()
+        if not (S["youtube_enabled"] and S["youtube_weekly"]) or now.weekday() != int(S["jlpt_quiz_weekday"]) or now.hour < 18:
+            return False
+        if self.focusing() or self.hatch or self.fs_hidden or self.bubble.isVisible():
+            return False
+        st = load_json(STATE_FILE, {})
+        wk = "%d-W%02d" % now.isocalendar()[:2]
+        if st.get("yt_week_said") == wk:
+            return False
+        vids = week_videos(self.yt_week)
+        if not vids:
+            return False
+        st["yt_week_said"] = wk                                   # 只記「這週說過了」，不記影片
+        save_json(STATE_FILE, st)
+        n_ch = len({v.get("cid") or v.get("author") for v in vids})
+        self.set_state("happy", 1.5)
+        self.speak(f"📺 這週追蹤的 {n_ch} 個頻道有 {len(vids)} 部新影片！\n點我看整理", 20,
+                   on_click=lambda: show_dialog(YouTubeWeekDialog(self)))
         return True
 
     def open_video(self, vid):
@@ -8480,6 +8826,17 @@ class Pet(QWidget):
     def action(self, aid):
         return next((a for a in self.meta.get("actions", []) if a.get("id") == aid), None)
 
+    def time_move(self, now=None):
+        """時間感知：現在這個時段這隻角色比較常做的動作（有圖片的才算）；不是早上或晚上就回傳 None"""
+        if not S["time_moves"]:
+            return None
+        period = time_period(now)
+        if not period:
+            return None
+        have = {a["id"] for a in self.actions()}
+        opts = [a for a in TIME_MOVES.get(self.character, {}).get(period, []) if a in have and a != self.state]
+        return random.choice(opts) if opts else None
+
     def do_action(self, aid):
         a = self.action(aid)
         if not a or self.hatch or self.state in ("drag", "fall", "faint"):
@@ -8520,6 +8877,9 @@ class Pet(QWidget):
                 self.set_state("idle", random.uniform(4, 8))
             else:
                 self.set_state("sleep")
+            return
+        tm = self.time_move()
+        if tm and random.random() < 0.15 and self.do_action(tm):     # 時間感知：早上、晚上常做的動作
             return
         acts = self.actions()
         if acts and self.state not in [a["id"] for a in acts] and random.random() < 0.25:
@@ -10023,6 +10383,18 @@ class Pet(QWidget):
     def is_cold(self):
         return self.temperature is not None and self.temperature < float(S["cold_temp"])
 
+    def is_hot(self):
+        """大太陽或 28 度以上（沙丘頭巾裝的套裝效果）"""
+        return self.sky == "sun" or (self.temperature is not None and self.temperature >= HOT_TEMP)
+
+    def find_mult(self, now=None):
+        """撿食材、冒光芽的間隔要乘多少：遊俠皮甲 0.7；夜行斗篷天黑後 0.6"""
+        if self.outfit == "ranger":
+            return 0.7
+        if self.outfit == "night" and self.is_dark(now):
+            return 0.6
+        return 1.0
+
     COLD_LINES = {"gecko": "守宮是冷血動物，好冷…動作都變慢了，可以幫我換上雪原毛裘嗎？",
                   "cat": "好冷喔…想窩在暖暖的地方，或來一碗香草蘑菇湯",
                   "tooth": "冷到牙齒一直打顫…（我就是牙齒）"}
@@ -10039,7 +10411,8 @@ class Pet(QWidget):
         if old:
             self.save_adv()
         if self.state != "faint" and int(a["hp"]) < self.max_hp():
-            self.regen_acc += 2.0 if (self.is_cold() and self.outfit == "snow") else 1.0
+            self.regen_acc += 2.0 if ((self.is_cold() and self.outfit == "snow")
+                                      or (self.is_hot() and self.outfit == "dune")) else 1.0
             if self.regen_acc >= float(S["heart_regen_minutes"]):
                 self.regen_acc = 0.0
                 self.heal(1, quiet=True)
@@ -10058,6 +10431,9 @@ class Pet(QWidget):
         self.check_big_chest()
         self.check_fortune()
         self.check_achievements()
+        self.check_yt_week()
+        if self.yt_queue:                                         # 安靜時段結束、專注結束後再說新影片
+            self.show_next_video()
 
     # ---------- 食材與料理 ----------
     def random_ingredient(self, month=None):
@@ -10081,7 +10457,7 @@ class Pet(QWidget):
         idle = idle_seconds() if idle is None else idle
         if self.hatch or self.fs_hidden or self.focusing() or idle > 300 or self.state in ("drag", "fall", "faint"):
             return None
-        mult = 0.7 if self.outfit == "ranger" else 1.0
+        mult = self.find_mult()
         self.next_forage = now + float(S["forage_minutes"]) * 60 * mult * random.uniform(0.7, 1.3)
         ing = self.random_ingredient()
         lucky = S["fortune_enabled"] and ing == today_fortune()[2]       # 撿到算命石說的幸運食材 → 兩個
@@ -10245,7 +10621,7 @@ class Pet(QWidget):
         idle = idle_seconds() if idle is None else idle
         if self.hatch or self.fs_hidden or self.focusing() or idle > 300 or quest_progress("seed_spawn") >= 6:
             return None
-        mult = 0.7 if self.outfit == "ranger" else 1.0
+        mult = self.find_mult()
         self.next_seed = now + float(S["seed_minutes"]) * 60 * mult * random.uniform(0.7, 1.3)
         bump_daily("seed_spawn")
         self.seed = GlowSeed(self)
@@ -11100,6 +11476,180 @@ class Pet(QWidget):
             q.end()
             self.draw_fx(p, beam)
 
+    # ---------- 換場 6：紙箱驚喜（v1.30）----------
+    def paint_trans_box(self, p):
+        """紙箱從天上掉下來蓋住舊角色 → 搖一搖 → 蓋子彈開，新角色跳出來 → 紙箱倒下淡出"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["box"]["switch"], TRANSITIONS["box"]["end"]
+        ground = 86                                         # 特效圖層裡的地面（64 × 88，角色腳在 24 + 62）
+        if t < 16:                                          # 掉下來
+            k = t / 16
+            by = ground - 120 * (1 - k * k)
+        else:
+            by = ground + (1 if t in (16, 17) else 0)       # 落地的時候壓一下
+        wob = 0
+        if 26 <= t < sw:                                    # 裡面有東西在動，紙箱左右搖
+            wob = round(2 * math.sin((t - 26) * 0.55))
+        jump = 0.0
+        if t >= sw:                                         # 新角色跳出來
+            u = t - sw
+            jump = -SIZE * 0.5 * math.sin(math.pi * min(1.0, u / 26)) if u < 26 else 0.0
+        if t < 18:
+            self.paint_character(p)
+        fade = 1.0 if t < end - 22 else max(0.0, (end - t) / 22)
+        if fade <= 0:
+            self.paint_character(p)
+            return
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        q.setOpacity(fade)
+        x0, x1, top = 12 + wob, 52 + wob, round(by) - 28
+        lean = 0 if t < sw + 28 else min(10, (t - sw - 28) // 2)      # 跳出來之後紙箱往旁邊倒一點
+        outline, box, dark, light = QColor(96, 64, 40), QColor(206, 160, 104), QColor(164, 120, 70), QColor(232, 196, 140)
+        q.setPen(QPen(outline, 1))
+        q.setBrush(box)
+        q.drawPolygon(QPolygonF([QPointF(x0 + lean, top), QPointF(x1 + lean, top), QPointF(x1, round(by)), QPointF(x0, round(by))]))
+        q.fillRect(QRectF(x0 + 2 + lean, top + 1, x1 - x0 - 3, 2), light)
+        q.fillRect(QRectF(30 + wob + lean, top, 4, 10), QColor(236, 222, 176))      # 膠帶
+        q.setPen(dark)
+        q.drawLine(x0 + 4, round(by) - 5, x0 + 12, round(by) - 5)
+        if t < sw:                                          # 蓋子：關著，搖的時候一開一合
+            lift = 2 if (wob and (t // 4) % 2) else 0
+            q.setPen(QPen(outline, 1))
+            q.setBrush(light)
+            q.drawRect(QRectF(x0 - 1, top - 3 - lift, (x1 - x0) / 2 + 1, 3))
+            q.drawRect(QRectF((x0 + x1) / 2, top - 3 - lift * 0.5, (x1 - x0) / 2 + 1, 3))
+        else:                                               # 蓋子往兩邊彈開
+            q.setPen(QPen(outline, 1))
+            q.setBrush(light)
+            q.drawPolygon(QPolygonF([QPointF(x0 + lean, top), QPointF(x0 - 8 + lean, top - 8), QPointF(x0 - 4 + lean, top - 11), QPointF(x0 + 6 + lean, top)]))
+            q.drawPolygon(QPolygonF([QPointF(x1 + lean, top), QPointF(x1 + 8 + lean, top - 8), QPointF(x1 + 4 + lean, top - 11), QPointF(x1 - 6 + lean, top)]))
+            if t - sw < 24:                                 # 彈出來的星星
+                k = (t - sw) / 24
+                for i in range(5):
+                    a = math.pi + i * math.pi / 4
+                    self.fx_sparkle(q, 32 + math.cos(a) * (10 + 22 * k), top - 4 + math.sin(a) * (6 + 20 * k), 1,
+                                    QColor(255, 214, 90))
+        if 26 <= t < sw and (t // 6) % 3 == 0:              # 「？」小問號
+            q.setPen(outline)
+            q.drawText(QRectF(x1 - 2, top - 16, 12, 12), Qt.AlignCenter, "?")
+        q.end()
+        self.draw_fx(p, fx)
+        if t >= sw:                                         # 跳出來的新角色站在紙箱前面
+            self.paint_character(p, oy=jump)
+
+    # ---------- 換場 7：肥皂泡泡（v1.30）----------
+    def paint_trans_bubble(self, p):
+        """大泡泡把舊角色包起來飄高高 → 「啵」一聲破掉 → 新角色落下來，小泡泡飄散"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["bubble"]["switch"], TRANSITIONS["bubble"]["end"]
+        if t < 18:
+            r, rise = 31 * (t / 18) ** 0.6, 0.0
+        elif t < sw:
+            r, rise = 31.0, min(1.0, (t - 18) / 34)
+        else:
+            r, rise = 0.0, 0.0
+        lift = -SIZE * 0.28 * (rise * rise * (3 - 2 * rise)) + (SIZE / 64 * 1.5 * math.sin(t * 0.3) if 18 <= t < sw else 0)
+        if t < sw:
+            self.paint_character(p, oy=lift)
+        else:                                               # 新角色從泡泡破掉的地方落下來
+            u = t - sw
+            drop = max(0.0, 1 - u / 16)
+            self.paint_character(p, oy=-SIZE * 0.28 * drop * drop)
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        cy = 24 + 34 + lift * 64 / SIZE
+        if r >= 1:
+            hue = (t * 6) % 360                             # 泡泡表面的彩虹光
+            q.setBrush(QColor(210, 236, 255, 46))
+            q.setPen(QPen(QColor.fromHsv(hue, 90, 255, 220), 1))
+            q.drawEllipse(QRectF(32 - r, cy - r, 2 * r, 2 * r))
+            q.setPen(QPen(QColor.fromHsv((hue + 120) % 360, 70, 255, 150), 1))
+            q.drawArc(QRectF(32 - r + 2, cy - r + 2, 2 * r - 4, 2 * r - 4), 200 * 16, 80 * 16)
+            q.setPen(Qt.NoPen)
+            q.setBrush(QColor(255, 255, 255, 220))           # 亮亮的反光
+            q.drawEllipse(QRectF(32 - r * 0.55, cy - r * 0.62, max(2.0, r * 0.22), max(2.0, r * 0.14)))
+            q.drawRect(QRectF(round(32 + r * 0.45), round(cy - r * 0.35), 2, 2))
+        u = t - sw
+        if 0 <= u < 26:                                     # 啵！破掉的水珠往外噴
+            k = u / 26
+            q.setPen(Qt.NoPen)
+            for i in range(12):
+                a = i * math.pi / 6 + 0.2
+                d_ = 20 + 18 * k
+                q.setBrush(QColor(170, 214, 244, int(230 * (1 - k))))
+                q.drawRect(QRectF(round(32 + math.cos(a) * d_), round(24 + 34 - 18 + math.sin(a) * d_ + 10 * k * k), 2, 2))
+            if u < 8:
+                q.setPen(QColor(255, 255, 255))
+                q.drawText(QRectF(36, 0, 28, 14), Qt.AlignCenter, "啵")
+        if u >= 0 and t < end:                              # 小泡泡慢慢飄走
+            q.setBrush(Qt.NoBrush)
+            for i in range(5):
+                age = u - i * 6
+                if age < 0:
+                    continue
+                y = 80 - age * 1.3
+                x = 10 + i * 11 + 3 * math.sin(age * 0.2 + i)
+                rr = 2 + i % 2
+                if y > 2:
+                    q.setPen(QColor.fromHsv((i * 60 + t * 4) % 360, 80, 255, max(0, 220 - age * 4)))
+                    q.drawEllipse(QRectF(x - rr, y - rr, 2 * rr, 2 * rr))
+        q.end()
+        self.draw_fx(p, fx)
+
+    # ---------- 換場 8：翻牌（v1.30）----------
+    def paint_trans_flip(self, p):
+        """角色像一張卡片轉過去（3D 翻面），翻到一半的時候背面就是新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["flip"]["switch"], TRANSITIONS["flip"]["end"]
+        spin = sw * 2 - 8                                   # 在 spin 格翻完
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        if t < 10:                                          # 角色後面亮出一張卡片
+            k = t / 10
+        elif t < spin:
+            k = 1.0
+        else:
+            k = max(0.0, 1 - (t - spin) / 14)
+        ang = math.pi * min(1.0, max(0.0, (t - 8) / (spin - 8)))      # 0 → π
+        sx = abs(math.cos(ang))
+        if k > 0:
+            w, h = 50 * sx * k + (1 if k > 0 else 0), 70 * k
+            q.setPen(QPen(QColor(120, 84, 50, int(240 * k)), 1))
+            q.setBrush(QColor(246, 232, 196, int(220 * k)) if ang < math.pi / 2 else QColor(214, 228, 246, int(220 * k)))
+            q.drawRoundedRect(QRectF(32 - w / 2, 87 - h, w, h), 3, 3)
+            if w > 8:                                       # 卡片的花邊（簡單的點點，原創）
+                q.setPen(QColor(214, 172, 80, int(220 * k)))
+                for yy in range(int(90 - h), 84, 4):
+                    q.drawPoint(round(32 - w / 2 + 2), yy)
+                    q.drawPoint(round(32 + w / 2 - 3), yy)
+        q.end()
+        self.draw_fx(p, fx)
+        if 8 <= t < spin:                                   # 角色跟著卡片一起被壓扁（看起來像轉過去）
+            p.save()
+            p.translate(SIZE / 2, 0)
+            p.scale(max(0.02, sx), 1.0)
+            p.translate(-SIZE / 2, 0)
+            self.paint_character(p)
+            p.restore()
+            if abs(ang - math.pi / 2) < 0.35:               # 轉到側面時閃一道光
+                fx = self.fx_layer()
+                q = QPainter(fx)
+                q.fillRect(QRectF(31, 20, 2, 66), QColor(255, 255, 255, 200))
+                q.end()
+                self.draw_fx(p, fx)
+        else:
+            self.paint_character(p)
+        if spin <= t < spin + 18:                           # 翻好了：星星
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            u = (t - spin) / 18
+            for i in range(6):
+                a = i * math.pi / 3 + 0.5
+                self.fx_sparkle(q, 32 + math.cos(a) * (18 + 12 * u), 56 + math.sin(a) * (20 + 10 * u), 1, QColor(255, 214, 90))
+            q.end()
+            self.draw_fx(p, fx)
+
     def paint_hatch(self, p):
         t = self.hatch["t"]
         if t < 18:                                       # 舊角色淡出，蛋「啵」一聲變出來
@@ -11329,6 +11879,10 @@ def add_adventure_menu(menu, pet):
         mp = QAction(f"桌面地圖（今天點亮 {len(pet.today_zones())} / {MAP_COLS * MAP_ROWS}）", am)
         mp.triggered.connect(lambda: show_dialog(MapDialog(pet)))
         am.addAction(mp)
+    n_cp = sum(1 for x in compass_visits() if x[4] > 0)
+    cp = QAction(f"今日小地圖（指南針・今天去過 {n_cp} 個地方）", am)
+    cp.triggered.connect(lambda: show_dialog(CompassDialog(pet)))
+    am.addAction(cp)
     if S["fishing_enabled"]:
         fs = QAction("收起小水池" if pet.pond is not None else "去釣魚（叫出小水池）", am)
         fs.triggered.connect(pet.toggle_pond)
@@ -11493,6 +12047,14 @@ def build_menu(pet: Pet, updater=None, parent=None):
                     + "）…", yt)
     chans.triggered.connect(lambda: show_dialog(YouTubeChannelsDialog(pet)))
     yt.addAction(chans)
+    n_only = len(S.get("youtube_notify_only") or [])
+    nt = QAction("新影片通知設定（" + (f"只通知 {n_only} 個頻道" if n_only else "全部頻道")
+                 + ("・有安靜時段" if S.get("youtube_quiet") else "") + "）…", yt)
+    nt.triggered.connect(lambda: show_dialog(YouTubeNotifyDialog(pet)))
+    yt.addAction(nt)
+    wk = QAction(f"這週的新影片（{len(week_videos(pet.yt_week))} 部）…", yt)
+    wk.triggered.connect(lambda: show_dialog(YouTubeWeekDialog(pet)))
+    yt.addAction(wk)
     yt.addSeparator()
     for label, key in (("播放／暫停", "playpause"), ("下一部", "next"), ("上一部", "prev")):
         qa = QAction(label, yt)
