@@ -229,7 +229,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、選股、手續費、每週復盤、模型學習（每個交易日重新學，6 種學法比預測準度）
+house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、選股、手續費、每週復盤、模型學習（每個交易日重新學，6 種學法比預測準度，不準的時候自動多休息）
 house_fund/         買房基金的本機資料（帳本、證交所資料快取、每週復盤報告 reports/、歸零前的舊紀錄 archive/），不會 commit
 docs/HOUSE_FUND_RESEARCH.md  買房基金的模型參考了哪些研究（白話＋出處），還有在假資料上驗證的結果
 sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作＋日常小動作，meta.json 記錄動作清單、播幾秒、躺下時轉的角度）、items/（寶箱、蛋、禮物盒、單字扭蛋）

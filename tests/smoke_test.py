@@ -3161,10 +3161,9 @@ _run_real29 = h29.run
 h29.run = lambda now=None: _run_real29(TW29(2027, 1, 4, 11, 1))
 check(pet.house_worker.check() is True, "背景執行緒沒有啟動")
 t_end29 = d.time.time() + 10
-while pet.house_worker.busy and d.time.time() < t_end29:
-    d.time.sleep(0.02)
-for _ in range(20):
+while (pet.house_worker.busy or not got29) and d.time.time() < t_end29:      # 做完到送出通知之間有一點點空檔，要等通知
     app.processEvents()
+    d.time.sleep(0.02)
 check(got29 and any(e["type"] in ("buy", "rest") for e in got29), f"背景執行緒做完要通知畫面：{got29}")
 pet.house_worker.events.disconnect()
 pet.house_worker.events.connect(pet.on_house_events)
@@ -3740,7 +3739,131 @@ cd33 = d.ClueDialog(pet)
 check("用到 " + hf.mmdd(h33.state["model"]["upto"]) in " ".join(l.text() for l in cd33.findChildren(d.QLabel)),
       "線索比重要寫最近一次學習用到哪一天的資料")
 cd33.close()
-for p33 in (h33.dir, dir33m):
+
+# v1.34.0 預估校正：每天記「預估高一點 → 真的多漲多少」、只用答案已經知道的日子（不偷看）、成績少的時候相信自己、
+# 選股排名不變只有預估打折、續抱／換股也用校正後的預估、v1.33 存檔升級
+h33.memo = {}
+ic34 = h33.score_days()
+mx34, my34 = sum(a for a, _ in pr33) / len(pr33), sum(y for _, y in pr33) / len(pr33)
+c34 = ic34[D33]["c"]["nimble"]["cal"][0]
+check(abs(c34[0] - round(sum((a - mx34) * (y - my34) for a, y in pr33), 12)) < 1e-12
+      and abs(c34[1] - round(sum((a - mx34) ** 2 for a, _ in pr33), 12)) < 1e-12
+      and all(len(x["c"][k]["cal"]) == len(hf.HORIZONS) for x in ic34.values() for k in x["c"]),
+      "每天的成績要記校正用的數字（預估和真的漲跌一起變多少）")
+# 打幾折：看起來有準就不打折（訊號弱也一樣）、看不出來才照成績打折、成績少先相信自己、抱越久有效天數越少
+pat34 = lambda up, dn, n=40: [[up if i % 2 else dn, 1.0] for i in range(n)]
+f34 = [hf.cal_factor([], 1), hf.cal_factor([[-1.0, 1.0]] * 2, 1), hf.cal_factor(pat34(0.35, 0.25), 1),
+       hf.cal_factor(pat34(1.0, -1.0), 1), hf.cal_factor(pat34(1.0, -1.0, 10), 1), hf.cal_factor([[-1.0, 1.0]] * 40, 1),
+       hf.cal_factor(pat34(1.2, -0.8), 1), hf.cal_factor(pat34(1.2, -0.8), 5), hf.cal_factor(pat34(9.0, -1.0), 1),
+       hf.cal_factor([[1.0, 10.0], [-1.0, 1.0], [1.0, 1.0], [-1.0, 1.0]], 1)]
+check(all(abs(a - b) < 1e-9 for a, b in zip(f34, [1.0, 1.0, 1.0, 0.2, 0.5, 0.0, 1.0, 0.36, 1.0, 10 / 14])),
+      f"預估要打幾折算錯：{f34}")
+# 不偷看：P 前兩天的答案，抱 1 天的已經知道（要算進去）、抱 3／5 天的還不知道（不能算進去）；只看最近 40 天、看現在的學法
+dts34 = h33.market.dates()
+P34, iP34 = dts34[-3], len(dts34) - 3
+h33.state["tour"]["ic"] = syn34 = _cp30.deepcopy(ic34)
+for i, D in enumerate(sorted(syn34)):
+    for k in syn34[D]["c"]:
+        syn34[D]["c"][k]["cal"] = [[1.0 if i % 2 else -1.0, 1.0]] * 3 if k == "normal" else [[1.0, 1.0]] * 3
+h33.memo = {}
+be34 = {hh: h33.calib(P34, hh) for hh in hf.HORIZONS}
+want34 = {hh: hf.cal_factor([syn34[D]["c"]["normal"]["cal"][0] for D in sorted(syn34, reverse=True)
+                             if dts34.index(D) + hh <= iP34][:hf.CAL_DAYS], hh) for hh in hf.HORIZONS}
+check(all(abs(be34[hh][0] - want34[hh]) < 1e-9 and be34[hh][0] < 0.9 for hh in hf.HORIZONS)
+      and be34[1][1] == min(hf.CAL_DAYS, sum(1 for D in syn34 if dts34.index(D) + 1 <= iP34))
+      and h33.calib(P34, 1, "nimble")[0] == 1.0, f"預估校正要看現在的學法最近的成績：{be34} {want34}")
+for D in dts34[iP34 - 2:]:
+    if D in syn34:
+        syn34[D]["c"]["normal"]["cal"] = [[99.0, 1.0]] * 3
+h33.memo = {}
+check(h33.calib(P34, 3) == be34[3] and h33.calib(P34, 5) == be34[5] and h33.calib(P34, 1) != be34[1],
+      "預估校正只能用答案已經知道的日子（不能偷看）")
+h33.state["tour"]["ic"] = {}
+h33.memo = {}
+check(h33.calib(P34, 1) == (1.0, 0), "還沒有成績的時候預估不打折")
+h33.state["tour"]["ic"] = _cp30.deepcopy(ic34)
+h33.memo = {}
+# 選股：排名不變（照原本的預估），只有預估打折；打折以後賺不過成本就休息
+wk34, wm34 = h33.weights_for(dts34[-2])
+real_cal34 = h33.calib
+h33.cfg_func = lambda: dict(hf.DEFAULT_CFG)
+h33.calib = lambda P, hh, champ=None: (1.0, 0)
+d1_34 = h33.decide(dts34[-2], dts34[-3], model=wm34, h=1, key="t34a", cash=1000.0)
+h33.calib = lambda P, hh, champ=None: (0.5, 40)
+d2_34 = h33.decide(dts34[-2], dts34[-3], model=wm34, h=1, key="t34a", cash=1000.0)
+a34 = wm34["m"]["1"]["a"]
+check(d1_34["pick"] and [x["code"] for x in d1_34["cands"]] == [x["code"] for x in d2_34["cands"]]
+      and all(abs(y["pred"] - (a34 + 0.5 * (x["pred"] - a34))) < 1e-12 for x, y in zip(d1_34["cands"], d2_34["cands"]))
+      and d2_34["cal"] == 0.5 and d1_34["cal"] == 1.0, "預估打折：排名不變、預估 = 平均 + 倍數 ×（原本 − 平均）")
+sv34 = _cp30.deepcopy(h33.state)
+h33.state["pos"] = None
+check(h33.apply_decision(d2_34, TW29(2026, 12, 31, 11, 1))["cal"] == 0.5, "選股通知要帶著打幾折（卡片才寫得出來）")
+h33.state = sv34
+mg34 = (d1_34["pick"]["pred"] + d2_34["pick"]["pred"]) / 2 / d1_34["cost"]
+h33.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=mg34)
+h33.calib = lambda P, hh, champ=None: (1.0, 0)
+r1_34 = h33.decide(dts34[-2], dts34[-3], model=wm34, h=1, key="t34a", cash=1000.0)["rest"]
+h33.calib = lambda P, hh, champ=None: (0.5, 40)
+r2_34 = h33.decide(dts34[-2], dts34[-3], model=wm34, h=1, key="t34a", cash=1000.0)["rest"]
+check(d1_34["pick"]["pred"] > d2_34["pick"]["pred"] and not r1_34 and r2_34, f"打折以後賺不過成本就要休息：{mg34}")
+# 續抱：重新打的分數也要打折；換股：別的股票的預估也要打折（不然會一直換、多付手續費）
+h33.cfg_func = lambda: dict(hf.DEFAULT_CFG)
+wm34b = _cp30.deepcopy(wm34)
+wm34b["m"]["3"]["a"] = 0.001
+low34 = d1_34["cands"][-1]
+h33.calib = lambda P, hh, champ=None: (0.0, 40)
+check(abs(h33.score_one(dts34[-3], low34["code"], wm34b, 3, "t34b") - 0.001) < 1e-12, "續抱重新打的分數也要照成績打折")
+pos34 = {"code": low34["code"], "price": low34["price"], "held": 0, "cost": 1000.0}
+sw34 = h33.exit_check(hf.STRAT["switch"], pos34, dts34[-2], dts34[-3], low34["price"], wm34b, "t34b")
+h33.calib = lambda P, hh, champ=None: (1.0, 0)
+sw34b = h33.exit_check(hf.STRAT["switch"], pos34, dts34[-2], dts34[-3], low34["price"], wm34b, "t34b")
+check(sw34[:2] == (False, "keep") and sw34b[1] in ("better", "score"), f"預估不準的時候不要換股：{sw34[:2]} {sw34b[:2]}")
+h33.calib = real_cal34
+h33.memo = {}
+# 模型比較要記下現在用的學法的校正倍數
+h33.state["model"]["warm"] = True
+h33.tournament(TW29(2026, 12, 31, 9, 0), check=False)
+tc34 = h33.state["tour"]["cal"]
+check(set(tc34) == {str(x) for x in hf.HORIZONS}
+      and all(tuple(tc34[str(x)]) == h33.calib(h33.market.dates()[-1], x) for x in hf.HORIZONS),
+      f"模型比較要記下現在的預估校正：{tc34}")
+# 白話說明
+check("打 6.8 折" in hf.cal_text([0.68, 40], 1) and "（到下個交易日 10:00）" in hf.cal_text([0.68, 40], 1)
+      and "還不夠" in hf.cal_text(None) and "只看大盤平均" in hf.cal_text([0.0, 40], 3)
+      and "真的有多漲，預估不打折" in hf.cal_text([1.0, 40], 5), "預估校正的說明不對")
+pc34 = d.PickCard(pet, {"type": "rest", "live": True, "date": "20261228", "time": "11:01", "why": "low", "cost": 0.006,
+                        "fav": rest_ev29["fav"], "top": [dict(rest_ev29["fav"])], "cal": 0.62})
+check("打 6.2 折" in " ".join(l.text() for l in pc34.findChildren(d.QLabel)), "休息卡要寫預估打了幾折")
+pc34.close()
+pc34 = d.PickCard(pet, {"type": "rest", "live": True, "date": "20261228", "time": "11:01", "why": "low", "cost": 0.006,
+                        "fav": rest_ev29["fav"], "top": [dict(rest_ev29["fav"])], "cal": 1.0})
+check("折" not in " ".join(l.text() for l in pc34.findChildren(d.QLabel)), "沒有打折就不要寫")
+pc34.close()
+h33.state["tour"]["cal"] = {"1": [0.31, 40], "3": [0.31, 40], "5": [0.31, 40]}
+h33.refresh_view()
+for cls34 in (d.ClueDialog, d.ModelDialog):
+    w34 = cls34(pet)
+    check("預估校正" in " ".join(l.text() for l in w34.findChildren(d.QLabel)) and "打 3.1 折" in
+          " ".join(l.text() for l in w34.findChildren(d.QLabel)), f"{cls34.__name__} 要寫預估校正")
+    w34.close()
+check(any("預估校正" in x for x in h33.tour_lines([])), "復盤的模型比較要寫預估校正")
+# v1.33 的存檔升級：每天的比重、學到哪天、上次檢查留著；每天的成績重算（要多記校正用的數字）
+dir34m = Path(_tf29.mkdtemp(prefix="house34m-"))
+old34s = hf.new_state(TW29(2026, 12, 22, 9, 0))
+old34s["model"] = dict(hf.new_model(), v=3, warm=True, upto="20261218", log=[{"label": "第一次學習"}])
+old34s["wh"] = {"20261218": {"c": {}, "scales": {}, "n": 1, "days": 30}}
+old34s["tour"].update(champ="steady", ic={"20261218": {"final": True, "c": {}}}, last_check={"date": "20261219"},
+                      results={"steady": {}}, eval={"date": "20261222"})
+old34s["strat"].update(weeks={"2026-W51": {}}, results={"hold3": {}}, active="score", chosen=True)
+old34s["cash"] = 1500.0
+(dir34m / "state.json").write_text(json.dumps(old34s), encoding="utf-8")
+su34 = hf.HouseFund(dir34m).state
+check(su34["model"]["v"] == hf.MODEL_V == 4 and su34["model"]["upto"] == "20261218" and "20261218" in su34["wh"]
+      and su34["tour"]["champ"] == "steady" and su34["tour"]["last_check"] == {"date": "20261219"}
+      and su34["tour"]["ic"] == {} and su34["tour"]["results"] == {} and su34["strat"]["weeks"] == {}
+      and su34["strat"]["active"] == "score" and su34["cash"] == 1500.0,
+      "v1.33 的存檔升級不對（每天的比重、學法、錢留著；成績重算）")
+for p33 in (h33.dir, dir33m, dir34m):
     _sh29.rmtree(p33, ignore_errors=True)
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊

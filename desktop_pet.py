@@ -6931,7 +6931,8 @@ class PickCard(MovableCard):
             lay.addWidget(house_label(stock_title(fav["code"], fav["name"])))
             cost = ev.get("cost") or 0
             lay.addWidget(house_label(f"11:00 價格 {fav['price']:,.2f} 元；寵物預估{house_fund.horizon_text(ev.get('h', 1))}："
-                                      f"<b>{fav['pred'] * 100:+.2f}%</b>，比買賣成本 {cost * 100:.2f}% 還低 → 今天不買比較划算"))
+                                      f"<b>{fav['pred'] * 100:+.2f}%</b>，比買賣成本 {cost * 100:.2f}% 還低 → 今天不買比較划算"
+                                      + cal_note(ev)))
             lay.addWidget(house_label("<b>看好它的原因</b><br>" + bullet_html(fav.get("reasons") or [])))
             if len(ev.get("top") or []) > 1:
                 lay.addWidget(house_label("<b>其他候選</b><br>" + bullet_html(
@@ -6953,10 +6954,18 @@ class PickCard(MovableCard):
             cost = ev.get("cost") or 0
             plan = pos.get("plan") or house_fund.plan_text(ev.get("strategy"), pos["date"])
             lay.addWidget(house_label(f"寵物預估{house_fund.horizon_text(pos.get('h', 1))}：<b>{pos['pred'] * 100:+.2f}%</b>"
-                                      f"（買賣成本約 {cost * 100:.2f}%）<br>{html.escape(plan)}；賣的時候會跳出結算", 13))
+                                      f"（買賣成本約 {cost * 100:.2f}%）{cal_note(ev)}<br>{html.escape(plan)}；賣的時候會跳出結算", 13))
             if pos.get("est"):
                 lay.addWidget(house_label("電腦沒開：用證交所當天的均價估算 11:00 的價格", 12, "#8A6A5E"))
         house_buttons(self, lay, pet)
+
+
+def cal_note(ev):
+    """選股卡上的小字：最近預估會多漲的股票沒有明顯多漲 → 預估有打折"""
+    b = ev.get("cal")
+    if b is None or b >= 0.995:
+        return ""
+    return f"<br><span style='color:#8A6A5E;'>（最近預估會多漲的股票沒有明顯多漲，預估已經打 {b * 10:.1f} 折）</span>"
 
 
 class SellCard(MovableCard):
@@ -7186,7 +7195,9 @@ class ClueDialog(MovableCard):
             f"抱 1、3、5 天各學一組，現在的策略「{active['name']}」用打★的那一組；"
             f"上面是現在用的學法「{model_name(v.get('_champ') or house_fund.DEFAULT_MODEL)}」學出來的比重。"
             f"每個交易日收盤資料出來後，寵物會用最近 30 個交易日全部上市股票的結果，用 {len(house_fund.MODELS)} 種學法各重新學一次，"
-            "研究給的起始比重也會拉著它，不會因為一兩天運氣好壞就整個亂改。<br>" + last, 12))
+            "研究給的起始比重也會拉著它，不會因為一兩天運氣好壞就整個亂改。<br>" + last
+            + "<br>預估校正：" + html.escape(house_fund.cal_text(((v.get("tour") or {}).get("cal") or {}).get(str(active["h"])),
+                                                              active["h"])), 12))
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
         mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
@@ -7355,6 +7366,9 @@ class ModelDialog(MovableCard):
         e = tour.get("eval") or {}
         if e and e.get("days"):
             info.append(f"最近一次比較：{house_fund.mmdd(e['date'])}，用了 {e['days']} 個交易日的成績")
+        cal = (tour.get("cal") or {}).get(str(act["h"]))
+        if cal:
+            info.append("預估校正（現在用的學法）：" + house_fund.cal_text(cal, act["h"]))
         info.append(model_rule_text())
         lc = tour.get("last_check") or {}
         if lc.get("best") in house_fund.MODEL and lc["best"] != ch and lc.get("gain", 0) > 0 and not lc.get("switched"):

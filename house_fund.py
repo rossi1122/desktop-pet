@@ -12,6 +12,8 @@
   - 電腦沒開 → 一樣交易：用證交所當天公布的開盤價和均價估算「當時的股價」
   - 賠光（剩不到 100 元）→ 直接開始下一輪，模型學到的東西留著
   - 每個交易日收盤資料出來就重新學每個線索的比重（抱 1／3／5 天各一組，v1.33 起；之前是每週一次）；每週末復盤報告
+  - v1.34 預估校正（研究的 meta-labeling 簡化版）：看自己最近 40 天「預估 vs 真的漲跌」的成績，
+    預估會多漲的真的有多漲就照原本的預估；沒有明顯多漲就把預估打折（幾乎都休息、少付手續費）
   - v1.32 照研究改良（使用者 2026-12-22 要求「模型要能一直優化自己」）：
     * 新線索：外資連續買超、最近暴漲過（樂透股效應）、成交金額；昨天的漲跌拆成「盤中」和「開盤跳空」
     * 模型錦標賽：6 種學法（穩健／標準／靈活／精簡／綜合／不學）同時學，每天用「那時候的比重」打分數，
@@ -77,7 +79,7 @@ MIN_EVAL_WEEKS = 4                # 至少要有 4 週的成績才會換策略
 SWITCH_MARGIN = 0.01              # 別的策略每個月要多賺 1 個百分點以上，
 WIN_SHARE = 0.6                   # 而且最近 8 週裡有 6 成以上的週比較好，才換（避免只是運氣好）
 MONTH_DAYS = 21                   # 一個月大約 21 個交易日
-MODEL_V = 3                       # v1.33 的模型（v1.32 每週學一次 → 每天學；v1.31 以前的線索不一樣，要重新學）
+MODEL_V = 4                       # v1.34（預估校正：每天的成績要多記校正用的數字）；v1.33 每天學；v1.32 每週學；v1.31 以前線索不一樣
 WH_KEEP = 60                      # 每天「那時候會用的比重」留最近 60 個交易日（模型比較、策略比較都用這些）
 TOUR_DAYS = 40                    # 模型比較看最近 40 個交易日
 TOUR_MIN = 20                     # 至少要有 20 天的成績才會換學法
@@ -85,6 +87,10 @@ TOUR_GAIN = 0.01                  # 預測準度要多 1 分以上，
 TOUR_T = 2.33                     # 而且統計上夠可靠（一起比 5 個對手，門檻比一般的 1.65 高，避免只是運氣好）
 TOUR_OVERLAP = 5                  # 每天的比重只差一天的資料、抱 5 天的答案也會重疊 → 有效天數只算 1/5（大約等於「幾週」，保守）
 TOUR_KEEP = 70                    # 每天的預測準度留 70 天
+CAL_DAYS = 40                     # 預估校正：看自己最近 40 個交易日的成績（v1.34）
+CAL_T = 1.0                       # 成績的可靠程度（t 值）到 1 以上 = 預估會多漲的真的有多漲 → 預估不打折；不到 → 照成績打折
+CAL_PRIOR = 10                    # 打折時先算 10 天份量的「不打折」，成績越多越照成績
+CAL_MIN = 3                       # 至少要有幾天成績才打折
 
 STAGES = [(1000, "空地"), (2000, "打地基"), (5000, "蓋牆壁"), (10000, "蓋屋頂"),
           (20000, "裝門窗"), (50000, "小花園"), (100000, "搬進新家")]
@@ -644,6 +650,32 @@ def plan_text(skey, buy_date, sig=None):
             f"不然最多抱 {s['max']} 天")
 
 
+def cal_factor(rows, h):
+    """rows = 每天的 [預估和真的一起變多少, 預估變多少]；回傳預估要乘的倍數（0～1）"""
+    n = len(rows)
+    if n < CAL_MIN:
+        return 1.0
+    slope = sum(a for a, _ in rows) / sum(b for _, b in rows)          # 預估比平均多 1% → 真的多幾 %
+    each = [a / b for a, b in rows]
+    se = stdev(each) / max(1.0, n / h) ** 0.5                          # 抱 h 天的答案會重疊 → 有效天數只算 n/h
+    if slope > 0 and slope >= CAL_T * se:
+        return 1.0
+    return clip((n * slope + CAL_PRIOR) / (n + CAL_PRIOR), 0.0, 1.0)
+
+
+def cal_text(cal, h=None):
+    """預估校正的白話說明；cal = [倍數, 用了幾天]"""
+    b, n = cal if cal else (1.0, 0)
+    if n < CAL_MIN:
+        return "成績還不夠，預估先不打折"
+    head = f"最近 {n} 天" + (f"（{horizon_text(h)}）" if h else "") + "，"
+    if b >= 0.995:
+        return head + "預估會多漲的股票真的有多漲，預估不打折"
+    if b <= 0.005:
+        return head + "預估會多漲的股票沒有明顯多漲，預估先只看大盤平均 → 會多休息、少付手續費"
+    return head + f"預估會多漲的股票沒有明顯多漲，預估先打 {b * 10:.1f} 折 → 會多休息、少付手續費"
+
+
 def exit_text(why, s=None, chg=None, pred=None):
     """為什麼賣、為什麼續抱（白話）"""
     s = s or STRAT[DEFAULT_STRATEGY]
@@ -954,12 +986,14 @@ class HouseFund:
         v1.31 以前：線索換了，舊的比重不能用 → 重新學"""
         mv = (st.get("model") or {}).get("v")
         sd = st.setdefault("strat", new_strat(datetime.date.today()))
-        if mv == 2:
-            st["wh"] = {}
+        if mv in (2, 3):
             t = st.setdefault("tour", new_tour())
-            t.update(ic={}, results={}, eval={}, last_check=None)
+            if mv == 2:                                  # v1.32：每週的比重 → 每天重算，換學法的檢查也重來
+                st["wh"] = {}
+                st["model"].pop("upto", None)
+                t["last_check"] = None
+            t.update(ic={}, results={}, eval={})         # 每天的成績重算（v1.34 要多記校正用的數字）
             st["model"]["v"] = MODEL_V
-            st["model"].pop("upto", None)
             sd["weeks"], sd["results"] = {}, {}
         elif mv != MODEL_V:
             st["model"] = new_model()
@@ -1373,9 +1407,11 @@ class HouseFund:
             zf = dict(zmap[c])
             zf["gap"], zf["am"] = z["gap"], z["am"]
             raw = dict(daily[c]["f"], **fi, volx=daily[c]["volx"])
-            out.append({"code": c, "name": mk.name(c), "price": round(price, 2),
-                        "pred": pre[c] + w["gap"] * z["gap"] + w["am"] * z["am"], "z": zf, "raw": raw})
-        out.sort(key=lambda x: -x["pred"])
+            rp = pre[c] + w["gap"] * z["gap"] + w["am"] * z["am"]
+            out.append({"code": c, "name": mk.name(c), "price": round(price, 2), "raw_pred": rp,
+                        "pred": self.cal_pred(P, h, model, rp), "z": zf, "raw": raw})
+        out.sort(key=lambda x: -x["raw_pred"])
+        res["cal"] = self.calib(P, h)[0]
         best = next((x for x in out if plan_buy(cash, x["price"], cfg)["shares"] >= 1), None)
         res["cands"] = out
         if not best:
@@ -1399,7 +1435,7 @@ class HouseFund:
                 return None
             z = standardize([one[code]["f"]], model["scales"], DAILY_CONT, pk["meds"])[0]
         m = model["m"][str(h)]
-        return m["a"] + sum(m["w"][k] * z[k] for k in DAILY_KEYS)
+        return self.cal_pred(P, h, model, m["a"] + sum(m["w"][k] * z[k] for k in DAILY_KEYS))
 
     def exit_check(self, s, pos, D, P, price, model, key):
         """照策略 s 決定 10:00 要不要賣 → (賣不賣, 原因, 重新打的分數)"""
@@ -1439,6 +1475,7 @@ class HouseFund:
                 return True, "score", pred
             pre = self.pre_scores(self.pack(P, model, key), model, s["h"])
             alt = max((v for c, v in pre.items() if c != pos["code"]), default=None)
+            alt = self.cal_pred(P, s["h"], model, alt) if alt is not None else None
             cost = cost_rate(max(float(START_CASH), float(pos.get("cost") or START_CASH)), price, self.cfg()) or 0.007
             if alt is not None and alt - pred > cost:
                 return True, "better", pred
@@ -1462,7 +1499,7 @@ class HouseFund:
                "cands": [[x["code"], x["price"], round(x["pred"], 6)] for x in dec["cands"]]}
         top = [{"code": x["code"], "name": x["name"], "price": x["price"], "pred": x["pred"]} for x in dec["cands"][:3]]
         ev = {"date": D, "live": live, "cost": dec["cost"], "top": top, "time": now.strftime("%H:%M") if live else "11:00",
-              "round": st["round"], "h": h, "strategy": s["key"]}
+              "round": st["round"], "h": h, "strategy": s["key"], "cal": dec.get("cal")}
         if best:
             rec["fav"] = {"code": best["code"], "name": best["name"], "price": best["price"], "pred": best["pred"],
                           "reasons": reasons(best, w, est=not live)}
@@ -1723,7 +1760,7 @@ class HouseFund:
             z = standardize(raws, e["scales"], DAILY_CONT + list(INTRADAY))
             row, final = {}, True
             for key, cw in self.fit_cands(dates[d - 1]).items():
-                ics, tops = [], []
+                ics, tops, cals = [], [], []
                 for h in HORIZONS:
                     m = cw[str(h)]
                     w, a = m["w"], m["a"]
@@ -1732,17 +1769,52 @@ class HouseFund:
                         final = False
                         ics.append(None)
                         tops.append(None)
+                        cals.append(None)
                         continue
                     pr = [p for p, _ in pairs]
                     v = rank_ic(pr, [y for _, y in pairs])
                     ics.append(round(v, 5) if v is not None else None)
                     best = sorted(pairs, key=lambda t: -t[0])[:EVAL_TOP]
                     tops.append(round(sum(y for _, y in best) / len(best), 6))
-                row[key] = {"ic": ics, "top": tops}
+                    mx, my = sum(pr) / len(pr), sum(y for _, y in pairs) / len(pairs)   # 校正用：當天的「預估高一點 → 真的多漲多少」
+                    cals.append([round(sum((x - mx) * (y - my) for x, y in pairs), 12),
+                                 round(sum((x - mx) ** 2 for x in pr), 12)])
+                row[key] = {"ic": ics, "top": tops, "cal": cals}
             ic[D] = {"c": row, "final": final}
         for old in sorted(ic)[:-TOUR_KEEP]:
             del ic[old]
+        self.memo = {k: v for k, v in self.memo.items() if k[0] != "cal"}
         return ic
+
+    def calib(self, P, h, champ=None):
+        """預估校正：資料用到 P 那天時，現在的學法的預估要打幾折 → (倍數, 用了幾天)。
+        只看「答案在 P 以前就知道」的日子（不偷看）、最近 CAL_DAYS 天。
+        預估會多漲的真的有多漲（可靠程度 CAL_T 以上）→ 不打折；沒有明顯多漲 → 照成績打折（真的一點訊號都沒有時大約 2 折，幾乎都休息）。
+        一律照成績打折的做法試過：訊號很弱但真的有的時候會少賺，所以不用（見 docs/HOUSE_FUND_RESEARCH.md）"""
+        ch = champ or self.champ()
+        key = ("cal", P, ch, h)
+        if key in self.memo:
+            return self.memo[key]
+        dates = self.market.dates()
+        iP = bisect.bisect_right(dates, P) - 1
+        hi = HORIZONS.index(h)
+        got = []
+        for D in sorted((self.state.get("tour") or {}).get("ic") or {}, reverse=True):
+            i = bisect.bisect_left(dates, D)
+            if i >= len(dates) or dates[i] != D or i + h > iP:
+                continue
+            c = (((self.state["tour"]["ic"][D].get("c") or {}).get(ch) or {}).get("cal") or [None] * len(HORIZONS))[hi]
+            if c and c[1] > 0:
+                got.append(c)
+                if len(got) >= CAL_DAYS:
+                    break
+        self.memo[key] = out = (cal_factor(got, h), len(got))
+        return out
+
+    def cal_pred(self, P, h, model, raw):
+        """校正後的預估：大盤平均（模型的常數項）不動，「比平均強多少」乘上校正倍數"""
+        a = model["m"][str(h)]["a"]
+        return a + self.calib(P, h)[0] * (raw - a)
 
     @staticmethod
     def day_ic(x):
@@ -1770,6 +1842,9 @@ class HouseFund:
                 res[m["key"]] = {"ic": sum(vals) / len(vals), "n": len(vals), "top": tops,
                                  "hit": sum(1 for v in vals if v > 0) / len(vals)}
         tour["results"] = res
+        dates = self.market.dates()
+        if dates:
+            tour["cal"] = {str(h): list(self.calib(dates[-1], h, ch)) for h in HORIZONS}
         tour["eval"] = {"date": ymd(now.date()), "days": len(days), "from": days[0] if days else "",
                         "to": days[-1] if days else ""}
         if not check:
@@ -1797,6 +1872,8 @@ class HouseFund:
         if not switch:
             return []
         self.use_champ(best)
+        if dates:
+            tour["cal"] = {str(h): list(self.calib(dates[-1], h, best)) for h in HORIZONS}
         tour["since"] = today
         tour["history"].append({"date": today, "from": ch, "to": best, "gain": best_gain, "t": best_t, "n": best_n})
         tour["history"] = tour["history"][-30:]
@@ -2077,6 +2154,9 @@ class HouseFund:
             if top is not None:
                 line += f"，每天前 {EVAL_TOP} 名{horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
             lines.append(line + ("　← 現在用的" if m["key"] == ch else ""))
+        cal = (tour.get("cal") or {}).get(hk)
+        if cal:
+            lines.append("預估校正：" + cal_text(cal, act["h"]))
         lines.append(f"（用最近 {e.get('days', 0)} 個交易日、每天全部夠活躍的上市股票比較；每一天都只用前一個交易日以前的資料學到的比重，"
                      "不偷看。預測準度 = 預測的排名跟真正漲跌的排名有多像，0 分跟亂猜一樣；"
                      "研究和開源量化工具裡，好的模型大約 3～5 分）")
@@ -2288,6 +2368,9 @@ class HouseFund:
         best_ic = max((r["ic"] for r in res.values()), default=None)
         if best_ic is not None and best_ic < 0.005 and len(res) == len(MODELS):
             tips.append("最近每種學法的預測準度都接近 0：這段時間的股價很難預測，休息多一點是正常的")
+        cal = ((st.get("tour") or {}).get("cal") or {}).get(hk)
+        if cal and cal[0] < 0.995:
+            tips.append(f"最近預估會多漲的股票沒有明顯多漲：預估自動打 {cal[0] * 10:.1f} 折、多休息，等成績變好會自己恢復")
         sections.append(("九、可以做得更好", tips[:5] or ["這週沒有特別要改的地方，繼續觀察"]))
 
         title = f"買房基金｜{wk_title(mon)}復盤（{mmdd(wdates[0])}～{mmdd(fri)}）"
