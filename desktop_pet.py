@@ -7041,8 +7041,148 @@ class CatchupCard(MovableCard):
         house_buttons(self, lay, pet)
 
 
+def yuan_text(v):
+    """賺賠幾元：四捨五入以後是 0 的不要寫成 -0"""
+    return f"{round(v):+,}"
+
+
+class MoneyChart(QWidget):
+    """這一輪的金額走勢小圖：每賣掉一次記一點。橫線是本金 1,000 元，線在上面是紅色（賺）、在下面是綠色（賠）"""
+    STEPS = (10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000)
+
+    def __init__(self, series):
+        super().__init__()
+        self.series = series
+        self.days = [house_fund.to_date(x["date"]).toordinal() for x in series]
+        self.vals = [x["value"] for x in series]
+        base = house_fund.START_CASH
+        lo, hi = min(self.vals), max(self.vals)                 # 第一點就是本金，所以一定看得到本金那條線
+        self.step = next((s for s in self.STEPS if (hi - lo) / s <= 4), self.STEPS[-1])
+        self.lo, self.hi = math.floor(lo / self.step) * self.step, math.ceil(hi / self.step) * self.step
+        if self.hi - self.lo < 2 * self.step:                   # 幾乎沒有變：上下各留一格，不要把小變動畫得很大
+            self.lo, self.hi = min(self.lo, base - self.step), max(self.hi, base + self.step)
+        self.hover = None
+        self.setMinimumWidth(210)
+        self.setFixedHeight(130)
+        self.setMouseTracking(True)
+
+    def font_px(self, px=10):
+        f = QFont(self.font())
+        f.setPixelSize(px)
+        return f
+
+    def plot_rect(self):
+        left = max(QFontMetrics(self.font_px()).horizontalAdvance(f"{v:,}") for v in (self.lo, self.hi)) + 7
+        return QRectF(left, 7, self.width() - left - 7, self.height() - 7 - 21)
+
+    def x_of(self, i):
+        pr, span = self.plot_rect(), self.days[-1] - self.days[0]
+        return pr.left() + pr.width() * ((self.days[i] - self.days[0]) / span if span else 0.5)
+
+    def y_of(self, v):
+        pr = self.plot_rect()
+        return pr.bottom() - pr.height() * (v - self.lo) / (self.hi - self.lo)
+
+    def point_at(self, x):
+        pr = self.plot_rect()
+        if not pr.left() - 6 <= x <= pr.right() + 6:
+            return None
+        return min(range(len(self.vals)), key=lambda i: abs(self.x_of(i) - x))
+
+    def y_ticks(self):
+        """左邊的數字：最上面、最下面、本金（太擠就不寫）"""
+        out = [house_fund.START_CASH]
+        return out + [v for v in (self.hi, self.lo) if abs(self.y_of(v) - self.y_of(out[0])) >= 12]
+
+    def date_ticks(self):
+        ends, months = [0, len(self.days) - 1], []
+        for i in range(1, len(self.days)):
+            a, b = self.series[i - 1]["date"], self.series[i]["date"]
+            if a[:6] != b[:6]:
+                months.append(i)
+        out = []
+        for i in ends + months:
+            if all(abs(self.x_of(i) - self.x_of(k)) >= 42 for k in out):
+                out.append(i)
+        return sorted(out)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        t = theme()
+        soft = QColor(t["text"])
+        soft.setAlpha(150)
+        pr, y0 = self.plot_rect(), self.y_of(house_fund.START_CASH)
+        p.setFont(self.font_px())
+        p.setPen(soft)
+        for v in self.y_ticks():
+            p.drawText(QRectF(0, self.y_of(v) - 7, pr.left() - 5, 14), Qt.AlignRight | Qt.AlignVCenter, f"{v:,}")
+        for i in self.date_ticks():
+            x = min(max(self.x_of(i) - 20, 0), self.width() - 40)
+            p.drawText(QRectF(x, self.height() - 14, 40, 14), Qt.AlignCenter, house_fund.mmdd(self.series[i]["date"]))
+        p.setPen(QPen(QColor(185, 174, 144), 1))
+        p.drawLine(QPointF(pr.left(), y0), QPointF(pr.right(), y0))
+        pts = [QPointF(self.x_of(i), self.y_of(v)) for i, v in enumerate(self.vals)]
+        line = QPainterPath(pts[0])
+        for q in pts[1:]:
+            line.lineTo(q)
+        area = QPainterPath(line)
+        area.lineTo(pts[-1].x(), y0)
+        area.lineTo(pts[0].x(), y0)
+        area.closeSubpath()
+        dots = pr.width() / max(len(pts) - 1, 1) >= 9            # 點太多的時候只畫線
+        for color, clip in ((HOUSE_UP, QRectF(0, 0, self.width(), y0)), (HOUSE_DOWN, QRectF(0, y0, self.width(), self.height() - y0))):
+            p.save()
+            p.setClipRect(clip)
+            fill = QColor(color)
+            fill.setAlpha(36)
+            p.fillPath(area, fill)
+            p.setPen(QPen(QColor(color), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPath(line)
+            p.restore()
+        for i, q in enumerate(pts):
+            last = i == len(pts) - 1
+            if not (last or i == self.hover or (dots and self.series[i]["trade"])):
+                continue
+            v = self.vals[i] - house_fund.START_CASH
+            p.setBrush(QColor(money_color(v)))
+            p.setPen(QPen(QColor(t["bg"]), 1.5))                 # 外面一圈底色，壓在線上才看得清楚
+            r = 4.5 if last or i == self.hover else 3
+            p.drawEllipse(q, r, r)
+        if self.hover is not None:
+            p.setPen(QPen(soft, 1, Qt.DotLine))
+            p.drawLine(QPointF(pts[self.hover].x(), pr.top()), QPointF(pts[self.hover].x(), pr.bottom()))
+        p.end()
+
+    def tip_text(self, i):
+        x, t = self.series[i], self.series[i]["trade"]
+        day, diff = house_fund.day_label(x["date"]), x["value"] - house_fund.START_CASH
+        if i == 0:
+            return f"{day}　從本金 {house_fund.START_CASH:,} 元開始"
+        now = f"基金 {x['value']:,.0f} 元（比本金 {yuan_text(diff)} 元）"
+        return f"{day}　賣掉 {t['code']} {t['name']}：{yuan_text(t['pnl'])} 元（{t['pnl_pct'] * 100:+.1f}%）\n{now}" if t else f"{day}　{now}"
+
+    def mouseMoveEvent(self, e):
+        if e.buttons():                                         # 按著拖曳：讓卡片自己移動
+            e.ignore()
+            return
+        i = self.point_at(e.position().x())
+        if i != self.hover:
+            self.hover = i
+            self.update()
+        if i is None:
+            QToolTip.hideText()
+        else:
+            QToolTip.showText(e.globalPosition().toPoint(), self.tip_text(i), self)
+
+    def leaveEvent(self, e):
+        self.hover = None
+        self.update()
+        super().leaveEvent(e)
+
+
 class HouseDialog(MovableCard):
-    """買房基金：房子蓋到哪裡、進度條、現金和持股、交易紀錄"""
+    """買房基金：房子蓋到哪裡、進度條、現金和持股、交易紀錄、金額走勢小圖"""
     def __init__(self, pet):
         super().__init__(None)
         self.setWindowTitle("寵物買房基金")
@@ -7051,9 +7191,10 @@ class HouseDialog(MovableCard):
         value = house_value(v)
         stage = house_fund.stage_of(value)
         lay = dialog_frame(self, f"{char_name(pet.character)}的買房基金<br><span style='font-size:13px; font-weight:normal;'>"
-                                 f"第 {v['round']} 輪｜房子：{house_fund.STAGES[stage][1]}</span>", None, 460)
+                                 f"第 {v['round']} 輪｜房子：{house_fund.STAGES[stage][1]}</span>", None, 560)
         pic = QLabel()
-        pic.setPixmap(house_pixmap(stage, 5))
+        small = (self.screen() or QApplication.primaryScreen()).availableGeometry().height() < 780
+        pic.setPixmap(house_pixmap(stage, 4 if small else 5))   # 螢幕比較矮（筆電放大 150%）時房子畫小一點，按鈕才不會跑到外面
         pic.setAlignment(Qt.AlignCenter)
         lay.addWidget(pic)
         lay.addWidget(house_label(f"<span style='font-size:24px; font-weight:bold;'>{value:,.0f}</span> / "
@@ -7090,9 +7231,23 @@ class HouseDialog(MovableCard):
             rows = "".join(
                 f"<tr><td style='padding:1px 10px 1px 0;'>{house_fund.mmdd(t['sell_date'])}</td>"
                 f"<td style='padding:1px 10px 1px 0;'>{t['code']} {html.escape(t['name'])}</td>"
-                f"<td align='right' style='color:{money_color(t['pnl'])}; font-weight:bold;'>{t['pnl']:+,.0f} 元</td></tr>"
+                f"<td align='right' style='color:{money_color(t['pnl'])}; font-weight:bold;'>{yuan_text(t['pnl'])} 元</td></tr>"
                 for t in reversed(trades[-6:]))
-            lay.addWidget(house_label("<b>最近的交易</b><table>" + rows + "</table>", 13))
+            row = QHBoxLayout()                                 # 左邊最近的交易、右邊金額走勢：視窗不會變高
+            row.setSpacing(16)
+            row.addWidget(house_label("<b>最近的交易</b><table>" + rows + "</table>", 13), 0, Qt.AlignTop)
+            series, self.chart = house_fund.value_series(v), None
+            if len(series) > 1:
+                col = QVBoxLayout()
+                col.setSpacing(2)
+                col.addWidget(house_label("<b>金額走勢</b>（每賣掉一次記一點）", 13))
+                self.chart = MoneyChart(series)
+                col.addWidget(self.chart)
+                col.addStretch(1)
+                row.addLayout(col, 1)
+            else:
+                row.addStretch(1)
+            lay.addLayout(row)
         rep = secondary(QPushButton("復盤報告"))
         rep.clicked.connect(lambda: show_dialog(ReportDialog(pet)))
         clue = secondary(QPushButton("線索比重"))

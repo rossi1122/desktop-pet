@@ -652,6 +652,20 @@ def plan_text(skey, buy_date, sig=None):
             f"不然最多抱 {s['max']} 天")
 
 
+def value_series(st):
+    """金額走勢小圖的資料（這一輪）：從本金開始，每賣掉一次記一點（扣掉手續費和稅以後的錢），最後延長到最近一個處理過的日子。
+    手上還沒賣的股票用買進的錢算，所以最後一點跟視窗上面寫的金額一樣。
+    回傳 [{"date", "value", "trade": 那次的交易或 None}]"""
+    start = st["rounds"][-1]["start"]
+    sells = {t["sell_date"]: t for t in st["trades"]}
+    out = [{"date": start, "value": float(START_CASH), "trade": None}]
+    out += [{"date": D, "value": v, "trade": sells.get(D)} for D, v in sorted(st["value_hist"]) if D > start]   # 上一輪的不算
+    now = st["cash"] + (st["pos"]["cost"] if st.get("pos") else 0)
+    if len(out) > 1 and st["last_day"] > out[-1]["date"]:
+        out.append({"date": st["last_day"], "value": round(now, 2), "trade": None})
+    return out
+
+
 def ic_series(tour):
     """每天準度小圖的資料：跟「預測準度」用同一批日子（最近 TOUR_DAYS 天），所以小棒的平均就是那個分數。
     最新的一天要等下一個交易日才知道答案，還沒有任何成績的日子不畫。

@@ -4042,6 +4042,104 @@ for w in list(d._OPEN_WINDOWS):
     if w not in _OPEN35:
         w.close()
 h33.refresh_view()
+# v1.36.0 金額走勢小圖：每賣掉一次記一點、只畫這一輪、最後一點跟上面的金額一樣、本金線上面紅下面綠
+h36 = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house36-")))
+h36.ensure_state(TW29(2026, 12, 22, 9, 0))
+s36 = h36.state
+def buy36(D, price, code="2330", name="台積電"):
+    b = hf.plan_buy(s36["cash"], price, h36.cfg())
+    s36["pos"] = {"code": code, "name": name, "date": D, "time": "11:00", "price": price, "px": b["px"], "shares": b["shares"], "amount": b["amount"],
+                  "fee": b["fee"], "cost": b["amount"] + b["fee"], "pred": 0.01, "reasons": [], "est": True, "round": s36["round"], "held": 1, "strategy": "hold3"}
+    s36["cash"] -= s36["pos"]["cost"]
+    s36["last_day"] = D
+def sell36(D, price):
+    s36["last_day"] = D
+    return h36.sell(price, D, False, TW29(2027, 3, 1, 9, 0), "time")
+check(hf.value_series(s36) == [{"date": "20261222", "value": 1000.0, "trade": None}], "還沒賣過股票的時候只有本金那一點")
+pet.house = pet.house_worker.house = h36
+h36.refresh_view()
+hd36 = d.HouseDialog(pet)
+check(hd36.findChild(d.MoneyChart) is None and "金額走勢" not in " ".join(l.text() for l in hd36.findChildren(d.QLabel)), "還沒賣過股票就不要畫空的金額走勢")
+hd36.close()
+buy36("20261222", 50.0); sell36("20261225", 56.0)
+buy36("20261225", 40.0, "2317", "鴻海"); sell36("20261230", 34.0)
+buy36("20270105", 30.0, "2603", "長榮"); sell36("20270106", 30.2)
+buy36("20270108", 25.0, "2618", "長榮航")
+vs36 = hf.value_series(s36)
+check([x["date"] for x in vs36] == ["20261222", "20261225", "20261230", "20270106", "20270108"]
+      and [x["value"] for x in vs36[1:4]] == [v for _, v in s36["value_hist"]] and vs36[0]["value"] == 1000
+      and [x["trade"] and x["trade"]["code"] for x in vs36] == [None, "2330", "2317", "2603", None], f"金額走勢的點不對：{vs36}")
+h36.refresh_view()
+check(abs(vs36[-1]["value"] - d.house_value(pet.house.view)) < 0.01 and vs36[1]["value"] > 1000 > vs36[2]["value"], "最後一點要跟視窗上面寫的金額一樣")
+old36 = json.loads(json.dumps(s36)); old36["trades"] = old36["trades"][1:]            # 太久以前的交易明細會刪掉，點還是要在
+check([x["value"] for x in hf.value_series(old36)] == [x["value"] for x in vs36] and hf.value_series(old36)[1]["trade"] is None, "交易明細刪掉以後，金額走勢還是要有那一點")
+# 賠光進入下一輪：只畫新的一輪，從本金重新開始
+br36 = json.loads(json.dumps(s36))
+br36["value_hist"] += [["20270112", 1000.0], ["20270115", 1040.0]]
+br36["round"], br36["last_day"], br36["pos"], br36["cash"] = 2, "20270115", None, 1040.0
+br36["rounds"][-1]["end"] = "20270112"
+br36["rounds"].append({"round": 2, "start": "20270112", "end": "", "peak": 1040.0})
+br36["trades"] += [dict(br36["trades"][-1], sell_date="20270112", round=1), dict(br36["trades"][-1], sell_date="20270115", round=2, code="9999")]
+check([(x["date"], x["value"], x["trade"] and x["trade"]["code"]) for x in hf.value_series(br36)]
+      == [("20270112", 1000.0, None), ("20270115", 1040.0, "9999")], f"賠光以後只畫新的一輪：{hf.value_series(br36)}")
+# 刻度：放得下全部的點和本金；幾乎沒變的時候上下各留一格
+mc36 = lambda *v: (lambda c: (c.lo, c.hi, c.step))(d.MoneyChart([{"date": f"202701{4 + i:02d}", "value": float(x), "trade": None} for i, x in enumerate(v)]))
+check([mc36(1000, 1148, 985), mc36(1000, 1003), mc36(1000, 990), mc36(1000, 7700), mc36(1000, 870, 860), mc36(1000, 1000)]
+      == [(950, 1150, 50), (990, 1010, 10), (990, 1010, 10), (0, 8000, 2000), (850, 1000, 50), (990, 1010, 10)], f"金額走勢的刻度不對：{mc36(1000, 1148, 985)} {mc36(1000, 1003)} {mc36(1000, 7700)}")
+_OPEN36 = list(d._OPEN_WINDOWS)
+for th36 in ("adventure", "classic"):
+    d.S["ui_theme"] = th36
+    hd36 = d.HouseDialog(pet)
+    hd36.show(); app.processEvents()
+    c36 = hd36.chart
+    check(c36 is not None and c36.isVisible() and c36.width() >= 210 and "金額走勢" in " ".join(l.text() for l in hd36.findChildren(d.QLabel))
+          and hd36.height() <= 740, f"{th36} 買房基金要有金額走勢小圖、視窗不能太高：{hd36.height()}")
+    pr36, y36 = c36.plot_rect(), c36.y_of(1000)
+    check(abs(c36.x_of(0) - pr36.left()) < 1e-6 and abs(c36.x_of(4) - pr36.right()) < 1e-6
+          and abs((c36.x_of(1) - c36.x_of(0)) / pr36.width() - 3 / 17) < 1e-6 and abs(c36.y_of(c36.lo) - pr36.bottom()) < 1e-6
+          and abs(c36.y_of(c36.hi) - pr36.top()) < 1e-6 and c36.y_of(vs36[1]["value"]) < y36 < c36.y_of(vs36[2]["value"]), "金額走勢的位置要照日期和金額")
+    check([c36.point_at(c36.x_of(i)) for i in range(5)] == list(range(5)) and c36.point_at(1) is None and c36.point_at(c36.x_of(1) + 2) == 1, "滑鼠要對到最近的那一點")
+    im36 = c36.grab().toImage().convertToFormat(d.QImage.Format_RGB32)
+    n36 = {"red": [0, 0], "green": [0, 0]}
+    for y in range(int(pr36.top()), int(pr36.bottom())):
+        for x in range(int(pr36.left()), int(pr36.right())):
+            c = d.QColor(im36.pixel(x, y))
+            k = "red" if c.red() - c.green() > 110 else "green" if c.green() - c.red() > 70 else None
+            if k and abs(y + 0.5 - y36) > 2.5:
+                n36[k][0 if y < y36 else 1] += 1
+    check(n36["red"][0] > 40 and n36["green"][1] > 40 and n36["red"][1] == 0 and n36["green"][0] == 0, f"{th36} 本金線的上面要紅色、下面要綠色：{n36}")
+    hd36.close()
+d.S["ui_theme"] = theme35
+hd36 = d.HouseDialog(pet)
+hd36.show(); app.processEvents()
+c36 = hd36.chart
+tr36 = s36["trades"]
+check(c36.tip_text(0) == "12/22（二）　從本金 1,000 元開始"
+      and c36.tip_text(1) == f"12/25（五）　賣掉 2330 台積電：{tr36[0]['pnl']:+,.0f} 元（{tr36[0]['pnl_pct'] * 100:+.1f}%）\n基金 {vs36[1]['value']:,.0f} 元（比本金 {vs36[1]['value'] - 1000:+,.0f} 元）"
+      and c36.tip_text(4).startswith("1/8（五）　基金 ") and "賣掉" not in c36.tip_text(4), f"金額走勢的提示框不對：{c36.tip_text(1)}")
+before36 = c36.grab().toImage()
+mouse35(c36, _QE35.MouseMove, c36.x_of(2) + 1, 40, d.Qt.NoButton)
+check(c36.hover == 2 and d.QToolTip.text() == c36.tip_text(2) and c36.grab().toImage() != before36, "滑鼠移上去要標出那一點、寫出那次賣了什麼")
+app.sendEvent(c36, _QE35(_QE35.Leave))
+check(c36.hover is None and c36.grab().toImage() == before36, "滑鼠離開金額走勢要清掉標記")
+at36 = hd36.pos()
+mouse35(c36, _QE35.MouseButtonPress, 60, 40, d.Qt.LeftButton)
+mouse35(c36, _QE35.MouseMove, 75, 48, d.Qt.LeftButton)
+check(hd36.pos() - at36 == _QP35(15, 8), "按著金額走勢拖曳要可以移動視窗")
+mouse35(c36, _QE35.MouseButtonRelease, 75, 48, d.Qt.NoButton)
+check([d.yuan_text(x) for x in (-0.4, 0.4, 12.6, -1234.5)] == ["+0", "+0", "+13", "-1,234"], "賺賠 0 元不要寫成 -0")
+hd36.close()
+# 點很多的時候：日期不能疊在一起
+many36 = d.MoneyChart([{"date": hf.ymd(d.datetime.date(2026, 1, 5) + d.datetime.timedelta(days=2 * i)), "value": 1000.0 + i, "trade": None} for i in range(170)])
+many36.resize(280, 130)
+tk36 = many36.date_ticks()
+check(tk36[0] == 0 and tk36[-1] == 169 and len(tk36) >= 4 and all(many36.x_of(b) - many36.x_of(a) >= 42 for a, b in zip(tk36, tk36[1:])), f"金額走勢的日期疊在一起：{tk36}")
+rich36 = d.MoneyChart([{"date": f"202701{4 + i:02d}", "value": float(x), "trade": None} for i, x in enumerate((1000, 995, 21000))])
+check(many36.y_ticks() == [1000, 1200] and (rich36.lo, rich36.hi) == (0, 30000) and rich36.y_ticks() == [1000, 30000],
+      f"金額走勢左邊的數字不能疊在一起：{many36.y_ticks()} {rich36.y_ticks()}")
+_sh29.rmtree(h36.dir, ignore_errors=True)
+pet.house = pet.house_worker.house = h33
+h33.refresh_view()
 for p33 in (h33.dir, dir33m, dir34m):
     _sh29.rmtree(p33, ignore_errors=True)
 
