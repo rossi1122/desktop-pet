@@ -2821,9 +2821,10 @@ del pet.actions
 pet.state = "idle"; pet.notes = []
 pet.finish_switch("gecko")
 
-# v1.37.0 寵物買房基金（模擬股票交易遊戲）換新模型：用 11 年上市股票的真實股價離線訓練好的 150 棵小決策樹（house_model.json），
-# 30 個線索只用證交所每日收盤行情＋除權除息表；先抱滿 20 天、掉出前 3 成才賣；安全規則；7 種賣法的假帳戶、6 種學法每天的準度；
+# v1.37 寵物買房基金（模擬股票交易遊戲）換新模型：用 11 年上市股票的真實股價離線訓練好的 150 棵小決策樹（house_model.json），
+# 線索只用證交所每日收盤行情＋除權除息表；先抱滿 20 天、掉出前 3 成才賣；安全規則；7 種賣法的假帳戶、6 種學法每天的準度；
 # 查太快被擋會自己放慢；v1.36 的錢、股票、紀錄都留著。
+# v1.38 再加 5 個「過去一年的走勢」線索（一共 35 個）：以前 13 個月底的收盤價，配息、減資、換面額都要換算。
 # （v1.29～v1.36 舊模型的測試換成這一段；手續費、解析、休市、補做、賠光、復盤、小圖這些還在的功能照樣測）
 import house_fund as hf
 import copy as _cp37, math as _m37, random as _rnd37, shutil as _sh37, statistics as _st37, tempfile as _tf37, threading as _th37
@@ -2840,7 +2841,7 @@ check(b37["px"] > 49 and b37["shares"] * b37["px"] + b37["fee"] <= 1000 and abs(
       "零股價差：買進價要多付一點、賣出價要少拿一點，而且不能超過現金")
 check(0.004 < hf.cost_rate(1000, 49, hf.DEFAULT_CFG) < 0.01, "一次買賣的成本應該在 0.4%～1% 之間")
 check(hf.plan_buy(5, 49, HF_CFG)["shares"] == 0, "錢不夠買 1 股時要是 0 股")
-hosts37 = {_up37.urlparse(u).hostname for u in hf.MI_URLS + hf.EX_URLS + (hf.MIS_URL,)}
+hosts37 = {_up37.urlparse(u).hostname for u in hf.MI_URLS + hf.EX_URLS + hf.CUT_URLS + hf.PAR_URLS + (hf.MIS_URL,)}
 check(hosts37 <= {"www.twse.com.tw", "mis.twse.com.tw"}, f"只能連臺灣證交所：{hosts37}")
 check("house_fund" in d.PROTECTED and "house_fund/" in (ROOT / ".gitignore").read_text(encoding="utf-8"),
       "買房基金的存檔要放本機：更新不能蓋掉、也不能 commit")
@@ -2875,12 +2876,22 @@ check(px37 == {"20261201": {"2330": [1050.0, 1040.0]}, "20261203": {"2412": [120
       f"除權除息表：民國日期要換成西元、只留個股、用「減除股利參考價」：{px37}")
 check(hf.parse_ex({"stat": "很抱歉，沒有符合條件的資料!"}) == {} and hf.parse_ex({"stat": "系統忙碌"}) is None and hf.parse_ex(None) is None,
       "除權除息表：沒有公司除權息是空的，讀不到要回傳 None（才會再試）")
+CUT_F = ["恢復買賣日期", "股票代號", "名稱", "停止買賣前收盤價格", "恢復買賣參考價", "漲停價格", "跌停價格", "開盤競價基準", "除權參考價", "減資原因", "詳細資料"]
+cut_rows = [["114/11/03", "2832", "台產", "36.00", "47.14", "51.80", "42.45", "47.15", "--", "退還股款", "2832  ,20251021"],              # 減資：參考價比較高
+            ["115/09/07", "6949", "沛爾生醫-創", "1,490.00", "74.50", "81.90", "67.10", "74.50", "--", "", "6949,20260827,20260907"],     # 換面額：1 股變 20 股
+            ["115/09/07", "00715L", "某 ETF", "10.00", "100.00", "", "", "", "", "", ""], ["115/09/08", "1101", "台泥", "--", "--", "", "", "", "", "", ""]]
+check(hf.parse_cut({"stat": "OK", "fields": CUT_F, "data": cut_rows}) == {"20251103": {"2832": [36.0, 47.14]}, "20260907": {"6949": [1490.0, 74.5]}}
+      and hf.parse_cut({"stat": "OK", "fields": CUT_F[:9], "data": [r[:9] for r in cut_rows[:1]]}) == {"20251103": {"2832": [36.0, 47.14]}},
+      "減資、變更面額的表：日期是 114/11/03 這種寫法、參考價可以比較高也可以比較低、只留個股")
+check(hf.parse_cut({"stat": "很抱歉，沒有符合條件的資料!"}) == {} == hf.parse_cut({"stat": "OK", "data": []}) and hf.parse_cut({"stat": "系統忙碌"}) is None and hf.parse_cut(None) is None
+      and hf.parse_cut({"stat": "OK", "fields": ["改了欄位"], "data": [["x"]]}) is None, "減資表：沒有公司減資是空的，讀不到要回傳 None（才會再試）")
+check([hf.months_before(*x) for x in (("20261222", 1), ("202601", 1), ("202612", -1), ("20260331", 13))] == ["202611", "202512", "202701", "202502"], "往前幾個月算錯了")
 mis37 = hf.parse_mis({"msgArray": [{"c": "2330", "n": "台積電", "z": "-", "b": "1049.0000_1048.0000_", "a": "1051.0000_",
                                     "o": "1040.0000", "y": "1040.0000", "u": "1144.0000", "w": "936.0000", "d": "20261222", "t": "11:00:03"}]})
 check(mis37["date"] == "20261222" and abs(mis37["q"]["2330"]["price"] - 1050) < 1e-9 and mis37["q"]["2330"]["up"] == 1144
       and mis37["q"]["2330"]["down"] == 936, "即時行情：沒有成交價時要用最佳買賣價的中間；漲停價、跌停價也要讀")
 
-# ---- 30 個線索：用另外一種寫法獨立算一次來對 ----
+# ---- 35 個線索：用另外一種寫法獨立算一次來對 ----
 rnd37 = _rnd37.Random(37)
 mk37, dd37, day37 = hf.Market(), [], d.datetime.date(2026, 1, 5)
 c37, i37 = {f"{1101 + k}": 50.0 + k * 7 for k in range(24)}, 23000.0
@@ -2911,10 +2922,24 @@ while len(dd37) < 64:
         dd37.append(D37)
     day37 += d.datetime.timedelta(days=1)
 mv37 = [hf.day_moves(mk37, dd37, i) for i in range(64)]
+# 以前的月底（2025 年 2～12 月；2026 年 1～3 月的月底在上面每天的資料裡），中間有配息、減資、換面額
+end37 = lambda ym: hf.ymd(hf.prev_weekday(hf.to_date(hf.months_before(ym, -1) + "01")))
+for n in range(11):
+    ym37 = hf.months_before("202512", n)
+    mk37.add_month(end37(ym37), {"s": {c: [0, 0, 0, round(hist37[c][0][3] * _m37.exp(rnd37.gauss(0, 0.3)), 2), 1, 1, None] for c in c37}})
+MO37 = mk37.d["months"]
+del MO37["202508"][1]["1109"]                                    # 8 月底那天沒有成交
+for ym37 in [m for m in MO37 if m < "202511"]:
+    del MO37[ym37][1]["1110"]                                    # 11 月才上市
+for ym37 in MO37:
+    MO37[ym37][1]["1120"] = round(MO37[ym37][1]["1120"] * 0.3, 2)   # 去年很便宜：離一年最高點多遠，要看最近 60 天的最高價
+mk37.d["ex"].update({"20250716": {"1113": [100.0, 95.5], "1105": [80.0, 78.2]}, end37("202509"): {"1114": [60.0, 57.0]}, "20260403": {"1113": [70.0, 60.0]}})    # 9 月底當天除息、P 之後才除息
+mk37.set_cuts("cut", {"20251110": {"1111": [36.0, 47.14]}, "20260121": {"1111": [40.0, 80.0]}}, "20250101", "20260402")
+mk37.set_cuts("par", {"20250915": {"1112": [250.0, 25.0]}}, "20250101", "20260402")
 
 
 def slow37(c, p):
-    """照定義慢慢算的 30 個線索（第 p 天收盤後）"""
+    """照定義慢慢算的 35 個線索（第 p 天收盤後）"""
     H, L, mean = hist37[c][p - 60:p + 1], _m37.log, _st37.mean
     r = [x[3] / x[6] - 1 for x in H]
     adj, a = [], 0.0
@@ -2928,7 +2953,26 @@ def slow37(c, p):
     slope = _st37.linear_regression(m, r60)
     resid = [y - slope.slope * x - slope.intercept for x, y in zip(m, r60)]
     w = [abs(q) * v for q, v in zip(r20, vol[41:])]
-    return {"ndn20": sum(q <= -0.09 for q in r20), "nup20": sum(q >= 0.09 for q in r20), "beta": slope.slope, "price": L(H[60][3]),
+
+    def since(n):
+        """n 個月前的月底買 1 股，抱到第 p 天變成幾倍（配息、減資、換面額都換算好）"""
+        ym = hf.months_before(dd37[p], n)
+        a = end37(ym)
+        px = MO37[ym][1].get(c) if ym in MO37 else mk37.days[a]["s"][c][3]
+        f = H[60][3] / px if px else None
+        for book in (mk37.d["ex"], mk37.d["cut"], mk37.d["par"]):
+            for E in book:
+                if f and a < E <= dd37[p] and c in book[E]:
+                    f *= book[E][c][0] / book[E][c][1]
+        return f
+
+    V = [None] + [since(n) for n in range(1, 14)]
+    up = lambda a, b: L(V[a] / V[b]) if V[a] and V[b] else None      # 從 a 個月前的月底到 b 個月前的月底漲了多少
+    part = min(sum(x[:6] == dd37[p][:6] for x in dd37[:p + 1]) / 21, 1)
+    year = {"m12": up(12, 1), "m6": up(6, 1) if V[12] else None, "sea": (1 - part) * up(13, 12) + part * up(12, 11) if all(V[11:]) else None,
+            "vol12": _st37.pstdev(up(k + 1, k) for k in range(1, 13)) if all(V[1:]) else None,
+            "h52": -max([max(hi[1:]) - adj[60]] + [-L(v) for v in V[1:13]]) if all(V[1:13]) else None}
+    return {**year, "ndn20": sum(q <= -0.09 for q in r20), "nup20": sum(q >= 0.09 for q in r20), "beta": slope.slope, "price": L(H[60][3]),
             "mom40": adj[60] - adj[20], "vwap60": L(H[60][3] / (sum(val[1:]) / sum(vol[1:]))), "risk60": _st37.stdev(r60),
             "trend60": _st37.correlation(adj[1:], list(range(60))), "rng20": mean(L(x[1] / x[2]) for x in H[41:]),
             "low60": adj[60] - min(lo[1:]), "on20": sum(x[0] / x[6] - 1 for x in H[41:]), "dhigh60": 60 - max(range(1, 61), key=lambda i: hi[i]),
@@ -2941,9 +2985,26 @@ def slow37(c, p):
 
 
 tb37 = {p: hf.clue_table(mk37, dd37, p, lambda i: mv37[i]) for p in (60, 63)}
-bad37 = [(p, c, k, tb37[p][c][j], slow37(c, p)[k]) for p in (60, 63) for c in ("1101", "1105", "1106", "1107", "1120") for j, k in enumerate(hf.KEYS)
-         if abs(tb37[p][c][j] - slow37(c, p)[k]) > 1e-6]
-check(len(hf.KEYS) == 30 == len(set(hf.KEYS)) and set(slow37("1101", 63)) == set(hf.KEYS) and not bad37, f"線索算得跟定義不一樣：{bad37[:4]}")
+N37, K37 = len(hf.KEYS), {k: i for i, k in enumerate(hf.KEYS)}
+near37 = lambda a, b: a is None and b is None or None not in (a, b) and abs(a - b) <= 1e-6
+bad37 = [(p, c, k, tb37[p][c][j], slow37(c, p)[k]) for p in (60, 63) for c in ("1101", "1105", "1106", "1107", "1109", "1110", "1111", "1112", "1113", "1114", "1120")
+         for j, k in enumerate(hf.KEYS) if not near37(tb37[p][c][j], slow37(c, p)[k])]
+check(N37 == 35 == len(set(hf.KEYS)) and set(slow37("1101", 63)) == set(hf.KEYS) and hf.KEYS[30:] == ["m12", "m6", "sea", "vol12", "h52"] and not bad37, f"線索算得跟定義不一樣：{bad37[:4]}")
+year37 = {c: [tb37[63][c][j] for j in range(30, 35)] for c in ("1101", "1109", "1110")}
+check(None not in year37["1101"] and [x is None for x in year37["1109"]] == [False, False, False, True, True] and year37["1110"] == [None] * 5 and dd37[63] == "20260402",
+      f"那個月底沒有成交、或還沒上市：算不出來的線索要留空，其他照算：{year37}")
+odd37 = hf.Market(_cp37.deepcopy(mk37.d))                        # 不能偷看：以後才知道的除息、減資、月底，不能影響今天的線索
+odd37.d["ex"]["20260403"] = {c: [100.0, 50.0] for c in c37}
+odd37.d["cut"]["20260407"] = {c: [10.0, 99.0] for c in c37}
+odd37.add_month("20260430", {"s": {c: [1, 1, 1, 1.0, 1, 1, 0] for c in c37}})
+check(hf.clue_table(odd37, dd37, 63, lambda i: mv37[i]) == tb37[63], "以後才發生的除息、減資、月底不能影響今天的線索（偷看）")
+trim37 = hf.Market(_cp37.deepcopy(mk37.d))                       # 每天的資料清掉以前，月底的收盤價要先記下來
+trim37.d["ex_from"], trim37.d["ex"]["20240301"], trim37.d["months"]["202402"] = "20240101", {"1101": [9.0, 8.0]}, ["20240229", {"1101": 9.0}]      # 600 天以前的不留
+keep37d, hf.KEEP_DAYS = hf.KEEP_DAYS, 15
+trim37.trim()
+hf.KEEP_DAYS = keep37d
+check(len(trim37.days) == 15 and set(trim37.d["months"]) == set(MO37) | {"202601", "202602", "202603"} and trim37.past(dd37[63]) == mk37.past(dd37[63])
+      and trim37.d["ex_from"] == "20240810" and set(trim37.ex) == set(mk37.ex), f"清掉舊資料以後，過去一年的月底和除權息要還在，更早的才清掉：{trim37.d['ex_from']} {sorted(trim37.d['months'])}")
 check(tb37[60]["1106"][0] == 1 and tb37[63]["1107"][1] == 1 and abs(mv37[40]["1105"][0] - (hist37["1105"][40][3] / hist37["1105"][40][6] - 1)) < 1e-12,
       "跌停、漲停次數或除息那天的漲跌不對（配息不能變成假的下跌）")
 check(hf.clue_table(mk37, dd37, 59, lambda i: mv37[i]) == {}, "資料不到 61 天不能算線索")
@@ -2959,17 +3020,16 @@ for D37 in dd37[30:]:                                            # 1108 在第 3
 for D37 in dd37[31:]:
     odd37.days[D37]["s"]["1108"][6] *= 2
 ot37 = hf.clue_table(odd37, dd37, 63, lambda i: hf.day_moves(odd37, dd37, i))
-K37 = {k: i for i, k in enumerate(hf.KEYS)}
 check(not {"1101", "1102", "1103"} & set(ot37) and "1104" in ot37 and ot37["1104"][K37["risk60"]] is None and ot37["1104"][K37["mom10"]] is not None,
       "成交不到 500 張、不到 10 元、最近 21 天停過的股票不能買；更早停過的股票，算不出來的線索要留空")
 check(ot37["1108"][K37["risk60"]] is None and abs(ot37["1108"][K37["risk20"]] - tb37[63]["1108"][K37["risk20"]]) < 1e-9
       and hf.day_moves(odd37, dd37, 30)["1108"][0] is None, "減資那天的漲跌不能算進線索")
 # 名次分數：同分取平均、算不出來的在正中間、平均 0
-rk37 = hf.rank_scores({f"{k}": [0.0 if j else (None if k == 3 else float(k // 2)) for j in range(30)] for k in range(24)})
+rk37 = hf.rank_scores({f"{k}": [0.0 if j else (None if k == 3 else float(k // 2)) for j in range(N37)] for k in range(24)})
 v37 = [rk37[f"{k}"][0] for k in range(24) if k != 3]
 check(rk37["3"][0] == 0.0 and rk37["0"][0] == rk37["1"][0] == (0.5 / 22 - 0.5) * hf.SQ12 and rk37["2"][0] == (2 / 22 - 0.5) * hf.SQ12 and abs(sum(v37)) < 1e-9
       and all(rk37[f"{k}"][1] == 0 for k in range(24)) and hf.rank([3, 1, 3, 2]) == [2.5, 0, 2.5, 1], f"名次分數不對：{v37[:5]}")
-check(all(x == 0 for r in hf.rank_scores({f"{k}": [float(k)] * 30 for k in range(19)}).values() for x in r), "不到 20 支股票不能排名")
+check(all(x == 0 for r in hf.rank_scores({f"{k}": [float(k)] * N37 for k in range(19)}).values() for x in r), "不到 20 支股票不能排名")
 
 # ---- 離線訓練好的模型檔 ----
 md37 = hf.model_data()
@@ -2977,19 +3037,19 @@ check(md37 and md37["keys"] == hf.KEYS and len(md37["trees"]) == 150 and (ROOT /
 
 
 def tree_ok37(n):
-    return isinstance(n, float) or (isinstance(n, list) and len(n) == 5 and 0 <= n[0] < 30 and abs(n[1]) <= hf.SQ12 / 2 + 0.01 and tree_ok37(n[3]) and tree_ok37(n[4]))
+    return isinstance(n, float) or (isinstance(n, list) and len(n) == 5 and 0 <= n[0] < N37 and abs(n[1]) <= hf.SQ12 / 2 + 0.01 and tree_ok37(n[3]) and tree_ok37(n[4]))
 
 
 check(all(tree_ok37(n) for n in md37["trees"]), "模型檔裡的樹壞掉了")
-x37 = [[round(((i * 37 + k * 11 + i * k * 5) % 347) / 100 - 1.73, 2) for k in range(30)] for i in range(12)]
-GOLD37 = [-0.018293, -0.006088, -0.01416, -0.006916, -0.00019, 0.006743, 0.026607, -0.006467, 0.000756, 0.00873, -0.024524, -0.007372]
+x37 = [[round(((i * 37 + k * 11 + i * k * 5) % 347) / 100 - 1.73, 2) for k in range(N37)] for i in range(12)]
+GOLD37 = [-0.02243, -0.022118, -0.013887, -0.006844, -0.00429, 0.006947, 0.022451, -0.013997, -0.002998, 0.012411, -0.022924, -0.007518]
 s37 = [hf.tree_score(md37["trees"], x) for x in x37]
 check(max(abs(a - b) for a, b in zip(s37, GOLD37)) < 2e-5, f"純 Python 算的分數要跟訓練工具（LightGBM）自己算的一樣：{[round(a - b, 6) for a, b in zip(s37, GOLD37)]}")
 base37 = sum(n[2] for n in md37["trees"])
 check(all(abs(base37 + sum(hf.tree_why(md37["trees"], x)) - s) < 1e-9 for x, s in zip(x37, s37)), "每個線索加減的分數加起來要等於總分")
 ev37 = hf.evidence()
 check(set(ev37["strategies"]) == set(hf.STRAT) and set(ev37["models"]) == set(hf.MODEL) and abs(sum(md37["imp"].values()) - 1) < 0.01
-      and set(md37["shape"]) == set(hf.KEYS) and all(len(md37["lin"][k]["A"]) == 465 for k in hf.LEARNERS), "模型檔裡的十年成績或每天學的起點不齊")
+      and set(md37["shape"]) == set(hf.KEYS) and all(len(md37["lin"][k]["A"]) == N37 * (N37 + 1) // 2 for k in hf.LEARNERS), "模型檔裡的十年成績或每天學的起點不齊")
 g37 = [hf.rank_gain(r) for r in (1, 3, 100, 9999)]
 to37 = ev37["ranks"]["20"]
 check(all(hf.rank_gain(r) == (to37["avg"][i], to37["win"][i]) for i, r in enumerate(to37["to"])) and hf.rank_gain(to37["to"][1] + 1)[1] == to37["win"][2], "名次要對到正確的那一格")
@@ -3001,6 +3061,9 @@ ci37 = hf.clue_info()
 check(len(ci37) == len(hf.FAMILIES) and sorted(c["key"] for f in ci37 for c in f["rows"]) == sorted(hf.KEYS)
       and [f["imp"] for f in ci37] == sorted((f["imp"] for f in ci37), reverse=True) and abs(sum(f["imp"] for f in ci37) - 1) < 0.01, "線索分類不對")
 check(all(hf.reason_text(k, v) and hf.reason_text(k, v) != k for k in hf.KEYS for v in (0.0, 0.031, -0.02, 1.0, 5.0)), "每個線索都要有白話說明")
+check([hf.reason_text(*x) for x in (("m12", 0.3), ("m6", -0.3), ("sea", -0.1), ("sea", 0.05), ("vol12", 0.123), ("h52", -0.01), ("h52", -0.25))]
+      == ["過去一年（不看這個月）漲了 35%", "過去半年（不看這個月）跌了 26%", "去年這個時候跌了 10%", "去年這個時候漲了 5%", "過去一年，每個月的漲跌大約差 12%",
+          "就在過去一年的最高點附近", "比過去一年的最高點低 22%"], "過去一年走勢的白話說明寫錯了")
 
 # ---- 賣法 ----
 check(set(hf.STRAT) == {"rank30", "rank15", "check20", "hold20", "hold40", "hold60", "stop15"} and hf.DEFAULT_STRATEGY == "rank30"
@@ -3027,7 +3090,7 @@ class FakeTWSE37:
     """假的證交所：亂數產生 n 支股票的每日行情、除權除息表、即時行情（不連網）"""
     def __init__(self, start, end, holidays=(), n=40, seed=37):
         rnd = _rnd37.Random(seed)
-        self.days, self.data, self.ex, self.idx = [], {}, {}, {}
+        self.days, self.data, self.ex, self.idx, self.cut, self.par = [], {}, {}, {}, {}, {}
         dd = start
         while dd <= end:
             if dd.weekday() < 5 and hf.ymd(dd) not in holidays:
@@ -3046,7 +3109,7 @@ class FakeTWSE37:
                 h, lo, v = max(o, cl) * 1.004, min(o, cl) * 0.996, int(base[c] * rnd.lognormvariate(0, 0.4))
                 self.data[s][c] = [o, h, lo, cl, v, int(v * (o + h + lo + cl) / 4), cl - pv]
                 price[c] = cl
-        self.calls, self.fail, self.live, self.busy = [], set(), {}, False
+        self.calls, self.fail, self.sick, self.live, self.busy = [], set(), set(), {}, False
 
     def prev(self, day):
         return self.days[self.days.index(day) - 1]
@@ -3064,6 +3127,13 @@ class FakeTWSE37:
         self.data[day][code][6] = None
         self.ex.setdefault(day, {})[code] = [p, p - amount]
 
+    def rebase(self, day, code, f, book):
+        """減資（book = self.cut）或變更股票面額（self.par）：從 day 開始股價乘 f、股數除以 f，證交所會公布恢復買賣的參考價"""
+        p = self.data[self.prev(day)][code][3]
+        self.scale(day, code, f, 1 / f)
+        self.data[day][code][6] = None
+        book.setdefault(day, {})[code] = [p, p * f]
+
     def limit_down(self, day, code):
         p, r = self.data[self.prev(day)][code][3], self.data[day][code]
         k = self.days.index(day)
@@ -3079,6 +3149,8 @@ class FakeTWSE37:
                 raise _ue37.HTTPError(url, 307, "Temporary Redirect", {}, None)
             if any(f in url for f in self.fail):
                 raise OSError("假的連線失敗")
+            if any(f in url for f in self.sick):
+                return {"stat": "系統忙碌中，請稍後再試"}
             q, now = dict(_up37.parse_qsl(_up37.urlparse(url).query)), now_func()
             today = now.strftime("%Y%m%d")
             if "MI_INDEX" in url:
@@ -3095,6 +3167,10 @@ class FakeTWSE37:
                 out = [[f"{int(s[:4]) - 1911}年{s[4:6]}月{s[6:]}日", c, f"測試{c}", f"{p:.4f}", f"{r:.4f}", f"{p - r:.4f}", "息", "", "", "", f"{r:.4f}", ""]
                        for s in sorted(self.ex) if a <= s <= b for c, (p, r) in self.ex[s].items()]
                 return {"stat": "OK", "fields": EX_F, "data": out} if out else {"stat": "很抱歉，沒有符合條件的資料!"}
+            if "TWTAUU" in url or "TWTB8U" in url:                      # 減資、變更股票面額以後恢復買賣的參考價
+                out = [[f"{int(s[:4]) - 1911}/{s[4:6]}/{s[6:]}", c, f"測試{c}", f"{p:.4f}", f"{r:.4f}", "", "", "", ""]
+                       for s, x in sorted((self.cut if "TWTAUU" in url else self.par).items()) if q["startDate"] <= s <= q["endDate"] for c, (p, r) in x.items()]
+                return {"stat": "OK", "fields": CUT_F[:9], "data": out}
             if "getStockInfo" in url:
                 day = today if today in self.data else max(x for x in self.days if x < today)
                 arr = []
@@ -3117,7 +3193,13 @@ _real_http37, _real_sleep37 = hf.HTTP, hf.SLEEP
 TW37 = lambda *a: d.datetime.datetime(*a, tzinfo=hf.TW_TZ)
 made37 = []
 tmp37 = lambda name: made37.append(Path(_tf37.mkdtemp(prefix=f"house37{name}-"))) or made37[-1]
-fake37 = FakeTWSE37(d.datetime.date(2026, 10, 1), d.datetime.date(2027, 8, 31), holidays=("20270101", "20270405"))
+fake37 = FakeTWSE37(d.datetime.date(2025, 12, 1), d.datetime.date(2027, 8, 31), holidays=("20260630", "20270101", "20270405"))
+true37 = {s: {c: r[3] for c, r in x.items()} for s, x in fake37.data.items()}       # 還沒配息、減資的股價：就是含息的走勢，拿來對答案
+fake37.dividend("20260716", fake37.codes[3], round(true37["20260715"][fake37.codes[3]] * 0.06, 2))
+fake37.dividend("20260225", fake37.codes[3], round(true37["20260224"][fake37.codes[3]] * 0.03, 2))
+fake37.rebase("20260511", fake37.codes[5], 1.6, fake37.cut)
+rich37 = max(fake37.codes[6:], key=lambda c: min(true37[s][c] for s in fake37.days if s >= "20260807"))      # 換面額以後股價變小，要挑股價高的
+fake37.rebase("20260810", rich37, 0.25, fake37.par)
 clock37, waits37, cfg37 = {"now": TW37(2027, 3, 15, 9, 0)}, [], {}
 hf.HTTP, hf.SLEEP = fake37.http(lambda: clock37["now"]), waits37.append
 dir37 = tmp37("")
@@ -3132,15 +3214,39 @@ def run37(*a, h=None):
 
 types37 = lambda ev: [e["type"] for e in ev]
 no37 = lambda ev: [e for e in ev if e["type"] != "report"]
-# 第一次打開（星期一早上）：分兩次下載 85 天，查詢間隔 5 秒，還沒抓完不能亂買
+# 第一次打開（星期一早上）：分兩次下載最近 85 天的股價、以前的月底、除權除息和減資，查詢間隔 5 秒，還沒抓完不能亂買
+h37.ensure_state(clock37["now"])
+seen37 = [h37.fetched(clock37["now"])]
 check(run37(2027, 3, 15, 9, 0) == [] and len(fake37.calls) == 60 and h37.missing(clock37["now"]) and not h37.brain["done"]
       and len(waits37) == 59 and set(waits37) == {5.0}, f"第一次一口氣最多查 60 次、每次間隔 5 秒：{len(fake37.calls)} {len(waits37)}")
+seen37.append(h37.fetched(clock37["now"]))
 check(run37(2027, 3, 15, 9, 6) == [] and not h37.missing(clock37["now"]) and len(h37.market.days) == hf.NEED_DAYS and h37.brain["done"] == "20270312"
       and "20270312" in h37.brain["ranks"], f"第二次要抓完並排好名次：{len(h37.market.days)} {h37.brain['done']}")
-exu37 = [u for u in fake37.calls if "TWT49U" in u]
-check(len(exu37) == 1 and "endDate=20270315" in exu37[0] and h37.market.d["ex_from"] < h37.market.dates()[0]
-      and {_up37.urlparse(u).hostname for u in fake37.calls} == {"www.twse.com.tw"} and not any("T86" in u for u in fake37.calls),
-      f"除權除息表一次查完整段、只連證交所：{exu37}")
+seen37.append(h37.fetched(clock37["now"]))
+check(seen37 == [(0, 85, 0, 14), (58, 85, 3, 14), (85, 85, 14, 14)], f"下載進度不對：{seen37}")
+ask37 = lambda t, calls: [dict(_up37.parse_qsl(_up37.urlparse(u).query)) for u in calls if t in u]
+exu37 = sorted((q["startDate"], q["endDate"]) for q in ask37("TWT49U", fake37.calls))
+one37 = [ask37(t, fake37.calls) for t in ("TWTAUU", "TWTB8U")]
+check(len(exu37) == 3 and (exu37[0][0], exu37[-1][1]) == ("20260115", "20270315") and all(b[0] <= a[1] for a, b in zip(exu37, exu37[1:]))
+      and all((hf.to_date(b) - hf.to_date(a)).days <= 160 for a, b in exu37) and (h37.market.d["ex_from"], h37.market.d["ex_upto"]) == ("20260115", "20270315")
+      and [[(q["startDate"], q["endDate"]) for q in x] for x in one37] == [[("20260115", "20270315")]] * 2,
+      f"除權除息表要查到 13 個月以前，一次最多 5 個月、中間不能漏；減資和變更面額各查一次：{exu37} {one37}")
+old37 = sorted(q["date"] for q in ask37("MI_INDEX", fake37.calls) if q["date"] < h37.market.dates()[0])
+check(old37 == ["20260130", "20260227", "20260331", "20260430", "20260529", "20260629", "20260630", "20260731", "20260831", "20260930", "20261030"]
+      and h37.market.d["months"]["202606"] == ["20260629", {c: round(r[3], 4) for c, r in fake37.data["20260629"].items()}] and len(fake37.calls) == 102,
+      f"以前的月底一個月只抓一天（剛好休市就往前一天）：{old37} {len(fake37.calls)}")
+check({_up37.urlparse(u).hostname for u in fake37.calls} == {"www.twse.com.tw"} and not any("T86" in u for u in fake37.calls), "只連證交所")
+# 從頭到尾對一次：下載 → 換算配息、減資、換面額 → 過去一年的線索，跟假市場真正的（含息）走勢一樣
+i37 = h37.market.dates().index("20270312")
+end37 = [max(s for s in fake37.days if s[:6] == hf.months_before("202703", k)) for k in range(1, 14)]
+bad37 = []
+for c, x in h37.table(i37).items():
+    g = [_m37.log(true37["20270312"][c] / true37[s][c]) for s in end37]
+    part = sum(s[:6] == "202703" and s <= "20270312" for s in fake37.days) / 21
+    want = [g[11] - g[0], g[5] - g[0], (1 - part) * (g[12] - g[11]) + part * (g[11] - g[10]), _st37.pstdev(b - a for a, b in zip(g, g[1:]))]
+    bad37 += [(c, k, a, b) for k, a, b in zip(hf.KEYS[30:], x[30:], want) if a is None or abs(a - b) > 1e-4]
+    bad37 += [(c, "h52", x[34], min(g[:12]))] if x[34] is None or x[34] > min(min(g[:12]), 0) + 1e-4 else []
+check(len(h37.table(i37)) >= 38 and {fake37.codes[3], fake37.codes[5], rich37} <= set(h37.table(i37)) and not bad37, f"過去一年的線索跟真正的走勢不一樣（配息、減資或換面額沒有換算好）：{bad37[:3]}")
 check((dir37 / "state.json").exists() and (dir37 / "market.json").exists() and (dir37 / "brain.json").exists(), "沒有存檔")
 n37 = len(fake37.calls)
 check(run37(2027, 3, 15, 10, 1) == [] and len(fake37.calls) == n37, "還沒持股時 10:00 不用做事、不用連網")
@@ -3218,9 +3324,10 @@ check(abs(hf.state_value(s37b) - (1000 + sum(t["pnl"] for t in s37b["trades"])))
 # 指定「抱 20 天」、電腦關很久：第 20 個交易日賣（如果那天還是第 1 名就續抱）；減資不會變成假的漲跌；鎖跌停賣不掉要等下一天
 cfg37["strategy"] = "hold20"
 p37b = dict(h37.state["pos"])
-fake37.scale("20270412", p37b["code"], 2.0, 0.5)                 # 減資：股價變 2 倍、股數變一半（除權除息表沒有它）
-fake37.data["20270412"][p37b["code"]][6] = None
+fake37.rebase("20270412", p37b["code"], 2.0, fake37.cut)         # 減資：股價變 2 倍、股數變一半（除權除息表沒有它）
 ev37b = run37(2027, 4, 13, 9, 30)
+g37b = h37.market.past("20270412")[p37b["code"]][0]
+check(abs(g37b - _m37.log(fake37.data["20270412"][p37b["code"]][3] / 2 / fake37.data["20270331"][p37b["code"]][3])) < 1e-4, f"減資以後，過去一年的走勢要用參考價換算：{g37b}")
 check(abs(h37.state["pos"]["adj"] - 0.5) < 0.03 and abs(no37(ev37b)[-1]["chg"] - no37(ev37b)[-2]["chg"]) < 0.12, f"減資：股數跟著換算，賺賠不會突然變一倍：{h37.state['pos'].get('adj')}")
 due37 = fake37.days[fake37.days.index(p37b["date"]) + 20]
 Q37 = fake37.prev(due37)
@@ -3277,12 +3384,12 @@ for i in range(61, len(DL37) - 20):
     cs = [c for c in X37 if c in y37]
     rr = hf.rank([y37[c] for c in cs])
     t = [(r / (len(cs) - 1) - 0.5) * hf.SQ12 * hf.LEARN_SCALE for r in rr]
-    mx = [_st37.mean(X37[c][k] for c in cs) for k in range(30)]
+    mx = [_st37.mean(X37[c][k] for c in cs) for k in range(N37)]
     for key, hl in (("steady", 5000), ("nimble", 250)):
         f, e, j = 0.5 ** (1 / hl), lin37[key], 0
-        for r in range(30):
+        for r in range(N37):
             e["b"][r] = e["b"][r] * f + _st37.mean((X37[c][r] - mx[r]) * q for c, q in zip(cs, t))
-            for s in range(r, 30):
+            for s in range(r, N37):
                 e["A"][j] = e["A"][j] * f + _st37.mean((X37[c][r] - mx[r]) * (X37[c][s] - mx[s]) for c in cs)
                 j += 1
 for key in ("steady", "nimble"):
@@ -3308,8 +3415,8 @@ why37, raw37 = {}, hL.table(iL37 - 1)
 for k in hf.MODEL:
     hL.brain["champ"] = k
     why37[k] = hL.reasons(PL37, oL37[0])[0]
-one37 = [XL37[oL37[0]][j] * wL37["steady"][j] for j in range(30)]
-jj37 = max(range(30), key=lambda j: one37[j])
+one37 = [XL37[oL37[0]][j] * wL37["steady"][j] for j in range(N37)]
+jj37 = max(range(N37), key=lambda j: one37[j])
 hL.brain["champ"] = "tree"
 check(why37["calm"] == ([hf.reason_text("risk60", raw37[oL37[0]][hf.KEYS.index("risk60")])] if XL37[oL37[0]][hf.KEYS.index("risk60")] < 0 else [])
       and why37["steady"][0] == hf.reason_text(hf.KEYS[jj37], raw37[oL37[0]][jj37]) and why37["tree"] != why37["steady"] and 2 <= len(why37["tree"]) <= 4, f"選股原因要照現在用的學法說：{why37}")
@@ -3329,7 +3436,12 @@ check(oL37[0] not in hL.short_list(PL37, 40) and hL.first_pick(PL37)["code"] == 
       and hL.info(PL37, oL37[0])["flag"], "安全規則擋掉的股票不能買")
 hL.brain["ranks"][PL37]["f"] = fL37
 # 補做的交易不能偷看：D 那天的買進和續抱，只能用前一個交易日收盤後的名次
-wrong37, same37, holds37 = [], 0, 0
+wrong37, same37, holds37, keep37r = [], 0, 0, _cp37.deepcopy(hL.brain["ranks"])
+for D in DL37[-16:]:                                             # 每天的名次故意打亂，用錯天才看得出來
+    hL.memo = {}
+    cL37 = list(hL.order(D))
+    rnd37.shuffle(cL37)
+    hL.brain["ranks"][D]["o"]["tree"] = "".join(cL37)
 for j in range(len(DL37) - 14, len(DL37) - 1):
     D, P = DL37[j], DL37[j - 1]
     hL.memo = {}
@@ -3346,7 +3458,8 @@ for j in range(len(DL37) - 14, len(DL37) - 1):
             holds37 += hL.order(DL37[q - 1]).index(code) != hL.order(e["date"]).index(code)
             if e["info"]["rank"] != hL.order(DL37[q - 1]).index(code) + 1:
                 wrong37.append((e["date"], code, e["info"]["rank"]))
-check(not wrong37 and same37 <= 12 and holds37 >= 10, f"補做的買進、續抱只能用前一個交易日的名次：{wrong37[:3]} {same37} {holds37}")
+check(not wrong37 and same37 <= 4 and holds37 >= 30, f"補做的買進、續抱只能用前一個交易日的名次：{wrong37[:3]} {same37} {holds37}")
+hL.brain["ranks"], hL.memo = keep37r, {}
 # 整天鎖漲停的買不到、整天鎖跌停的賣不掉（補做的交易和假帳戶都一樣）
 hL.memo = {}
 lock37 = {}
@@ -3379,15 +3492,15 @@ else:
     hL.market.ex[midA] = keepA
 hL.memo = {}
 # 每天學的比重：(X'X + 30·I) w = X'y
-AL37, bL37, full37, j = hL.brain["lin"]["steady"]["A"], hL.brain["lin"]["steady"]["b"], [[0.0] * 30 for _ in range(30)], 0
-for r in range(30):
-    for s in range(r, 30):
+AL37, bL37, full37, j = hL.brain["lin"]["steady"]["A"], hL.brain["lin"]["steady"]["b"], [[0.0] * N37 for _ in range(N37)], 0
+for r in range(N37):
+    for s in range(r, N37):
         full37[r][s] = full37[s][r] = AL37[j]
         j += 1
 w37, lin37 = hf.lin_weights(AL37, bL37), json.dumps(hL.brain["lin"])
 hL.learn(iL37)
 check(json.dumps(hL.brain["lin"]) == lin37, "同一天的答案不能學兩次")
-check(max(abs(sum(p * q for p, q in zip(full37[r], w37)) + 30 * w37[r] - bL37[r]) for r in range(30)) < 1e-6, "每天學的比重解錯了")
+check(max(abs(sum(p * q for p, q in zip(full37[r], w37)) + 30 * w37[r] - bL37[r]) for r in range(N37)) < 1e-6, "每天學的比重解錯了")
 # 模型訓練時看過的日子不能算「上線後的成績」（準度、假帳戶都從訓練資料的最後一天以後開始算；更早的日子只拿來補做交易）
 upto37 = md37["upto"]
 md37["upto"] = DL37[-30]
@@ -3415,7 +3528,7 @@ hS.memo = {}
 hS.rank_day(jS + 19)
 check(flag37 == [True, True, False] and hS.brain["ranks"][hS.market.dates()[jS + 19]]["f"] == [], f"安全規則要擋 20 個交易日、大盤一起崩的時候不擋：{flag37}")
 check(b37["lin"]["last"] == D37s[-21] and b37["lin"]["w"]["steady"] != b37["lin"]["w"]["nimble"] != hf.new_lin()["w"]["nimble"]
-      and all(len(x["c"]) == 30 and all(-1 <= v <= 1 for v in x["c"]) for x in b37["clue"].values()), f"每天學的學法要學到 20 個交易日前：{b37['lin']['last']} {D37s[-21]}")
+      and all(len(x["c"]) == N37 and all(-1 <= v <= 1 for v in x["c"]) for x in b37["clue"].values()), f"每天學的學法要學到 20 個交易日前：{b37['lin']['last']} {D37s[-21]}")
 check(len(b37["ranks"]) == hf.RANK_KEEP == len(b37["w"]) == 25 and len(b37["clue"]) <= hf.RANK_KEEP, "舊的名次要清掉，檔案才不會一直變大")
 # 不能偷看：把後面的資料改掉，前面排的名次要一模一樣
 cut37 = hf.HouseFund(tmp37("c"))
@@ -3431,7 +3544,7 @@ check(sizes37["brain.json"] < 600 and sizes37["state.json"] < 400, f"存檔太�
 
 # ---- 重新開機、天天開、隔很久才開：學到的東西、假帳戶、交易都要一樣 ----
 cfg37.clear()
-fake37b = FakeTWSE37(d.datetime.date(2026, 10, 1), d.datetime.date(2027, 6, 30), holidays=("20270101", "20270405"), seed=38)
+fake37b = FakeTWSE37(d.datetime.date(2025, 12, 1), d.datetime.date(2027, 6, 30), holidays=("20270101", "20270405"), seed=38)
 hf.HTTP = fake37b.http(lambda: clock37["now"])
 hA = hf.HouseFund(tmp37("d"))
 for m in (0, 6):
@@ -3507,10 +3620,45 @@ for h in (1, 2, 3):
     run37(2027, 5, 3, 9, 20 + 6 * h, h=hC)
 check(not hC.missing(clock37["now"]) and hC.brain["done"] == "20270430" and hf.Market({"v": 1, "pace": {"gap": 5.2, "until": 0, "hits": 0, "ok": 39}}).went_ok() is None, "最後要抓完")
 
+# ---- 從 v1.37 升級（舊的模型沒有「過去一年的走勢」）：錢、股票、紀錄留著，只要補抓以前的月底，換過學法的紀錄留著 ----
+dirV = tmp37("v")
+_sh37.copytree(hC.dir, dirV, dirs_exist_ok=True)
+bV, mV = json.loads((dirV / "brain.json").read_text(encoding="utf-8")), _js37(hC)
+bV.update(v=5, hist=[{"date": "20270401", "kind": "model", "from": "tree", "to": "mix", "gain": 0.006, "n": 70}])
+for k in ("months", "cut", "cut_from", "cut_upto", "par", "par_from", "par_upto"):
+    del mV[k]
+mV["ex_from"] = hf.ymd(hf.to_date(min(mV["days"])) - d.datetime.timedelta(days=30))
+mV["ex"] = {E: x for E, x in mV["ex"].items() if E >= mV["ex_from"]}
+(dirV / "brain.json").write_text(json.dumps(bV), encoding="utf-8")
+(dirV / "market.json").write_text(json.dumps(mV), encoding="utf-8")
+fake37b.calls.clear()
+hV = hf.HouseFund(dirV)
+check(hV.brain["v"] == hf.MODEL_V == 6 and hV.brain["hist"] == bV["hist"] and hV.brain["done"] == "" and hV.state["cash"] == hC.state["cash"] and len(hV.market.days) == len(hC.market.days)
+      and hV.study_days(TW37(2027, 5, 3, 9, 50)) == [], "從 v1.37 升級：存檔不能不見，以前的月底還沒抓好不能先排名次")
+evV37 = run37(2027, 5, 3, 9, 50, h=hV)
+check(types37(evV37)[:1] == ["upgrade"] and len(fake37b.calls) <= 18 and not any(q["date"] >= min(mV["days"]) for q in ask37("MI_INDEX", fake37b.calls)) and hV.brain["done"] == "20270430"
+      and hV.order("20270430") == hC.order("20270430"), f"升級後只要補抓以前的月底和除權息，就能排出一樣的名次：{types37(evV37)} {len(fake37b.calls)}")
+# 以前的月底、減資表一直抓不到：試 3 次就不等了（當作不知道），抓到以後再用
+hN = hf.HouseFund(tmp37("n"))
+fake37b.fail, fake37b.sick = {"TWTB8U", "date=20260430"}, {"TWTAUU"}      # 一個月底和換面額連不上，減資表回答「系統忙碌」
+for m in (0, 6, 12, 22):
+    run37(2027, 5, 3, 9, m, h=hN)
+check(not hN.missing(clock37["now"]) and hN.brain["done"] == "" and hN.fetched(clock37["now"])[2:] == (13, 14), f"以前的月底還沒抓到，先等一下再排名次：{hN.brain['done']} {hN.fetched(clock37['now'])}")
+run37(2027, 5, 3, 9, 38, h=hN)
+tN37 = hN.table(hN.market.dates().index("20270430"))
+yN37 = lambda t: [sum(x[j] is None for x in t.values()) for j in range(30, 35)]
+check(hN.brain["done"] == "20270430" and yN37(tN37) == [len(tN37)] * 5 and yN37(hN.table(hN.market.dates().index("20270427"))) == [len(tN37)] * 5
+      and {k: v[1] for k, v in hN.market.d["tries"].items()} == {"month:20260430": 3, "cut": 3, "par": 3} and hN.market.d["cut_upto"] == "", f"一直抓不到不能卡住：{hN.brain['done']} {yN37(tN37)} {hN.market.d['tries']}")
+check(types37(run37(2027, 5, 3, 11, 1, h=hN)) == ["buy"], "少了幾個線索，照樣用其他線索排名次、買股票")
+fake37b.fail, fake37b.sick = set(), set()
+run37(2027, 5, 3, 15, 0, h=hN)
+check(hN.brain["done"] == "20270503" and hN.fetched(clock37["now"])[2:] == (14, 14) and yN37(hN.table(hN.market.dates().index("20270503"))) == [0] * 5 and hN.market.d["par_upto"] == hN.market.d["cut_upto"] == "20270503"
+      and not {"par", "cut", "month:20260430"} & set(hN.market.d["tries"]), f"恢復以後要抓下來用：{hN.fetched(clock37['now'])} {hN.market.d['tries']}")
+
 # ---- 資料還沒好：11:00 不亂買；找不到模型檔：暫停、不能弄壞存檔 ----
 hG = hf.HouseFund(tmp37("g"))
 run37(2027, 5, 3, 11, 0, h=hG)
-check(hG.state["last_day"] == "20270502" and hG.state["pos"] is None and not hG.trade_due(clock37["now"]) and hG.view["_market_days"] < 61, "資料還沒下載完不能買")
+check(hG.state["last_day"] == "20270502" and hG.state["pos"] is None and not hG.trade_due(clock37["now"]) and len(hG.market.days) < 61, "資料還沒下載完不能買")
 hf._MODEL_CACHE[str(hf.MODEL_PATH)] = None
 hM = hf.HouseFund(hC.dir)
 before37 = json.dumps(hM.brain, sort_keys=True), json.dumps(hM.state, sort_keys=True)
@@ -3563,7 +3711,8 @@ check(review37({"nimble": 0.12}) == [], "只有最近幾個月比較準（合起
 e37 = review37({"nimble": 0.50, "tree": 0.05})
 check(e37 == [("model", "tree", "nimble")] and bR["champ"] == "nimble" == hR.champ() and bR["champ_since"] == "20270508" and bR["hist"][-1]["kind"] == "model",
       f"合起來明顯比較準就要換：{e37} {bR['check']}")
-check(review37({"nimble": 0.90, "tree": -0.90}, n=59) == [] and bR["check"]["model"]["gain"] > 0.02 and review37({"nimble": 0.90, "tree": -0.90}, n=60) == [("model", "tree", "nimble")],
+far37 = {"nimble": 0.90, "tree": -0.90, "mix": -0.90}
+check(review37(far37, n=59) == [] and bR["check"]["model"]["gain"] > 0.02 and review37(far37, n=60) == [("model", "tree", "nimble")],
       f"上線不到 60 個交易日不能換（差再多也不行）：{bR['check']}")
 e37 = review37(paper={"check20": 0.12, "rank30": 0.0})
 check(e37 == [("strategy", "rank30", "check20")] and hR.active()["key"] == "check20" and abs(bR["hist"][-1]["gain"] - bR["check"]["strategy"]["gain"]) < 1e-12,
@@ -3583,8 +3732,8 @@ mkt37 = json.loads((base37 / "market.json").read_text(encoding="utf-8"))
 mkt37["days"] = {D: x for D, x in mkt37["days"].items() if D <= "20270430"}
 for x in mkt37["days"].values():
     x["i"] = {"1101": [1, 2]}                                    # 舊版存的三大法人
-for k in ("ex", "ex_from", "ex_upto", "pace"):
-    mkt37.pop(k, None)                                           # 舊版沒有除權除息表
+for k in ("ex", "ex_from", "ex_upto", "pace", "months", "cut", "cut_from", "cut_upto", "par", "par_from", "par_upto"):
+    mkt37.pop(k, None)                                           # 舊版沒有除權除息表、以前的月底
 (base37 / "market.json").write_text(json.dumps(mkt37), encoding="utf-8")
 last37 = max(mkt37["days"])
 rank37 = hf.HouseFund(hC.dir).order(last37)
@@ -3799,12 +3948,12 @@ for cls37 in (d.HouseDialog, d.ReportDialog, d.ClueDialog, d.StrategyDialog, d.M
     if cls37 is d.HouseDialog:
         check("賣法：「前 3 成就續抱」" in t_ and "學法：「老師傅」" in t_ and rank37[0] in t_ and "看是" in t_ and "正在下載" not in t_, f"買房基金要顯示賣法、學法、手上的股票：{t_}")
     if cls37 is d.ModelDialog:
-        check(t_.count("它沒學過的 2001～2014 年：準度 6.1 分") == 1, f"老師傅要寫沒學過的年份準不準：{t_}")
+        check(t_.count(f"它沒學過的 2001～2014 年：準度 {new37['ic'] * 100:.1f} 分") == 1, f"老師傅要寫沒學過的年份準不準：{t_}")
     if cls37 is d.StrategyDialog:
-        check(t_.count("<br>模型沒學過的 2001～2014 年：每個月") == 7 and "十年歷史偏樂觀" in t_ and "每個月只有 +0.5%（十年歷史 +1.6%）" in t_ and "跌掉大約 72%" in t_, f"7 種賣法都要寫沒學過的年份賺多少：{t_}")
+        check(t_.count("<br>模型沒學過的 2001～2014 年：每個月") == 7 and "十年歷史偏樂觀" in t_ and f"每個月只有 {new37['strategies']['rank30'] * 100:+.1f}%（十年歷史 {ev37['strategies']['rank30']['month'] * 100:+.1f}%）" in t_ and "跌掉大約 72%" in t_, f"7 種賣法都要寫沒學過的年份賺多少：{t_}")
         check("★現在用" in t_ and "以後不一定一樣" in t_ and "大盤每個月" in t_ and "不算股息" in t_ and all(html_ in t_ for html_ in ("前 15% 才續抱", "抱 60 天", "賠超過")), "賣法比較要標出現在用哪一個、寫清楚是模擬的")
     if cls37 is d.ClueDialog:
-        check(all(f[1] in t_ for f in hf.FEATURES) and all(f[1] in t_ for f in hf.FAMILIES) and "越小越加分" in t_ and "150 棵" in t_, "線索要列出 30 個和每一類佔多少")
+        check(all(f[1] in t_ for f in hf.FEATURES) and all(f[1] in t_ for f in hf.FAMILIES) and "越小越加分" in t_ and "150 棵" in t_, "線索要列出 35 個和每一類佔多少")
     w37.close()
 real37, hf.old_exam = hf.old_exam, lambda: {}                    # 換了新模型、還沒重考：不能寫舊模型的成績，視窗也要打得開
 for w37 in (d.PickCard(pet, buy37), d.StrategyDialog(pet), d.ModelDialog(pet)):
@@ -3817,13 +3966,14 @@ bar37 = d.HouseBar(5000)
 bar37.resize(380, 46)
 check(not bar37.grab().isNull(), "進度條畫不出來")
 # 還沒有存檔、還在下載、找不到模型檔
-days37 = pet.house.market.d["days"]
-for v37, n37 in ((None, 0), (None, 41), (hf.blank_view(), 70), (None, len(days37))):      # 第一次下載：寫的天數是即時的（背景還沒存檔也看得到）；還沒排過名次以前都算還沒好
-    pet.house.view, pet.house.market.d["days"] = v37, dict(list(days37.items())[:n37])
+days37, mon37 = pet.house.market.d["days"], pet.house.market.d["months"]
+for v37, n37 in ((None, 0), (None, 41), (hf.blank_view(), 70), (None, len(days37))):      # 第一次下載：進度是即時的（背景還沒存檔也看得到）；還沒排過名次以前都算還沒好
+    pet.house.view, pet.house.market.d["days"], pet.house.market.d["months"] = v37, dict(list(days37.items())[:n37]), {}
+    got37 = pet.house.fetched(d.datetime.datetime.now(d.TW_TZ))
     w37 = d.HouseDialog(pet)
-    check(f"正在下載證交所的資料：{min(n37, 85)} / 85 天" in txt37(w37), f"第一次要說正在下載、下載到第幾天：{n37} {txt37(w37)}")
+    check(f"正在下載證交所的資料：最近的股價 {min(n37, 85)} / 85 天、以前的月底 {got37[2]} / {got37[3]} 個" in txt37(w37) and got37[3] >= 13, f"第一次要說正在下載、下載到哪裡：{n37} {got37} {txt37(w37)}")
     w37.close()
-pet.house.view, pet.house.market.d["days"] = None, {}
+pet.house.view, pet.house.market.d["days"], pet.house.market.d["months"] = None, {}, mon37
 pace37 = pet.house.market.d["pace"]
 for rest37 in (time.time() + 240, time.time() - 5):                                       # 被證交所擋：要說休息到幾點，不然看起來像卡住
     pet.house.market.d["pace"] = dict(pace37, until=rest37)
@@ -3963,7 +4113,7 @@ check([d.ic_text(x) for x in (None, 0.0312, -0.1, -0.0001, 0.0)] == ["－", "+3.
 def view35(brain):
     b = json.loads(json.dumps(brain))
     b["tot"] = {k: [sum(x for x in hf.ic_series(b)["v"][k] if x is not None), 39, 20] for k in MK35}
-    pet.house.view = hf.add_info(hf.new_state(TW37(2026, 12, 31, 9, 0)), b, None, 90)
+    pet.house.view = hf.add_info(hf.new_state(TW37(2026, 12, 31, 9, 0)), b, None)
     return pet.house.view
 v35 = view35(gap35)
 theme35 = d.S.get("ui_theme", "adventure")
@@ -4196,6 +4346,12 @@ a37 = tool37.parse_chart(chart37([99, 100, 96, None, 97], [101, 102, 98, None, 9
 check(list(a37) == ["20260601", "20260602", "20260603"] and a37["20260603"] == [96, 98, 94, 97, 3000, 97], f"Yahoo 的日期要用台灣時間、沒有成交的日子不要：{a37}")
 b37 = tool37.parse_chart(chart37([50] * 5, [50.0] * 5, [51] * 5, [52] * 5, [10] * 5, [52] * 5))
 check(b37["20260601"][1:3] == [52, 50], f"最高、最低要包含開盤和收盤：{b37['20260601']}")
+sp37 = chart37([50] * 5, [51] * 5, [49] * 5, [50] * 5, [1000] * 5, [50] * 5)
+sp37["chart"]["result"][0]["events"] = {"splits": {"1": {"date": ts37[2], "numerator": 1050.0, "denominator": 1000.0}, "2": {"date": ts37[4], "numerator": 2.0, "denominator": 1.0},
+                                                   "3": {"date": ts37[1], "numerator": 0, "denominator": 1.0}}}
+sp37 = tool37.parse_chart(sp37)
+check([[round(x, 6) for x in sp37[k]] for k in sorted(sp37)[1:]] == [[105, 107.1, 102.9, 105, 476, 50], [100, 102, 98, 100, 500, 50], [100, 102, 98, 100, 500, 50], [50, 51, 49, 50, 1000, 50]],
+      f"配股、分割以前的股價要換回當時真正的股價和股數（還原收盤價不變）：{sp37}")
 i37 = tool37.parse_chart(chart37([0] * 5, [0] * 5, [0] * 5, [100, 110, None, 121, 121], [None] * 5, [100, 110, None, 121, 121]), index=True)
 check(sorted(i37) == ["20260601", "20260602", "20260604", "20260605"], "大盤指數沒有成交量也要留著")
 p37 = tool37.pet_days({"1111": a37, "2222": b37}, i37)
@@ -4204,6 +4360,14 @@ m37 = hf.day_moves(mk37, mk37.dates(), 2)
 check(mk37.dates() == ["20260601", "20260602", "20260603", "20260604", "20260605"] and [p37[k]["idx"] for k in mk37.dates()] == [100, 110, 110, 121, 121], "大盤缺一天要沿用前一天")
 check(abs(m37["1111"][0] - (97 / 95 - 1)) < 1e-9 and abs(m37["1111"][2] - 95) < 1e-9, f"除息那天的漲跌要含息（跟參考價 95 比）：{m37['1111']}")
 check(p37["20260601"]["s"]["1111"][6] is None and abs(p37["20260602"]["s"]["1111"][5] - (102 + 99 + 100) / 3 * 2000) < 1e-6, "第一天沒有漲跌；成交金額用（高＋低＋收）÷3 估計")
+# 「過去一年的走勢」用的資料：月底收盤價（缺資料就用那個月最後一次成交）、除息和分割換算、不正常的跳動當成沒有漲跌
+o37 = tool37.parse_chart(chart37([50, 50, 20, 21, 21], [50, 50, 20, 21, 21], [50, 50, 20, 21, 21], [50, 50, 20, 21, 21], [9] * 5, [50, 50, 20, 21, 21]))
+raw37 = {"1111": a37, "2222": b37, "3333": o37, "4444": sp37}
+mo37, ev37t = tool37.pet_months(raw37, tool37.pet_days(raw37, i37))
+check(mo37 == {"202606": ["20260605", {"1111": 97, "2222": 52, "3333": 21, "4444": 50}]}, f"月底的收盤價不對：{mo37}")
+check({(D, c): [round(x, 4) for x in v] for D, x_ in ev37t.items() for c, v in x_.items()}
+      == {("20260603", "1111"): [100, 95], ("20260603", "3333"): [50, 20], ("20260603", "4444"): [105, 100], ("20260605", "4444"): [100, 50]}, f"配息、分割、不正常的跳動要換算成參考價：{ev37t}")
+check(tool37.DATA_FROM == hf.months_before(f"{tool37.FIRST}0101", hf.MONTHS_BACK) + "01", "股價要從開始學的 13 個月以前抓")
 leaf37 = lambda v, n: {"leaf_value": v, "leaf_count": n}
 tree37, n37 = tool37.pack_tree({"split_feature": 2, "threshold": 1.0000000180025095e-35, "left_child": leaf37(-0.1, 30),
                                 "right_child": {"split_feature": 0, "threshold": 0.12345678, "left_child": leaf37(0.2, 60), "right_child": leaf37(0.5, 10)}})

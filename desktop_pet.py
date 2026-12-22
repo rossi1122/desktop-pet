@@ -6559,7 +6559,7 @@ def draw_fallback(p: QPainter, frame: int):
 HOUSE_DIR = APP_DIR / "house_fund"                 # 遊戲存檔（只放本機，不會 commit、更新也不會蓋掉）
 HOUSE_UP, HOUSE_DOWN, HOUSE_FLAT = "#D6303A", "#1E9A4A", "#777777"     # 跟台股一樣：紅漲綠跌
 HOUSE_NOTE = "模擬交易遊戲（遊戲幣），不會真的下單，也不是投資建議｜資料來源：臺灣證券交易所"
-HOUSE_LOAD = "第一次要下載 4 個月的股價，大約 10 分鐘；證交所忙的話會自己放慢，可能要半小時"
+HOUSE_LOAD = "第一次大約 10 分鐘；證交所忙的話會自己放慢，可能要半小時"
 HOUSE_WHY = {"nodata": "證交所的資料還在下載，今天先休息",
              "money": "錢不夠買任何候選股票的 1 股，今天先休息",
              "noquote": "看好的股票都買不到（漲停或沒有報價），今天先休息",
@@ -6591,9 +6591,9 @@ def house_value(v):
 
 
 def house_view(pet):
-    """買房基金的畫面資料；還沒有存檔的時候用空白的。下載到第幾天是即時的（第一次下載要好幾分鐘，中間不會存檔）"""
-    v = pet.house.view or house_fund.blank_view(datetime.datetime.now(TW_TZ))
-    return dict(v, _market_days=len(pet.house.market.days))
+    """買房基金的畫面資料；還沒有存檔的時候用空白的。下載進度是即時的（第一次下載要好幾分鐘，中間不會存檔）"""
+    now = datetime.datetime.now(TW_TZ)
+    return dict(pet.house.view or house_fund.blank_view(now), _fetched=pet.house.fetched(now))
 
 
 def hold_now(v):
@@ -7290,7 +7290,7 @@ class HouseDialog(MovableCard):
             info.append(HOUSE_NO_MODEL)
         elif not v["_ranked"]:                                  # 全部下載完、排過一次名次才算準備好
             rest = pet.house.market.d["pace"]["until"]
-            info.append(f"正在下載證交所的資料：{min(v['_market_days'], house_fund.NEED_DAYS)} / {house_fund.NEED_DAYS} 天（{HOUSE_LOAD}）…"
+            info.append("正在下載證交所的資料：最近的股價 {} / {} 天、以前的月底 {} / {} 個".format(*v["_fetched"]) + f"（{HOUSE_LOAD}）…"
                         + (f"<br>證交所說查太快了，先休息到 {datetime.datetime.fromtimestamp(rest, TW_TZ):%H:%M} 再繼續" if rest > time.time() else ""))
         if not S["house_enabled"]:
             info.append("買房基金遊戲目前關著：右鍵 → 寵物買房基金 → 打開遊戲")
@@ -7376,7 +7376,7 @@ class ReportDialog(MovableCard):
 
 
 class ClueDialog(MovableCard):
-    """模型看什麼挑股票：30 個線索，每一類佔多少、越大越加分還是越小越加分"""
+    """模型看什麼挑股票：35 個線索，每一類佔多少、越大越加分還是越小越加分"""
     HOW = {"越大越加分": "↑ ", "越小越加分": "↓ "}
 
     def __init__(self, pet):
@@ -7410,7 +7410,7 @@ class ClueDialog(MovableCard):
             f"這是「{model_name('tree')}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票），"
             f"{len(md['trees'])} 棵小決策樹。佔幾 % = 分股票的時候這個線索用了多少。<br>"
             "每個線索先換成「當天在所有股票裡排第幾」，樹會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
-            "全部只用證交所的每日收盤行情算，而且只用前一個交易日以前的資料。" if md else HOUSE_NO_MODEL), 12))
+            "全部只用證交所的資料算（股價、除權息、減資），而且只用前一個交易日以前的。" if md else HOUSE_NO_MODEL), 12))
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
         mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
@@ -8598,7 +8598,7 @@ class Pet(QWidget):
             elif t == "closed":
                 self.speak("今天股市休市，買房基金也休息一天～", 8)
             elif t == "upgrade":
-                self.speak("買房基金換新模型了：用 11 年的真實股價訓練，挑股票更準，抱比較久。錢和手上的股票都留著\n點我看", 20,
+                self.speak("買房基金換新模型了：現在還會看每支股票過去一年的走勢，排名更準。錢和手上的股票都留著\n點我看", 20,
                            on_click=lambda: show_dialog(ModelDialog(self)))
             elif t == "restart":
                 self.speak(("買房基金換成新玩法（寵物自己決定什麼時候賣），進度歸零，從 1,000 元重新開始！"

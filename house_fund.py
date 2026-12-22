@@ -11,9 +11,11 @@
   - 賠光（剩不到 100 元）→ 直接開始下一輪，模型學到的東西留著
   - 每週末復盤報告
 
-模型（v1.37 換新，用 2015～2026 年上市股票的真實股價檢驗過，見 docs/HOUSE_FUND_RESEARCH.md）：
-  - 30 個線索：波動、有沒有暴漲暴跌過、漲勢順不順、成交熱不熱絡、跟大盤的連動、現在的位置、隔夜跳空。
-    全部只用前一個交易日以前的證交所每日收盤行情算，換成「當天在所有股票裡的排名」
+模型（用 2015～2026 年上市股票的真實股價訓練，檢驗的方法和成績見 docs/HOUSE_FUND_RESEARCH.md）：
+  - 30 個看最近三個月的線索：波動、有沒有暴漲暴跌過、漲勢順不順、成交熱不熱絡、跟大盤的連動、現在的位置、隔夜跳空
+  - 5 個看過去一年走勢的線索（v1.38 加的）：一年和半年的漲幅、去年這個時候的漲跌、每個月的起伏、離一年最高點多遠。
+    只要過去 13 個月底的收盤價，配息、減資、換面額都換算好
+  - 全部只用前一個交易日以前的證交所資料算，換成「當天在所有股票裡的排名」
   - 「老師傅」= 150 棵小決策樹，用 11 年資料離線訓練好，放在 house_model.json（訓練方法在 docs/HOUSE_FUND_RESEARCH.md）
   - 另外 5 種學法陪著比（每天更新的 2 種、合議、2 種對照），每天記錄誰預測得準
   - 賣法有 7 種，預設「先抱滿 20 天，之後掉出前 3 成才賣」；7 種都有假帳戶每天跟著真的股價買賣
@@ -21,7 +23,7 @@
     只看最近幾個月的成績就換，十年檢驗下來反而比較差（v1.32～v1.36 的做法）
   - 安全規則：平常日子只有它自己跌停過的股票不買，手上的也賣掉
 
-資料只用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表）、mis.twse.com.tw（即時行情）。
+資料只用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表、減資和變更面額的參考價）、mis.twse.com.tw（即時行情）。
 這是遊戲：不連券商、不會真的下單，也不是投資建議。
 """
 import copy
@@ -45,6 +47,9 @@ MI_URLS = ("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={date}&typ
            "https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date={date}&type=ALLBUT0999")
 EX_URLS = ("https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={start}&endDate={end}&response=json",
            "https://www.twse.com.tw/exchangeReport/TWT49U?response=json&strDate={start}&endDate={end}")
+CUT_URLS = ("https://www.twse.com.tw/rwd/zh/reducation/TWTAUU?startDate={start}&endDate={end}&response=json",)     # 減資以後恢復買賣的參考價
+PAR_URLS = ("https://www.twse.com.tw/rwd/zh/change/TWTB8U?startDate={start}&endDate={end}&response=json",)         # 變更股票面額以後恢復買賣的參考價
+TABLE_URLS = {"ex": EX_URLS, "old_ex": EX_URLS, "cut": CUT_URLS, "par": PAR_URLS}       # 一次查一段日期的表
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ch}&json=1&delay=0"
 MIS_REFERER = "https://mis.twse.com.tw/stock/index.jsp"
 
@@ -55,13 +60,15 @@ FEE_RATE = 0.001425               # 手續費（打折前）
 TAX_RATE = 0.003                  # 證券交易稅（賣出時收；不是當沖，所以是 0.3%）
 DEFAULT_CFG = {"discount": 0.6, "fee_min": 1, "slip": 0.001, "margin": 1.0, "strategy": "auto"}
 STATE_V = 2                       # 遊戲存檔（v1.29 的舊存檔會封存，歸零重新開始）
-MODEL_V = 5                       # v1.37 的模型：house_model.json 和 brain.json
+MODEL_V = 6                       # 模型的版本：house_model.json 和 brain.json（5 = v1.37，沒有「過去一年的走勢」）
 
 KEEP_DAYS = 130                   # 電腦裡留幾個交易日的全市場資料
 NEED_DAYS = 85                    # 第一次下載幾個交易日：算線索 61 天＋等 20 天的答案＋幾天預備
 FETCH_SPAN = 220                  # 最多往回找幾天（130 個交易日＋過年等連假）
 HISTORY_NEED = 61                 # 算線索要 61 個交易日
 RECENT_NEED = 21                  # 而且最近 21 個交易日每天都要有成交
+MONTHS_BACK = 13                  # 「過去一年的走勢」要看以前 13 個月底的收盤價
+OLD_KEEP_DAYS = 600               # 月底、休市日、除權除息留幾天（最早要算線索的日子大約 100 天前，再往回 13 個月）
 MIN_PRICE = 10
 MIN_VOLUME = 500_000              # 成交量至少 500 張，零股才比較買得到、賣得掉
 MOVE_MAX = 0.115                  # 一天漲跌超過 11.5%：不是正常漲跌（減資、分割、剛上市），不算
@@ -74,6 +81,8 @@ BLOCK_WAIT = 5 * 60               # 被擋先停 5 分鐘再繼續；連續被�
 SPEED_UP_AFTER = 40               # 連續這麼多次都很順，再稍微快一點
 RETRY_SEC = 15 * 60
 EX_TIMEOUT = 60                   # 除權除息表一次查 5 個月，證交所要算一陣子（2026-12-22 量到 19 秒），多等一下
+EX_SPAN = 150                     # 所以一次最多往回查 150 天，更早的分幾次查
+GIVE_UP = 3                       # 同一份資料試了 3 次都沒有：先不等它（之後還是會再試）
 SELL_START = 10 * 60
 BUY_START, BUY_END = 11 * 60, 13 * 60 + 25
 MARKET_CLOSE = 13 * 60 + 30
@@ -135,13 +144,19 @@ FEATURES = [
     ("close5", "最近一週收高還收低", "place", "最近 5 天的收盤價在當天高低價之間的位置"),
     ("risk", "10 天的波動", "calm", "最近 10 天，每天漲跌的幅度"),
     ("limdn", "昨天跌停", "jump", "昨天是不是跌停"),
+    # 下面 5 個看過去一年：只用以前 13 個月底的收盤價（long_clues）
+    ("m12", "過去一年的漲幅", "year", "一年前的月底到上個月底漲了多少，不看這個月（漲太多和跌太多的，之後都比較差）"),
+    ("m6", "過去半年的漲幅", "year", "半年前的月底到上個月底漲了多少，不看這個月"),
+    ("sea", "去年這個時候的漲跌", "year", "去年同一段時間漲了多少（去年這時候大漲過的，之後比較差）"),
+    ("vol12", "每個月的起伏", "year", "過去 12 個月，每個月的漲跌差多少（越穩的，之後越好）"),
+    ("h52", "離一年最高點多遠", "year", "現在比過去一年的最高點低多少（越接近一年高點的，之後越強）"),
 ]
 KEYS = [f[0] for f in FEATURES]
 NAMES = {f[0]: f[1] for f in FEATURES}
 FAMILY = {f[0]: f[2] for f in FEATURES}
 DESC = {f[0]: f[3] for f in FEATURES}
 FAMILIES = [("calm", "走得穩不穩（波動）"), ("jump", "有沒有暴漲暴跌過"), ("trend", "漲勢順不順"), ("volume", "成交熱不熱絡"),
-            ("market", "跟大盤的連動"), ("place", "現在的位置"), ("night", "隔夜跳空")]
+            ("market", "跟大盤的連動"), ("place", "現在的位置"), ("night", "隔夜跳空"), ("year", "過去一年的走勢")]
 SQ12 = math.sqrt(12)                # 名次換成「平均 0、標準差 1」的分數
 WEEKDAY = "一二三四五六日"
 
@@ -160,6 +175,12 @@ def prev_weekday(d):
     while d.weekday() >= 5:
         d -= datetime.timedelta(days=1)
     return d
+
+
+def months_before(day, n):
+    """那天（或那個月）往前 n 個月：20261222 往前 1 個月 = 202611"""
+    k = int(day[:4]) * 12 + int(day[4:6]) - 1 - n
+    return f"{k // 12}{k % 12 + 1:02d}"
 
 
 def week_monday(d):
@@ -369,8 +390,8 @@ def parse_mis(js):
 
 
 def roc_date(text):
-    """'115年12月23日' → '20261223'；看不懂回傳 None"""
-    m = re.match(r"\s*(\d{2,3})年(\d{1,2})月(\d{1,2})日", str(text or ""))
+    """'115年12月23日' 或 '115/12/23' → '20261223'；看不懂回傳 None"""
+    m = re.match(r"\s*(\d{2,3})[年/](\d{1,2})[月/](\d{1,2})", str(text or ""))
     return f"{int(m[1]) + 1911:04d}{int(m[2]):02d}{int(m[3]):02d}" if m else None
 
 
@@ -399,6 +420,29 @@ def parse_ex(js):
     return out
 
 
+def parse_cut(js):
+    """減資、變更面額以後恢復買賣的參考價 → {恢復買賣那天: {代號: [停止買賣前的收盤價, 參考價]}}（只留 4 位數的個股）；讀不到回傳 None"""
+    if not isinstance(js, dict):
+        return None
+    if js.get("stat") != "OK":
+        return {} if "沒有符合" in str(js.get("stat") or "") else None
+    fields, data = find_table(js, ("股票代號", "恢復買賣參考價"))
+    if not fields:
+        return None if js.get("data") else {}
+    idt, ic, ip, ir = _col(fields, "恢復買賣日期"), _col(fields, "股票代號"), _col(fields, "停止買賣前收盤價格"), _col(fields, "恢復買賣參考價")
+    if None in (idt, ic, ip, ir):
+        return None
+    out = {}
+    for row in data:
+        try:
+            day, code, prev, ref = roc_date(row[idt]), str(row[ic]).strip(), num(row[ip]), num(row[ir])
+        except (IndexError, TypeError):
+            continue
+        if day and len(code) == 4 and code.isdigit() and code[0] != "0" and prev and ref and prev > 0 and ref > 0:
+            out.setdefault(day, {})[code] = [prev, ref]
+    return out
+
+
 # ---------------- 全市場資料（存在電腦裡）----------------
 class Market:
     def __init__(self, data=None):
@@ -406,6 +450,9 @@ class Market:
         self.d = {"v": 1, "days": d.get("days") or {}, "closed": d.get("closed") or [],
                   "names": d.get("names") or {}, "tries": d.get("tries") or {},
                   "ex": d.get("ex") or {}, "ex_from": d.get("ex_from") or "", "ex_upto": d.get("ex_upto") or "",   # 除權除息表（從哪天查到哪天）
+                  "cut": d.get("cut") or {}, "cut_from": d.get("cut_from") or "", "cut_upto": d.get("cut_upto") or "",      # 減資
+                  "par": d.get("par") or {}, "par_from": d.get("par_from") or "", "par_upto": d.get("par_upto") or "",      # 變更面額
+                  "months": d.get("months") or {},                                                                 # 以前的月底 {年月: [日期, {代號: 收盤價}]}
                   "pace": d.get("pace") or {"gap": REQUEST_GAP, "until": 0, "hits": 0, "ok": 0}}
         for x in self.d["days"].values():
             x.pop("i", None)                              # v1.36 以前存的三大法人：新模型不用了
@@ -443,7 +490,51 @@ class Market:
         joined = self.d["ex_upto"] and start <= self.d["ex_upto"] and end >= self.d["ex_from"]
         self.d["ex_from"] = min(start, self.d["ex_from"]) if joined else start
         self.d["ex_upto"] = max(end, self.d["ex_upto"]) if joined else end
-        self.d["tries"].pop("ex", None)
+
+    def set_cuts(self, kind, table, start, end):
+        """減資（cut）、變更面額（par）：一年只有幾十筆，每次都整段重查，直接換掉"""
+        self.d[kind], self.d[kind + "_from"], self.d[kind + "_upto"] = table, start, end
+
+    def month_end(self, ym):
+        """ym 那個月最後一個交易日 → (日期, {代號: 收盤價})；還沒有那天的資料 → (要去查哪一天, None)"""
+        if ym in self.d["months"]:
+            return tuple(self.d["months"][ym])
+        d = to_date(months_before(ym, -1) + "01")
+        while True:                                       # 從那個月最後一個平日往回找：休市的跳過
+            d = prev_weekday(d)
+            s = ymd(d)
+            if s[:6] != ym:
+                return "", None
+            x = self.days.get(s)
+            if x:
+                return s, {c: r[3] for c, r in x["s"].items()}
+            if s not in self.d["closed"]:
+                return s, None
+
+    def add_month(self, day, parsed):
+        """很久以前的月底：只留收盤價"""
+        self.d["months"][day[:6]] = [day, {c: r[3] for c, r in parsed["s"].items()}]
+
+    def past(self, P):
+        """P 那天的收盤價，比以前第 1～13 個月底高多少（對數；中間的配息、配股、減資、換面額都換算好）→ {代號: 13 個數字}。
+        那個月底沒有成交、還沒上市、或那天的資料沒抓到 = None"""
+        ends = [self.month_end(months_before(P, k)) for k in range(1, MONTHS_BACK + 1)]
+        first, events = min((day for day, px in ends if px), default="9"), {}
+        for k in ("ex", "cut", "par"):
+            for E, rows in self.d[k].items():
+                if first < E <= P:
+                    for c, (a, b) in rows.items():
+                        events.setdefault(c, []).append((E, math.log(a / b)))
+        out = {}
+        for c, r in self.days[P]["s"].items():
+            now, todo, g = math.log(r[3]), sorted(events.get(c, ())), []
+            for day, px in ends:
+                old = px.get(c) if px else None
+                while old and todo and todo[-1][0] > day:
+                    now += todo.pop()[1]                                # 那個月底以後的配息、減資
+                g.append(now - math.log(old) if old else None)
+            out[c] = g
+        return out
 
     def dividend(self, code, after, upto):
         """after 那天收盤還抱著、upto 那天（含）以前除權息：每 1 股一共配多少錢（配股照當時的股價換成錢）"""
@@ -472,15 +563,20 @@ class Market:
 
     def trim(self):
         ds = self.dates()
+        for ym in sorted({s[:6] for s in ds})[:-1]:         # 每天的資料清掉以前，先把月底的收盤價記下來
+            day, px = self.month_end(ym)
+            if px and ym not in self.d["months"]:
+                self.d["months"][ym] = [day, px]
         for old in ds[:-KEEP_DAYS]:
             del self.days[old]
         ds = self.dates()
         if ds:
-            cut = ymd(to_date(ds[-1]) - datetime.timedelta(days=FETCH_SPAN + 10))
+            cut = ymd(to_date(ds[-1]) - datetime.timedelta(days=OLD_KEEP_DAYS))
             self.d["closed"] = [c for c in self.d["closed"] if c >= cut]
-            cut = ymd(to_date(ds[-1]) - datetime.timedelta(days=400))      # 除權息留一年多：手上的股票可能抱很久、電腦也可能關很久
+            self.d["months"] = {ym: x for ym, x in self.d["months"].items() if x[0] >= cut}
             for old in [E for E in self.ex if E < cut]:
                 del self.ex[old]
+            self.d["ex_from"] = max(self.d["ex_from"], cut) if self.d["ex_from"] else ""
         now = time.time()
         self.d["tries"] = {k: v for k, v in self.d["tries"].items() if now - v[0] < 3 * 86400}
 
@@ -568,9 +664,27 @@ def _cor(xs, ys):
     return sum(map(mul, a, b)) / math.sqrt(sum(map(mul, a, a)) * sum(map(mul, b, b)) + 1e-18)
 
 
-def clues(rows, mv, tx):
-    """一支股票最近 61 天的資料（舊 → 新，沒有成交的日子是 None）→ 30 個線索（照 KEYS 的順序，算不出來 = None）。
-    mv = 每天的 (漲跌, 開盤跳空, 參考價)、tx = 最近 60 天大盤的漲跌。第 60 格是最新的一天"""
+def long_clues(f, g, part, near):
+    """5 個看過去一年的線索，加進 f。g = 現在比以前第 1～13 個月底高多少（對數、含息；不知道 = None）、
+    part = 這個月過了多少（0～1）、near = 現在比最近 60 天的最高價高多少（0 或負的）"""
+    a, b = g[0], g[11]                                     # 上個月底、一年前的月底
+    if a is not None and b is not None:
+        f["m12"] = b - a
+        if g[5] is not None:
+            f["m6"] = g[5] - a
+    if None not in g[10:]:                                 # 去年接下來這一個月的漲跌：月初看去年的同一個月，越到月底越看去年的下一個月
+        f["sea"] = (1 - part) * (g[12] - b) + part * (b - g[10])
+    if None not in g[:12]:
+        f["h52"] = min(near, min(g[:12]))
+    if None not in g:
+        m = [y - x for x, y in zip(g, g[1:])]              # 過去 12 個月，每個月漲跌多少
+        mean = sum(m) / 12
+        f["vol12"] = math.sqrt(sum((x - mean) ** 2 for x in m) / 12)
+
+
+def clues(rows, mv, tx, g=(None,) * MONTHS_BACK, part=0.0):
+    """一支股票最近 61 天的資料（舊 → 新，沒有成交的日子是 None）→ 35 個線索（照 KEYS 的順序，算不出來 = None）。
+    mv = 每天的 (漲跌, 開盤跳空, 參考價)、tx = 最近 60 天大盤的漲跌。第 60 格是最新的一天；g、part 見 long_clues"""
     log = math.log
     r = [m[0] for m in mv]
     lc, acc = [], 0.0                                      # 還原股價（對數）：每天的漲跌加起來
@@ -627,11 +741,12 @@ def clues(rows, mv, tx):
         if va > 0:
             f["beta"] = sum(map(mul, a, b)) / 60 / va
             f["idv60"] = math.sqrt(max(sum(map(mul, a, a)) / 60 - f["beta"] ** 2 * va, 0.0))
+    long_clues(f, g, part, now - max(x for x in hi[1:] if x is not None))
     return [f.get(k) for k in KEYS]
 
 
 def clue_table(mk, dates, p, moves):
-    """用到第 p 天（含）為止的資料 → {代號: 30 個線索}。
+    """用到第 p 天（含）為止的資料 → {代號: 35 個線索}。
     只看收盤 10 元以上、成交 500 張以上、最近 21 天每天都有成交的股票；moves(i) = 第 i 天的 day_moves"""
     if p < HISTORY_NEED - 1:
         return {}
@@ -639,7 +754,8 @@ def clue_table(mk, dates, p, moves):
     days, mv = [mk.days[dates[i]]["s"] for i in span], [moves(i) for i in span]
     idx = [mk.days[dates[i]].get("idx") for i in span]
     tx = [b / a - 1 if a and b else 0.0 for a, b in zip(idx, idx[1:])]
-    out, none = {}, (None, None, None)
+    out, none, past = {}, (None, None, None), mk.past(dates[p])
+    part = min(sum(dates[i][:6] == dates[p][:6] for i in span) / MONTH_DAYS, 1.0)       # 這個月過了幾個交易日（一個月大約 21 天）
     for code in sorted(days[-1]):
         x = days[-1][code]
         if x[3] < MIN_PRICE or x[4] < MIN_VOLUME:
@@ -647,7 +763,7 @@ def clue_table(mk, dates, p, moves):
         rows = [d.get(code) for d in days]
         if None in rows[-RECENT_NEED:]:
             continue
-        out[code] = clues(rows, [m.get(code, none) for m in mv], tx)
+        out[code] = clues(rows, [m.get(code, none) for m in mv], tx, past[code], part)
     return out
 
 
@@ -737,6 +853,14 @@ def reason_text(k, v):
         return f"最近一週平均收在當天高低價之間的 {v * 100:.0f}% 位置"
     if k == "limdn":
         return "昨天跌停" if v else "昨天沒有跌停"
+    if k in ("m12", "m6"):
+        return f"過去{'一年' if k == 'm12' else '半年'}（不看這個月）{up}了 {abs(math.expm1(v)) * 100:.0f}%"
+    if k == "sea":
+        return f"去年這個時候{up}了 {abs(math.expm1(v)) * 100:.0f}%"
+    if k == "vol12":
+        return f"過去一年，每個月的漲跌大約差 {v * 100:.0f}%"
+    if k == "h52":
+        return "就在過去一年的最高點附近" if v > -0.02 else f"比過去一年的最高點低 {abs(math.expm1(v)) * 100:.0f}%"
     return NAMES.get(k, k)
 
 
@@ -764,7 +888,7 @@ def old_exam():
 
 
 def tree_score(trees, x):
-    """150 棵樹的分數加起來；x = 30 個線索的名次分數。樹 = [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字"""
+    """150 棵樹的分數加起來；x = 35 個線索的名次分數。樹 = [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字"""
     s = 0.0
     for n in trees:
         while type(n) is list:
@@ -1042,7 +1166,7 @@ def solve(a, b):
 
 
 def lin_weights(tri, b, lam=RIDGE):
-    """每天累加的 X'X（只存上三角）和 X'y → 30 個線索的比重（往 0 拉一點，不會學出奇怪的答案）"""
+    """每天累加的 X'X（只存上三角）和 X'y → 每個線索的比重（往 0 拉一點，不會學出奇怪的答案）"""
     n = len(b)
     a, i = [[0.0] * n for _ in range(n)], 0
     for r in range(n):
@@ -1104,13 +1228,13 @@ def new_brain():
 
 def blank_view(now=None):
     """還沒有存檔的時候，畫面用的資料"""
-    return add_info(new_state(now or now_tw()), new_brain(), None, 0)
+    return add_info(new_state(now or now_tw()), new_brain(), None)
 
 
-def add_info(view, brain, locked, market_days):
+def add_info(view, brain, locked):
     """畫面要用的資料：遊戲存檔＋模型的成績（_ 開頭的）"""
     act = locked or (brain["active"] if brain["active"] in STRAT else DEFAULT_STRATEGY)
-    view.update(_market_days=market_days, _ranked=bool(brain["ranks"]), _active=act, _locked=bool(locked),
+    view.update(_ranked=bool(brain["ranks"]), _active=act, _locked=bool(locked),
                 _champ=brain["champ"] if brain["champ"] in MODEL else DEFAULT_MODEL, _since=brain["active_since"],
                 _models=model_table(brain), _strats=strategy_table(brain), _ic=ic_series(brain), _live=live_days(brain),
                 _hist=[dict(x) for x in brain["hist"]], _check=copy.deepcopy(brain["check"]), _learned=brain["lin"]["last"],
@@ -1154,14 +1278,14 @@ class HouseFund:
         st["notice"] = "model"
 
     def load_brain(self):
-        """模型的記憶；沒有、壞掉或模型檔更新了 → 從 11 年資料學到的地方重新開始"""
+        """模型的記憶；沒有、壞掉或模型換新了 → 從 11 年資料學到的地方重新開始（以前換過哪些學法、賣法的紀錄留著）"""
         b, md = _read_json(self.dir / "brain.json"), model_data()
         self.brain_dirty = False
         if isinstance(b, dict) and b.get("v") == MODEL_V and (md is None or b.get("made") == md.get("made")):
             return b
         self.brain_dirty = True
         new = new_brain()
-        if isinstance(b, dict) and b.get("v") == MODEL_V:
+        if isinstance(b, dict) and b.get("v") in (5, MODEL_V):
             new["hist"] = list(b.get("hist") or [])
             if self.state is not None:
                 self.state["notice"] = "model"
@@ -1192,7 +1316,7 @@ class HouseFund:
         self.refresh_view()
 
     def refresh_view(self):
-        self.view = add_info(copy.deepcopy(self.state), self.brain, self.locked(), len(self.market.days)) if self.state else None
+        self.view = add_info(copy.deepcopy(self.state), self.brain, self.locked()) if self.state else None
 
     def cfg(self):
         c = dict(DEFAULT_CFG)
@@ -1283,7 +1407,7 @@ class HouseFund:
                 ev.append(dict(r, type="restart"))
             if st.pop("notice", None):
                 ev.append({"type": "upgrade", "made": (model_data() or {}).get("made", "")})
-            got = self.fetch_market(now, budget=60)        # 第一次要抓很多天的資料（分幾次抓，每次大約 5 分鐘），之後每天 2 次
+            got = self.fetch_market(now, budget=60)        # 第一次要抓很多天的資料（分幾次抓，每次大約 5 分鐘），之後每天 4 次
             self.study(now)                               # 有新的一天的收盤資料 → 學習、排名、對答案、假帳戶
             ev += self.advance(now)
             ev += self.weekly(now)
@@ -1323,11 +1447,45 @@ class HouseFund:
     def missing(self, now):
         return [s for s in self.want_days(now) if s not in self.market.days]
 
+    def want_months(self, now):
+        """「過去一年的走勢」要看哪些月底（新 → 舊）：從上個月，到最早要算線索的那天往前 13 個月"""
+        want = self.want_days(now)
+        days = sorted(set(want) | set(self.market.dates()))
+        if not want or not days:
+            return []
+        i = next((i for i, D in enumerate(days) if D > self.brain["done"]), len(days))      # 第一個還沒學過的日子：每天學的學法會用到再往前 21 天的線索
+        first = days[min(max(i - LEARN_H - 1, HISTORY_NEED - 1), len(days) - 1)]
+        out, stop = [months_before(max(want[0], days[-1]), 1)], months_before(first, MONTHS_BACK)
+        while out[-1] > stop:
+            out.append(months_before(out[-1], 1))
+        return out
+
+    def old_tasks(self, now):
+        """算「過去一年的走勢」還缺什麼 → [(種類, 查哪天或哪一段)]：以前的月底（只要那天的收盤價）、更早的除權除息、減資、變更面額"""
+        mk, months, daily = self.market, self.want_months(now), set(self.want_days(now))
+        if not months:
+            return []
+        out = [("month", day) for day, px in map(mk.month_end, months) if px is None and day and day not in daily]
+        start, end = months[-1] + "15", self.ex_end(now)                     # 每個月最後一個交易日都在 15 日以後
+        out += [(k, (start, end)) for k in ("cut", "par") if not mk.d[k + "_from"] or mk.d[k + "_from"] > start or mk.d[k + "_upto"] < end]
+        if mk.d["ex_from"] > start:                                          # 最近幾個月的查完以後，再一段一段往回查
+            out.append(("old_ex", (max(start, ymd(to_date(mk.d["ex_from"]) - datetime.timedelta(days=EX_SPAN))), mk.d["ex_from"])))
+        return out
+
+    def fetched(self, now=None):
+        """下載到哪裡了 → (有幾天的股價, 要幾天, 有幾個以前的月底, 要幾個)；畫面用，隨時可以問"""
+        now, mk = now or now_tw(), self.market
+        months = self.want_months(now)
+        return min(len(mk.days), NEED_DAYS), NEED_DAYS, sum(mk.month_end(ym)[1] is not None for ym in months), len(months)
+
+    def ex_end(self, now):
+        """除權除息、減資的表要查到哪一天：平日早上 8 點以後 = 今天"""
+        today = now.date()
+        return ymd(today if today.weekday() < 5 and now.hour * 60 + now.minute >= EX_READY else prev_weekday(today))
+
     def ex_range(self, now):
-        """除權除息表要查哪一段日期；都查過了回傳 None"""
-        mk = self.market
-        today, mins = now.date(), now.hour * 60 + now.minute
-        end = ymd(today if today.weekday() < 5 and mins >= EX_READY else prev_weekday(today))
+        """最近幾個月的除權除息表要查哪一段日期；都查過了回傳 None"""
+        mk, end = self.market, self.ex_end(now)
         first = min(self.want_days(now)[-1:] + mk.dates()[:1], default=end)
         if mk.d["ex_upto"] and mk.d["ex_from"] <= first:
             return None if mk.d["ex_upto"] >= end else (ymd(to_date(mk.d["ex_upto"]) - datetime.timedelta(days=7)), end)
@@ -1338,8 +1496,13 @@ class HouseFund:
         if now.timestamp() < mk.d["pace"]["until"]:                # 剛剛被證交所擋（查太快）→ 先休息
             return []
         ex = self.ex_range(now)
-        tasks = [("ex", ex)] if ex and self.can_try("ex", now) else []
-        return tasks + [("mi", s) for s in self.missing(now) if self.can_try("mi:" + s, now)]
+        tasks = ([("ex", ex)] if ex else []) + [("mi", s) for s in self.missing(now)] + self.old_tasks(now)
+        return [t for t in tasks if self.can_try(self.task_key(*t), now)]
+
+    @staticmethod
+    def task_key(kind, s):
+        """記「試過幾次」用的名字"""
+        return f"{kind}:{s}" if kind in ("mi", "month") else kind
 
     def get_json(self, urls, timeout=20, **kw):
         err = None
@@ -1354,18 +1517,34 @@ class HouseFund:
                     break
         raise err
 
+    def store(self, kind, s, js, now):
+        """查到的資料記下來；看不懂、或今天的資料還沒出來 → 回傳 False（等一下再試）"""
+        mk = self.market
+        if kind in TABLE_URLS:
+            table = parse_cut(js) if kind in ("cut", "par") else parse_ex(js)
+            if table is None:
+                return False
+            mk.set_cuts(kind, table, *s) if kind in ("cut", "par") else mk.add_ex(table, *s)
+            return True
+        parsed = parse_mi_index(js)
+        if parsed:
+            mk.add_month(s, parsed) if kind == "month" else mk.add_day(s, parsed)
+        elif s < ymd(now.date()) or now.hour >= 20:
+            mk.mark_closed(s)                            # 那天沒有資料 → 休市（國定假日、颱風假）
+        else:
+            return False
+        return True
+
     def fetch_market(self, now, budget=60):
-        n, mk = 0, self.market
-        today, t0 = ymd(now.date()), time.monotonic()
-        for kind, s in self.plan_fetch(now):
-            if n >= budget:
-                break
+        n, mk, t0, plan = 0, self.market, time.monotonic(), self.plan_fetch(now)
+        while plan and n < budget:
+            kind, s = plan.pop(0)
             if n:
                 SLEEP(mk.d["pace"]["gap"])
             n += 1
-            key = "ex" if kind == "ex" else "mi:" + s
+            key = self.task_key(kind, s)
             try:
-                js = self.get_json(EX_URLS, EX_TIMEOUT, start=s[0], end=s[1]) if kind == "ex" else self.get_json(MI_URLS, date=s)
+                js = self.get_json(TABLE_URLS[kind], EX_TIMEOUT, start=s[0], end=s[1]) if kind in TABLE_URLS else self.get_json(MI_URLS, date=s)
             except Exception as err:
                 if too_fast(err):                        # 先存起來、停一下，等一下從這裡接著抓
                     self.market_dirty = True
@@ -1375,25 +1554,17 @@ class HouseFund:
                     break
                 print(f"[買房基金] {s} {kind} 讀取失敗：", err)
                 self.note_try(key, now)
+                plan = plan or self.plan_fetch(now)
                 continue
             mk.went_ok()
             self.market_dirty = True
             if n % 20 == 0:
                 self.save_market()                       # 第一次要抓很久：每 20 次存一次，中途關機也不用從頭來
-            if kind == "ex":
-                table = parse_ex(js)
-                if table is None:
-                    self.note_try("ex", now)
-                else:
-                    mk.add_ex(table, *s)
-                continue
-            parsed = parse_mi_index(js)
-            if parsed:
-                mk.add_day(s, parsed)
-            elif s < today or now.hour >= 20:
-                mk.mark_closed(s)                        # 那天沒有資料 → 休市（國定假日、颱風假）
+            if self.store(kind, s, js, now):
+                mk.d["tries"].pop(key, None)
             else:
-                self.note_try(key, now)                  # 今天的資料還沒出來，等一下再試
+                self.note_try(key, now)
+            plan = plan or self.plan_fetch(now)          # 月底剛好休市要再往前找一天、更早的除權除息要接著查
         if n:
             mk.trim()
             self.memo = {}
@@ -1451,7 +1622,7 @@ class HouseFund:
         return self.keep(("moves", i), lambda: day_moves(self.market, self.dates(), i))
 
     def table(self, i):
-        """第 i 個交易日收盤後，每支股票的 30 個線索"""
+        """第 i 個交易日收盤後，每支股票的 35 個線索"""
         return self.keep(("table", i), lambda: clue_table(self.market, self.dates(), i, self.moves)
                          if self.contig()[i] >= HISTORY_NEED else {})
 
@@ -1487,12 +1658,15 @@ class HouseFund:
     # ---------- 每天的學習 ----------
     def ex_ready(self, D):
         """除權除息表查到 D 那天了沒（一直查不到就算了，用收盤價算）"""
-        return self.market.d["ex_upto"] >= D or (self.market.d["tries"].get("ex") or [0, 0])[1] >= 3
+        return self.market.d["ex_upto"] >= D or self.gave_up("ex")
+
+    def gave_up(self, key):
+        return (self.market.d["tries"].get(key) or [0, 0])[1] >= GIVE_UP
 
     def study_days(self, now):
         """還沒學過的交易日（舊 → 新）；更早的資料還在下載就先等"""
-        if model_data() is None:
-            return []
+        if model_data() is None or any(not self.gave_up(self.task_key(*t)) for t in self.old_tasks(now)):
+            return []                                    # 還在抓以前的月底（一直抓不到的就先當作不知道）
         miss = self.missing(now)
         old = min(miss, default="99999999")
         return [D for D in self.market.dates() if self.brain["done"] < D < old and self.ex_ready(D)]

@@ -1,7 +1,7 @@
 """重新訓練寵物買房基金的模型（開發用：寵物自己不會執行，一般使用者不用安裝下面的套件）
 
     pip install numpy lightgbm
-    python tools/train_house_model.py download 資料夾              從 Yahoo Finance 抓 2015 年到今天的每日股價（大約 1,100 支、20 分鐘；抓過的會跳過，要最新的就換一個新資料夾）
+    python tools/train_house_model.py download 資料夾              從 Yahoo Finance 抓 2013 年底到今天的每日股價（大約 1,100 支、20 分鐘；抓過的會跳過，要最新的就換一個新資料夾）
     python tools/train_house_model.py train 資料夾 新模型.json       檢驗（走一步學一步）＋用全部資料訓練，最後跟現在的 house_model.json 比
 
 做法和理由寫在 docs/HOUSE_FUND_RESEARCH.md。
@@ -23,7 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import house_fund as hf  # noqa: E402
 
-FIRST = 2015                       # 從哪一年開始抓
+FIRST = 2015                       # 從哪一年開始學
+DATA_FROM = "20131201"             # 股價從哪一天開始抓：「過去一年的走勢」要往前看 13 個月底
 EVAL_FROM = "20170101"             # 從哪一天開始檢驗（前兩年只拿來學）
 TARGET_HS = (10, 20, 40, 60)       # 樹學的答案：抱這幾種天數的漲跌排名，平均起來
 EVERY = 500                        # 檢驗的時候每幾個交易日重新訓練一次（只用那天以前就知道的答案）
@@ -48,15 +49,19 @@ def parallel(func, jobs, n=4):
 
 # ---------------- 抓資料 ----------------
 def parse_chart(js, index=False):
-    """Yahoo 的每日股價 → {日期: [開, 高, 低, 收, 成交股數, 還原收盤價（配息加回去）]}；沒有成交的日子不要。index：大盤指數不看成交量"""
+    """Yahoo 的每日股價 → {日期: [開, 高, 低, 收, 成交股數, 還原收盤價（配息加回去）]}；沒有成交的日子不要。index：大盤指數不看成交量。
+    股票配股、分割以後，Yahoo 會把以前的股價都改小：換回當時真正的股價和股數（寵物看的是證交所當天的股價）"""
     r = js["chart"]["result"][0]
     q, adj, out = r["indicators"]["quote"][0], r["indicators"]["adjclose"][0]["adjclose"], {}
+    date = lambda t: datetime.datetime.fromtimestamp(t, hf.TW_TZ).strftime("%Y%m%d")
+    splits = [(date(x["date"]), x["numerator"] / x["denominator"]) for x in ((r.get("events") or {}).get("splits") or {}).values()
+              if x.get("numerator") and x.get("denominator")]
     for t, *x in zip(r["timestamp"], q["open"], q["high"], q["low"], q["close"], q["volume"], adj):
         o, h, lo, c, v, a = x
         if c is None or not index and (None in x or min(o, h, lo, c, v, a) <= 0):
             continue
-        day = datetime.datetime.fromtimestamp(t, hf.TW_TZ).strftime("%Y%m%d")
-        out[day] = [c, c, c, c, 0, c] if index else [o, max(h, o, c), min(lo, o, c), c, v, a]
+        f = math.prod(k for day, k in splits if day > date(t))
+        out[date(t)] = [c, c, c, c, 0, c] if index else [o * f, max(h, o, c) * f, min(lo, o, c) * f, c * f, round(v / f), a]
     return out
 
 
@@ -92,7 +97,7 @@ def download(folder):
     if not list_file.exists():
         list_file.write_text(json.dumps(stock_codes()), encoding="utf-8")
     codes = json.loads(list_file.read_text(encoding="utf-8"))
-    start = int(datetime.datetime(FIRST, 1, 1).timestamp())
+    start = int(datetime.datetime.strptime(DATA_FROM, "%Y%m%d").timestamp())
     log(f"{len(codes)} 支股票")
     for i, code in enumerate(["TWII"] + codes):
         path = folder / f"{code}.json.gz"
@@ -144,18 +149,39 @@ def pet_days(raw, index):
     return days
 
 
+def pet_months(raw, days):
+    """「過去一年的走勢」用的資料，跟寵物存檔的格式一樣 → (每個月底的收盤價, 配息和不正常的跳動)。
+    寵物用證交所公布的除權除息、減資參考價；這裡從 Yahoo 的還原股價反推。不正常的跳動（減資沒有還原、剛上市）當成沒有漲跌"""
+    dates, months, events = sorted(days), {}, {}
+    for d in dates:                                        # 後面的蓋掉前面的：留下每個月最後的收盤價（Yahoo 有些日子缺資料，就用前一天的）
+        m = months.setdefault(d[:6], ["", {}])
+        m[0] = d
+        m[1].update({c: r[3] for c, r in days[d]["s"].items()})
+    at = {d: i for i, d in enumerate(dates)}
+    for code, rows in raw.items():
+        have = [d for d in sorted(rows) if d in at]
+        for y, d in zip(have, have[1:]):
+            (c0, a0), (c1, a1) = ((rows[x][3], rows[x][5]) for x in (y, d))
+            ref = a0 * c1 / a1                             # 昨天的收盤價扣掉配息
+            if abs(a1 / a0 - 1) > min((1 + hf.MOVE_MAX) ** (at[d] - at[y]) - 1, 0.4):
+                ref = c1
+            if abs(ref / c0 - 1) > 1e-5:
+                events.setdefault(d, {})[code] = [c0, ref]
+    return months, events
+
+
 def clue_chunk(span):
     """第 a～b 天收盤以後的線索分數（用寵物自己的程式算）→ [(買進日, [第幾支股票], 分數)]"""
     np, days, dates, at = G["np"], G["days"], G["dates"], G["at"]
     mk, moves, out = hf.Market(), {}, []
     first = max(0, span[0] - hf.HISTORY_NEED)
-    mk.d["days"] = {d: days[d] for d in dates[first:span[1]]}
+    mk.d.update(days={d: days[d] for d in dates[first:span[1]]}, months=G["months"], cut=G["events"])
 
     def mv(i):
         if i not in moves:
             moves[i] = hf.day_moves(mk, dates, i) if i > first else {c: (None,) * 3 for c in days[dates[i]]["s"]}
         return moves[i]
-    for p in range(max(span[0], hf.HISTORY_NEED - 1), span[1]):
+    for p in range(max(span[0], hf.HISTORY_NEED - 1, G["start"] - 1), span[1]):
         table = hf.clue_table(mk, dates, p, mv)
         if len(table) >= hf.RANK_MIN:
             X = hf.rank_scores(table)
@@ -168,10 +194,12 @@ def prepare(folder):
     """讀檔 → G：每一筆 = 某一天可以買的某一支股票；X 線索分數、day／stock 第幾天第幾支、ptr 每天從第幾筆開始"""
     import numpy as np
     raw = {p.name[:-8]: json.loads(gzip.decompress(p.read_bytes())) for p in sorted(Path(folder).glob("*.json.gz"))}
-    days = pet_days({c: r for c, r in raw.items() if c != "TWII" and r}, raw["TWII"])
+    stocks = {c: r for c, r in raw.items() if c != "TWII" and r}
+    days = pet_days(stocks, raw["TWII"])
+    months, events = pet_months(stocks, days)
     dates, codes = sorted(days), sorted({c for d in days.values() for c in d["s"]})
     at, T, N = {c: j for j, c in enumerate(codes)}, len(dates), len(codes)
-    G.update(np=np, days=days, dates=dates, at=at, T=T, N=N)
+    G.update(np=np, days=days, months=months, events=events, dates=dates, at=at, T=T, N=N, start=sum(d < f"{FIRST}0101" for d in dates))
     parts = [x for part in parallel(clue_chunk, [(a, min(a + 60, T - 1)) for a in range(0, T - 1, 60)]) for x in part]
     G["X"] = np.concatenate([x for _, _, x in parts])
     G["day"] = np.concatenate([np.full(len(j), d) for d, j, _ in parts])
@@ -457,7 +485,8 @@ def train(folder, out):
         lin[key] = dict(A=[float(f"{x:.7g}") for x in A[tri]], b=[float(f"{x:.7g}") for x in b])
     A, b = ridge(np.ones(len(G["at_day"])), everything)
     lin["fixed"] = [round(float(x), 7) for x in np.linalg.solve(A + hf.RIDGE * np.eye(len(b)), b)]
-    js = dict(v=hf.MODEL_V, made=G["dates"][-1], first=G["dates"][0], upto=G["dates"][-1], last_buy=G["dates"][G["day"][rows].max()], rows=len(rows), days=G["T"],
+    js = dict(v=hf.MODEL_V, made=G["dates"][-1], first=G["dates"][G["day"].min()], upto=G["dates"][-1], last_buy=G["dates"][G["day"][rows].max()], rows=len(rows),
+              days=len(np.unique(G["day"])),
               stocks=int(len(np.unique(G["stock"]))), keys=hf.KEYS, trees=trees, imp=imp, shape=shape, lin=lin, evidence=evidence)
     Path(out).write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     log("寫好了：", out)
