@@ -1,28 +1,29 @@
 """
 寵物買房基金：模擬股票交易遊戲（計算的部分，沒有畫面，方便測試）
 
-玩法（使用者 2026-12-22 決定，v1.30 改成讓模型自己決定什麼時候賣）：
+玩法（使用者 2026-12-22 決定）：
   - 本金 1,000 元遊戲幣，目標 100,000 元的「寵物買房基金」，沒有時間限制
   - 每個交易日 10:00 看手上的股票：照現在用的策略決定續抱還是賣掉（不當沖）
-  - 手上沒有股票時，11:00 從上市股票挑一支買零股；預估賺不過成本 → 休息，但還是報告最看好的標的
+  - 手上沒有股票時，11:00 從上市股票挑一支買零股；休息的日子也報告最看好的標的
   - 扣真實成本：元大手續費 0.1425% × 折扣（使用者買 4,750 元收 4 元 ≈ 6 折，零股最低 1 元）、
     賣出證交稅 0.3%、零股價差
-  - 策略（什麼時候賣）有 7 種：隔天就賣、抱 3 天、抱 5 天、看好就續抱、停損停利、看波動停損停利、有更好的才換。
-    每天假裝買模型最看好的前 5 支、照每種賣法算到賣出，每週比一次，明顯比較好才換
   - 電腦沒開 → 一樣交易：用證交所當天公布的開盤價和均價估算「當時的股價」
   - 賠光（剩不到 100 元）→ 直接開始下一輪，模型學到的東西留著
-  - 每個交易日收盤資料出來就重新學每個線索的比重（抱 1／3／5 天各一組，v1.33 起；之前是每週一次）；每週末復盤報告
-  - v1.34 預估校正（研究的 meta-labeling 簡化版）：看自己最近 40 天「預估 vs 真的漲跌」的成績，
-    預估會多漲的真的有多漲就照原本的預估；沒有明顯多漲就把預估打折（幾乎都休息、少付手續費）
-  - v1.32 照研究改良（使用者 2026-12-22 要求「模型要能一直優化自己」）：
-    * 新線索：外資連續買超、最近暴漲過（樂透股效應）、成交金額；昨天的漲跌拆成「盤中」和「開盤跳空」
-    * 模型錦標賽：6 種學法（穩健／標準／靈活／精簡／綜合／不學）同時學，每天用「那時候的比重」打分數，
-      比預測的排名跟真正的漲跌排名有多像；明顯比較準、而且統計上夠可靠才換（一起比好幾個，門檻提高）
+  - 每週末復盤報告
 
-資料只用臺灣證券交易所：www.twse.com.tw（每日收盤行情、三大法人）、mis.twse.com.tw（即時行情）。
+模型（v1.37 換新，用 2015～2026 年上市股票的真實股價檢驗過，見 docs/HOUSE_FUND_RESEARCH.md）：
+  - 30 個線索：波動、有沒有暴漲暴跌過、漲勢順不順、成交熱不熱絡、跟大盤的連動、現在的位置、隔夜跳空。
+    全部只用前一個交易日以前的證交所每日收盤行情算，換成「當天在所有股票裡的排名」
+  - 「老師傅」= 150 棵小決策樹，用 11 年資料離線訓練好，放在 house_model.json（訓練方法在 docs/HOUSE_FUND_RESEARCH.md）
+  - 另外 5 種學法陪著比（每天更新的 2 種、合議、2 種對照），每天記錄誰預測得準
+  - 賣法有 7 種，預設「先抱滿 20 天，之後掉出前 3 成才賣」；7 種都有假帳戶每天跟著真的股價買賣
+  - 換學法、換賣法：十年歷史＋上線以後的成績一起算，明顯比較好才換。
+    只看最近幾個月的成績就換，十年檢驗下來反而比較差（v1.32～v1.36 的做法）
+  - 安全規則：平常日子只有它自己跌停過的股票不買，手上的也賣掉
+
+資料只用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表）、mis.twse.com.tw（即時行情）。
 這是遊戲：不連券商、不會真的下單，也不是投資建議。
 """
-import bisect
 import copy
 import datetime
 import json
@@ -32,15 +33,18 @@ import re
 import ssl
 import threading
 import time
+import urllib.error
 import urllib.request
+from operator import mul
 from pathlib import Path
 
 TW_TZ = datetime.timezone(datetime.timedelta(hours=8))
+MODEL_PATH = Path(__file__).resolve().with_name("house_model.json")
 
 MI_URLS = ("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={date}&type=ALLBUT0999&response=json",
            "https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date={date}&type=ALLBUT0999")
-T86_URLS = ("https://www.twse.com.tw/rwd/zh/fund/T86?date={date}&selectType=ALLBUT0999&response=json",
-            "https://www.twse.com.tw/fund/T86?response=json&date={date}&selectType=ALLBUT0999")
+EX_URLS = ("https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={start}&endDate={end}&response=json",
+           "https://www.twse.com.tw/exchangeReport/TWT49U?response=json&strDate={start}&endDate={end}")
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ch}&json=1&delay=0"
 MIS_REFERER = "https://mis.twse.com.tw/stock/index.jsp"
 
@@ -50,83 +54,94 @@ BROKE_BELOW = 100                 # 剩不到 100 元就算賠光 → 下一輪
 FEE_RATE = 0.001425               # 手續費（打折前）
 TAX_RATE = 0.003                  # 證券交易稅（賣出時收；不是當沖，所以是 0.3%）
 DEFAULT_CFG = {"discount": 0.6, "fee_min": 1, "slip": 0.001, "margin": 1.0, "strategy": "auto"}
-STATE_V = 2                       # v1.30 的存檔（v1.29 的舊存檔會封存，歸零重新開始）
+STATE_V = 2                       # 遊戲存檔（v1.29 的舊存檔會封存，歸零重新開始）
+MODEL_V = 5                       # v1.37 的模型：house_model.json 和 brain.json
 
-KEEP_DAYS = 90                    # 電腦裡留幾個交易日的全市場資料（算線索＋讓模型學＋比較策略）
-INST_DAYS = 90                    # 三大法人抓最近幾天
-FETCH_SPAN = 150                  # 最多往回找 150 天（90 個交易日＋過年等連假）
-HISTORY_NEED = 21                 # 算線索要連續 21 個交易日（「最近一個月最大漲幅」要看 20 天）
-TRAIN_DAYS = 30                   # 每週用最近 30 個交易日重新學
-WARM_DAYS = 31                    # 第一次有這麼多天的資料就先學一次
+KEEP_DAYS = 130                   # 電腦裡留幾個交易日的全市場資料
+NEED_DAYS = 85                    # 第一次下載幾個交易日：算線索 61 天＋等 20 天的答案＋幾天預備
+FETCH_SPAN = 220                  # 最多往回找幾天（130 個交易日＋過年等連假）
+HISTORY_NEED = 61                 # 算線索要 61 個交易日
+RECENT_NEED = 21                  # 而且最近 21 個交易日每天都要有成交
 MIN_PRICE = 10
-MIN_VOLUME = 2_000_000            # 成交量至少 2,000 張，零股才比較買得到、賣得掉
-N_CANDIDATES = 40
-REQUEST_GAP = 3.5                 # 證交所有頻率限制：每次查詢間隔 3.5 秒
+MIN_VOLUME = 500_000              # 成交量至少 500 張，零股才比較買得到、賣得掉
+MOVE_MAX = 0.115                  # 一天漲跌超過 11.5%：不是正常漲跌（減資、分割、剛上市），不算
+LOCKED = 0.093                    # 當天均價比參考價高 9.3% 以上：幾乎整天鎖漲停，買不到
+N_CANDIDATES = 20                 # 11:00 看前幾名的即時行情（買不到、買不起就換下一名）
+RANK_MIN = 20                     # 至少要有幾支股票有這個線索，才拿來排名
+REQUEST_GAP = 5.0                 # 證交所有頻率限制：每次查詢間隔 5 秒（2026-12-22 用真的連線試：每 3.5 秒一次，大約 20 次就被擋）
+GAP_MAX = 30.0                    # 被擋就放慢，最慢 30 秒一次
+BLOCK_WAIT = 5 * 60               # 被擋先停 5 分鐘再繼續；連續被擋等更久（最多 40 分鐘）
+SPEED_UP_AFTER = 40               # 連續這麼多次都很順，再稍微快一點
 RETRY_SEC = 15 * 60
 SELL_START = 10 * 60
 BUY_START, BUY_END = 11 * 60, 13 * 60 + 25
 MARKET_CLOSE = 13 * 60 + 30
 MI_READY = 14 * 60 + 30           # 每日收盤行情大約這時候出來
-T86_READY = 16 * 60 + 30          # 三大法人大約這時候出來
-RIDGE_N = 300                     # 研究給的起始比重，算 300 筆資料的份量
-HALF_LIFE = 15                    # 越近的資料越重要：15 個交易日前的資料只算一半
-HORIZONS = (1, 3, 5)              # 模型分別學「抱 1 天、3 天、5 天」會漲多少
-EVAL_TOP = 5                      # 比較策略：每天假裝買模型最看好的前 5 支（比只看 1 支穩很多）
-EVAL_WEEKS = 8                    # 看最近 8 週誰贏的週數比較多
-KEEP_WEEKS = 26                   # 每週的策略成績留半年（證據慢慢累積）
-DECAY_WEEKS = 8                   # 越近的週越重要：8 週前的成績只算一半
-MIN_EVAL_WEEKS = 4                # 至少要有 4 週的成績才會換策略
-SWITCH_MARGIN = 0.01              # 別的策略每個月要多賺 1 個百分點以上，
-WIN_SHARE = 0.6                   # 而且最近 8 週裡有 6 成以上的週比較好，才換（避免只是運氣好）
+EX_READY = 8 * 60                 # 除權除息表：每個平日早上 8 點以後看一次（當天的前一晚就公布了）
+
+HORIZONS = (5, 10, 20)            # 對答案：預測的排名跟抱 5、10、20 天的真正漲跌比
+PRED_H = 20                       # 卡片上的「預估」是抱 20 天
+LEARN_H = 20                      # 每天學的學法：學「抱 20 天」的漲跌排名
+EVAL_TOP = 5                      # 假帳戶每種賣法有 5 格（同時抱前 5 名）
+EVAL_COST = 0.0070                # 假帳戶一次買賣的成本（手續費＋稅＋零股價差）
 MONTH_DAYS = 21                   # 一個月大約 21 個交易日
-MODEL_V = 4                       # v1.34（預估校正：每天的成績要多記校正用的數字）；v1.33 每天學；v1.32 每週學；v1.31 以前線索不一樣
-WH_KEEP = 60                      # 每天「那時候會用的比重」留最近 60 個交易日（模型比較、策略比較都用這些）
-TOUR_DAYS = 40                    # 模型比較看最近 40 個交易日
-TOUR_MIN = 20                     # 至少要有 20 天的成績才會換學法
-TOUR_GAIN = 0.01                  # 預測準度要多 1 分以上，
-TOUR_T = 2.33                     # 而且統計上夠可靠（一起比 5 個對手，門檻比一般的 1.65 高，避免只是運氣好）
-TOUR_OVERLAP = 5                  # 每天的比重只差一天的資料、抱 5 天的答案也會重疊 → 有效天數只算 1/5（大約等於「幾週」，保守）
-TOUR_KEEP = 70                    # 每天的預測準度留 70 天
-IC_AVG = 10                       # 每天準度小圖的粗線：最近幾個交易日的平均（v1.35）
+LIVE_MIN = 60                     # 上線後至少要有 60 個交易日的成績才會考慮換
+TOUR_GAIN = 0.005                 # 換學法：十年歷史＋上線後合起來，準度要多 0.5 分以上
+SWITCH_MARGIN = 0.002             # 換賣法：合起來每個月要多賺 0.2 個百分點以上
+TOUR_DAYS = 40                    # 每天準度小圖畫最近幾個交易日
+IC_KEEP = 260                     # 每天的準度留大約一年
+IC_AVG = 10                       # 每天準度小圖的粗線：最近幾個交易日的平均
 IC_AVG_MIN = 5                    # 至少有幾天成績才畫粗線
-CAL_DAYS = 40                     # 預估校正：看自己最近 40 個交易日的成績（v1.34）
-CAL_T = 1.0                       # 成績的可靠程度（t 值）到 1 以上 = 預估會多漲的真的有多漲 → 預估不打折；不到 → 照成績打折
-CAL_PRIOR = 10                    # 打折時先算 10 天份量的「不打折」，成績越多越照成績
-CAL_MIN = 3                       # 至少要有幾天成績才打折
+RANK_KEEP = 25                    # 每天的名次留 25 天（等抱 20 天的答案）
+LEARN_SCALE = 0.04 * math.sqrt(LEARN_H)      # 每天學的學法：排名差一個標準差 ≈ 抱 20 天多漲 18%（只是單位，不影響排名）
+OLD_KEEP = 0.30                   # 舊模型挑的股票，新模型排在前 3 成才留著
+GONE_DAYS = 20                    # 手上的股票連續 20 個交易日都沒有成交（可能下市）→ 用最後的價格結算
+SAFE_SHARE = 0.20                 # 跌停過的股票佔兩成以上 = 大盤一起崩；不到兩成 = 平常日子（只有它自己有問題）
 
 STAGES = [(1000, "空地"), (2000, "打地基"), (5000, "蓋牆壁"), (10000, "蓋屋頂"),
           (20000, "裝門窗"), (50000, "小花園"), (100000, "搬進新家")]
 STAGE_SHORT = ["1千", "2千", "5千", "1萬", "2萬", "5萬", "10萬"]
 
-# 線索：(代號, 名稱, 研究給的起始比重, 說明)。比重 = 這個線索強 1 個標準差時，預估隔天多漲幾 %（抱 h 天乘上 √h）
+# 線索：(代號, 名稱, 哪一類, 說明)。順序要跟 house_model.json 一樣
 FEATURES = [
-    ("vol", "昨天爆量", 0.0010, "昨天成交量比前 5 天平均大很多（研究：成交量突然變大的股票之後常比較強）"),
-    ("mom", "最近一週漲勢", 0.0005, "最近 5 個交易日漲了多少（研究：強勢股的報酬多半發生在晚上到隔天開盤）"),
-    ("ret_in", "昨天盤中漲跌", 0.0003, "昨天從開盤到收盤漲跌多少（台股研究：盤中的漲跌之後比較會延續）"),
-    ("ret_on", "昨天開盤跳空", -0.0003, "昨天開盤比前一天收盤高或低多少（台股研究：隔夜的跳空之後比較會拉回）"),
-    ("inst", "外資投信買超", 0.0008, "昨天外資＋投信買超佔成交量的比例"),
-    ("frn5", "外資連續買超", 0.0005, "最近 5 天外資一共買超佔成交量的比例（台股研究：外資的買賣是三大法人裡最有預測力的）"),
-    ("max", "最近暴漲過", -0.0005, "最近 20 個交易日裡最大的單日漲幅（研究：暴漲過的「樂透股」之後的報酬比較差，台股也是）"),
-    ("liq", "成交金額", 0.0000, "最近 20 天平均每天成交多少錢（研究：流動性是很重要的線索，方向讓寵物自己學）"),
-    ("risk", "波動大小", -0.0005, "最近 10 天每天漲跌的幅度，太大扣分（避免隔天暴跌）"),
-    ("flip", "漲停爆量", -0.0030, "昨天漲停又爆量：常有隔日沖大戶，隔天早上會賣"),
-    ("close", "昨天收在高點", 0.0005, "昨天收盤價靠近當天最高價，代表買的人多"),
-    ("gap", "今天跳空", -0.0005, "今天開盤比昨天收盤高或低多少（跳太多容易拉回）"),
-    ("am", "早盤走勢", 0.0008, "今天開盤到 11 點的漲跌（研究：早盤方向對之後有一點預測力）。證交所沒有過去 11 點的價格，"
-           "估算的話會偷看到下午的走勢，所以這個線索不學、比重固定，只在電腦開著拿得到即時價格時才算分"),
+    ("ndn20", "最近跌停過", "jump", "最近 20 個交易日跌停幾次（大盤一起崩的時候，跌停過的之後常反彈；平常日子只有它自己跌停的，安全規則一律不買）"),
+    ("nup20", "最近漲停過", "jump", "最近 20 個交易日漲停幾次（飆過頭的股票之後比較差）"),
+    ("beta", "跟大盤的連動", "market", "最近 60 天，大盤漲 1% 時它平均漲多少"),
+    ("price", "股價高低", "place", "一股多少錢"),
+    ("mom40", "40 天漲幅", "trend", "最近 40 個交易日漲了多少"),
+    ("vwap60", "比平均成本高多少", "place", "收盤價比最近 60 天大家買進的平均價格高多少"),
+    ("risk60", "60 天的波動", "calm", "最近 60 天，每天漲跌的幅度"),
+    ("trend60", "漲得順不順", "trend", "最近 60 天的股價像不像一條往上的直線（研究：慢慢漲的比暴衝的更能延續）"),
+    ("rng20", "每天高低差", "calm", "最近 20 天，每天最高價和最低價平均差多少"),
+    ("low60", "離 60 天最低點多遠", "place", "現在比最近 60 天的最低價高多少"),
+    ("on20", "隔夜跳空加起來", "night", "最近 20 天的開盤跳空加起來（台股研究：常常跳空開高的，之後比較弱）"),
+    ("dhigh60", "幾天前創新高", "place", "最近 60 天的最高價是幾天前出現的"),
+    ("volt20_60", "成交量變多還變少", "volume", "最近 20 天的平均成交量跟最近 60 天比"),
+    ("mom60", "60 天漲幅", "trend", "最近 60 個交易日漲了多少"),
+    ("idv60", "自己的波動", "calm", "扣掉大盤的影響以後，每天自己漲跌的幅度（研究：低波動的股票長期比較好）"),
+    ("max60", "60 天最大單日漲幅", "jump", "最近 60 天漲最多的那一天漲多少（研究：暴漲過的「樂透股」之後比較差）"),
+    ("risk20", "20 天的波動", "calm", "最近 20 天，每天漲跌的幅度"),
+    ("mom10", "10 天漲幅", "trend", "最近 10 個交易日漲了多少"),
+    ("mom60_20", "前兩個月的漲幅", "trend", "60 天前到 20 天前漲了多少（不看最近一個月）"),
+    ("wvma20", "量價穩不穩", "volume", "最近 20 天的「漲跌 × 成交量」是平均的，還是集中在幾天爆出來"),
+    ("amihud", "冷門程度", "volume", "成交 1 億元平均會讓股價動多少：越小代表越熱門、越好買賣"),
+    ("cord20", "漲的時候量有沒有放大", "volume", "最近 20 天的漲跌跟成交量變化的關係（一窩蜂追高的，之後比較差）"),
+    ("high60", "離 60 天最高點多遠", "place", "現在比最近 60 天的最高價低多少"),
+    ("min20", "20 天最大單日跌幅", "jump", "最近 20 天跌最多的那一天跌多少"),
+    ("mom60_5", "60 天漲幅（不含最近一週）", "trend", "60 天前到 5 天前漲了多少"),
+    ("max", "20 天最大單日漲幅", "jump", "最近 20 天漲最多的那一天漲多少"),
+    ("low20", "離 20 天最低點多遠", "place", "現在比最近 20 天的最低價高多少"),
+    ("close5", "最近一週收高還收低", "place", "最近 5 天的收盤價在當天高低價之間的位置"),
+    ("risk", "10 天的波動", "calm", "最近 10 天，每天漲跌的幅度"),
+    ("limdn", "昨天跌停", "jump", "昨天是不是跌停"),
 ]
-KEYS = [k for k, *_ in FEATURES]
-NAMES = {k: n for k, n, *_ in FEATURES}
-PRIOR = {k: w for k, _, w, _ in FEATURES}
-DESC = {k: d for k, _, _, d in FEATURES}
-BINARY = {"flip"}
-INTRADAY = ("gap", "am")
-DAILY_KEYS = [k for k in KEYS if k not in INTRADAY]
-FIXED = {"am"}                     # 不學的線索（歷史資料估算不出來，比重固定用研究的值）
-DAILY_CONT = [k for k in DAILY_KEYS if k not in BINARY]
-DEFAULT_SCALES = {"vol": 0.5, "mom": 0.05, "ret_in": 0.015, "ret_on": 0.01, "inst": 0.05, "frn5": 0.03, "max": 0.02,
-                  "liq": 1.0, "risk": 0.01, "close": 0.3, "gap": 0.01, "am": 0.01}
-RESEARCH_KEYS = ("frn5", "max", "liq")   # v1.32 照研究新加的線索（「精簡」學法不用，拿來對照有沒有幫助）
+KEYS = [f[0] for f in FEATURES]
+NAMES = {f[0]: f[1] for f in FEATURES}
+FAMILY = {f[0]: f[2] for f in FEATURES}
+DESC = {f[0]: f[3] for f in FEATURES}
+FAMILIES = [("calm", "走得穩不穩（波動）"), ("jump", "有沒有暴漲暴跌過"), ("trend", "漲勢順不順"), ("volume", "成交熱不熱絡"),
+            ("market", "跟大盤的連動"), ("place", "現在的位置"), ("night", "隔夜跳空")]
+SQ12 = math.sqrt(12)                # 名次換成「平均 0、標準差 1」的分數
 WEEKDAY = "一二三四五六日"
 
 
@@ -251,6 +266,11 @@ HTTP = http_json
 SLEEP = time.sleep
 
 
+def too_fast(err):
+    """證交所說「查太快了」：回 307／403／429（內容是「因為安全性考量，您所執行的頁面無法呈現」）"""
+    return isinstance(err, urllib.error.HTTPError) and err.code in (307, 403, 429)
+
+
 # ---------------- 解析證交所資料 ----------------
 def find_table(js, need):
     """新版（tables）和舊版（fields9/data9）格式都看，找到欄位名稱包含 need 的那張表"""
@@ -322,28 +342,6 @@ def parse_mi_index(js):
     return {"s": stocks, "names": names, "idx": idx}
 
 
-def parse_t86(js):
-    """三大法人買賣超 → {代號: [外資買賣超股數, 投信買賣超股數]}；沒有資料回傳 None"""
-    if not isinstance(js, dict) or js.get("stat") != "OK":
-        return None
-    fields, data = find_table(js, ("證券代號", "投信買賣超"))
-    if not fields:
-        return None
-    ic = _col(fields, "證券代號")
-    ifr = _col(fields, "外陸資買賣超股數(不含外資自營商)", "外陸資買賣超", "外資買賣超")
-    itr = _col(fields, "投信買賣超")
-    out = {}
-    for row in data:
-        try:
-            code = str(row[ic]).strip()
-            if len(code) != 4 or not code.isdigit():
-                continue
-            out[code] = [int(num(row[ifr]) or 0) if ifr is not None else 0, int(num(row[itr]) or 0)]
-        except (IndexError, TypeError):
-            continue
-    return out
-
-
 def _first_price(text):
     for part in str(text or "").split("_"):
         v = num(part)
@@ -354,7 +352,7 @@ def _first_price(text):
 
 def parse_mis(js):
     """即時行情 → {"date": 'YYYYMMDD', "q": {代號: {price, open, prev, up, ...}}}
-    z=成交價（沒有就用最佳買賣價的中間）、o=開盤、y=昨收、u=漲停價、d=日期"""
+    z=成交價（沒有就用最佳買賣價的中間）、o=開盤、y=昨收（除權息那天是參考價）、u=漲停價、w=跌停價、d=日期"""
     q, date = {}, None
     for m in (js or {}).get("msgArray") or []:
         code = str(m.get("c", "")).strip()
@@ -364,9 +362,40 @@ def parse_mis(js):
         z = num(m.get("z"))
         bid, ask = _first_price(m.get("b")), _first_price(m.get("a"))
         price = z if z and z > 0 else ((bid + ask) / 2 if bid and ask else (bid or ask))
-        q[code] = {"price": price, "open": num(m.get("o")), "prev": num(m.get("y")), "up": num(m.get("u")),
+        q[code] = {"price": price, "open": num(m.get("o")), "prev": num(m.get("y")), "up": num(m.get("u")), "down": num(m.get("w")),
                    "bid": bid, "ask": ask, "name": m.get("n") or code, "time": m.get("t", "")}
     return {"date": date, "q": q}
+
+
+def roc_date(text):
+    """'115年12月23日' → '20261223'；看不懂回傳 None"""
+    m = re.match(r"\s*(\d{2,3})年(\d{1,2})月(\d{1,2})日", str(text or ""))
+    return f"{int(m[1]) + 1911:04d}{int(m[2]):02d}{int(m[3]):02d}" if m else None
+
+
+def parse_ex(js):
+    """除權除息計算結果表 → {日期: {代號: [前一天收盤價, 參考價]}}（只留 4 位數的個股）；讀不到回傳 None。
+    參考價用「減除股利參考價」（只扣配息配股，不含現金增資）"""
+    if not isinstance(js, dict):
+        return None
+    if js.get("stat") != "OK":
+        return {} if "沒有符合" in str(js.get("stat") or "") else None      # 這段時間沒有公司除權息
+    fields, data = find_table(js, ("股票代號", "參考價"))
+    if not fields:
+        return None if js.get("data") else {}
+    idt, ic = _col(fields, "資料日期", "日期"), _col(fields, "股票代號")
+    ip, ir = _col(fields, "除權息前收盤價"), _col(fields, "減除股利參考價", "除權息參考價")
+    if None in (idt, ic, ip, ir):
+        return None
+    out = {}
+    for row in data:
+        try:
+            day, code, prev, ref = roc_date(row[idt]), str(row[ic]).strip(), num(row[ip]), num(row[ir])
+        except (IndexError, TypeError):
+            continue
+        if day and len(code) == 4 and code.isdigit() and code[0] != "0" and prev and ref and 0 < ref <= prev:
+            out.setdefault(day, {})[code] = [prev, ref]
+    return out
 
 
 # ---------------- 全市場資料（存在電腦裡）----------------
@@ -374,11 +403,19 @@ class Market:
     def __init__(self, data=None):
         d = data if isinstance(data, dict) and data.get("v") == 1 else {}
         self.d = {"v": 1, "days": d.get("days") or {}, "closed": d.get("closed") or [],
-                  "names": d.get("names") or {}, "tries": d.get("tries") or {}}
+                  "names": d.get("names") or {}, "tries": d.get("tries") or {},
+                  "ex": d.get("ex") or {}, "ex_from": d.get("ex_from") or "", "ex_upto": d.get("ex_upto") or "",   # 除權除息表（從哪天查到哪天）
+                  "pace": d.get("pace") or {"gap": REQUEST_GAP, "until": 0, "hits": 0, "ok": 0}}
+        for x in self.d["days"].values():
+            x.pop("i", None)                              # v1.36 以前存的三大法人：新模型不用了
 
     @property
     def days(self):
         return self.d["days"]
+
+    @property
+    def ex(self):
+        return self.d["ex"]
 
     def dates(self):
         return sorted(self.days)
@@ -393,15 +430,39 @@ class Market:
         return (self.days.get(date) or {}).get("s", {}).get(code)
 
     def add_day(self, date, parsed):
-        old = self.days.get(date) or {}
-        self.days[date] = {"s": parsed["s"], "idx": parsed.get("idx"), "i": old.get("i")}
+        self.days[date] = {"s": parsed["s"], "idx": parsed.get("idx")}
         self.d["names"].update(parsed.get("names") or {})
         if date in self.d["closed"]:
             self.d["closed"].remove(date)
 
-    def add_inst(self, date, inst):
-        if date in self.days:
-            self.days[date]["i"] = inst
+    def add_ex(self, table, start, end):
+        """start～end 的除權除息表（跟原本的接起來；接不起來就從 start 重新算）"""
+        for day, rows in table.items():
+            self.ex.setdefault(day, {}).update(rows)
+        joined = self.d["ex_upto"] and start <= self.d["ex_upto"] and end >= self.d["ex_from"]
+        self.d["ex_from"] = min(start, self.d["ex_from"]) if joined else start
+        self.d["ex_upto"] = max(end, self.d["ex_upto"]) if joined else end
+        self.d["tries"].pop("ex", None)
+
+    def dividend(self, code, after, upto):
+        """after 那天收盤還抱著、upto 那天（含）以前除權息：每 1 股一共配多少錢（配股照當時的股價換成錢）"""
+        return sum(self.ex[E][code][0] - self.ex[E][code][1] for E in self.ex if after < E <= upto and code in self.ex[E])
+
+    # ---- 查詢速度：被證交所擋就停一下、放慢；一直很順再慢慢加快 ----
+    def slow_down(self, ts):
+        p = self.d["pace"]
+        p["hits"] += 1
+        p["ok"] = 0
+        p["gap"] = round(min(GAP_MAX, max(REQUEST_GAP, p["gap"]) * 1.5), 1)
+        p["until"] = ts + min(BLOCK_WAIT * 2 ** (p["hits"] - 1), 40 * 60)
+        return p
+
+    def went_ok(self):
+        p = self.d["pace"]
+        p["hits"] = 0
+        p["ok"] += 1
+        if p["ok"] >= SPEED_UP_AFTER:
+            p["ok"], p["gap"] = 0, round(max(REQUEST_GAP, p["gap"] * 0.85), 1)
 
     def mark_closed(self, date):
         if date not in self.d["closed"] and date not in self.days:
@@ -416,6 +477,9 @@ class Market:
         if ds:
             cut = ymd(to_date(ds[-1]) - datetime.timedelta(days=FETCH_SPAN + 10))
             self.d["closed"] = [c for c in self.d["closed"] if c >= cut]
+            cut = ymd(to_date(ds[-1]) - datetime.timedelta(days=400))      # 除權息留一年多：手上的股票可能抱很久、電腦也可能關很久
+            for old in [E for E in self.ex if E < cut]:
+                del self.ex[old]
         now = time.time()
         self.d["tries"] = {k: v for k, v in self.d["tries"].items() if now - v[0] < 3 * 86400}
 
@@ -460,74 +524,6 @@ def cost_rate(cash, price, cfg):
 
 
 # ---------------- 線索 ----------------
-def _ret(row, prev):
-    c, chg = row[3], row[6]
-    if chg is not None and c - chg > 0:
-        return chg / (c - chg)
-    return c / prev[3] - 1 if prev and prev[3] > 0 else 0.0
-
-
-def daily_feats(market, dates, p, only=None):
-    """用到前一個交易日（dates[p]）為止的資料，算每支股票的日線索。
-    only=代號：只算這一支，而且不管成交量門檻（手上抱著的股票每天要重新打分數）"""
-    if p < HISTORY_NEED - 1 or p >= len(dates):
-        return {}
-    hist = [market.days[dates[k]]["s"] for k in range(p - HISTORY_NEED + 1, p + 1)]
-    inst = market.days[dates[p]].get("i") or {}
-    inst5 = [market.days[dates[k]].get("i") or {} for k in range(p - 4, p + 1)]
-    out = {}
-    items = [(only, hist[-1].get(only))] if only else hist[-1].items()
-    for code, row in items:
-        if row is None:
-            continue
-        o, h, lo, c, vol, val, chg = row
-        if not only and (c < MIN_PRICE or vol < MIN_VOLUME):
-            continue
-        rows = [hd.get(code) for hd in hist]
-        if any(r is None for r in rows):
-            continue
-        rets = [_ret(rows[k], rows[k - 1]) for k in range(1, len(rows))]
-        base = sum(r[4] for r in rows[-6:-1]) / 5
-        fi = inst.get(code)
-        pc = c - chg if chg is not None and c - chg > 0 else rows[-2][3]      # 昨天的前一天收盤（除權息時用證交所的漲跌）
-        f5 = [d5.get(code) for d5 in inst5]
-        v5 = sum(r[4] for r in rows[-5:])
-        f = {"vol": math.log(max(vol, 1) / max(base, 1)),
-             "mom": c / rows[-6][3] - 1 if rows[-6][3] > 0 else 0.0,
-             "ret_in": c / o - 1,
-             "ret_on": o / pc - 1 if pc > 0 else 0.0,
-             "inst": clip((fi[0] + fi[1]) / vol, -1.0, 1.0) if fi and vol else 0.0,
-             "frn5": clip(sum(x[0] for x in f5 if x) / v5, -1.0, 1.0) if v5 and any(f5) else 0.0,
-             "max": max(rets),
-             "liq": math.log(max(sum(r[5] for r in rows[-20:]) / 20, 1.0)),
-             "risk": stdev(rets[-10:]),
-             "flip": 1.0 if rets[-1] >= 0.09 and vol >= 1.5 * base else 0.0,
-             "close": (c - lo) / (h - lo) if h > lo else 0.5}
-        out[code] = {"f": f, "c": c, "volx": vol / base if base else 1.0}
-    return out
-
-
-def medians(rows, keys):
-    return {k: median([r[k] for r in rows]) for k in keys}
-
-
-def standardize(rows, scales, keys, meds=None):
-    """每個線索減掉當天的中位數、除以平常的幅度 → 大約 -3～3 的分數；不在 keys 裡的算 0"""
-    meds = meds if meds is not None else medians(rows, keys)
-    out = []
-    for r in rows:
-        z = {}
-        for k in KEYS:
-            if k in BINARY:
-                z[k] = float(r.get(k, 0.0))
-            elif k in keys:
-                z[k] = clip((r[k] - meds.get(k, 0.0)) / (scales.get(k) or 1.0), -3.0, 3.0)
-            else:
-                z[k] = 0.0
-        out.append(z)
-    return out
-
-
 def est_open_price(row):
     """電腦沒開時估 10:00 的價格：開盤價和當天均價的中間"""
     return (row[0] + row[5] / row[4]) / 2 if row and row[4] else None
@@ -538,81 +534,337 @@ def est_noon_price(row):
     return row[5] / row[4] if row and row[4] else None
 
 
-def reason_text(k, raw, est=False):
-    v = raw.get(k, 0.0)
-    if k == "vol":
-        return f"昨天爆量（成交量是前 5 天平均的 {raw.get('volx', 1):.1f} 倍）"
-    if k == "mom":
-        return f"最近一週{'漲' if v >= 0 else '跌'}了 {abs(v) * 100:.1f}%"
-    if k == "ret_in":
-        return f"昨天盤中（開盤到收盤）{'漲' if v >= 0 else '跌'}了 {abs(v) * 100:.1f}%"
-    if k == "ret_on":
-        return f"昨天開盤{'跳空上漲' if v >= 0 else '跳空下跌'} {abs(v) * 100:.1f}%"
-    if k == "inst":
-        return f"外資＋投信昨天{'買超' if v >= 0 else '賣超'}，佔成交量 {abs(v) * 100:.0f}%"
-    if k == "frn5":
-        return f"外資最近 5 天{'買超' if v >= 0 else '賣超'}，佔成交量 {abs(v) * 100:.0f}%"
-    if k == "max":
-        return f"最近一個月最大的單日漲幅 {v * 100:.1f}%（{'沒有暴漲過' if v < 0.05 else '暴漲過'}）"
-    if k == "liq":
-        return f"最近每天平均成交 {math.exp(v) / 1e8:.1f} 億元"
-    if k == "risk":
-        return f"走勢比較穩（最近每天大約漲跌 {v * 100:.1f}%）"
-    if k == "flip":
-        return "昨天漲停又爆量"
-    if k == "close":
-        return f"昨天收在接近最高價的位置（{v * 100:.0f}%）"
-    if k == "gap":
-        return f"今天開盤{'跳空上漲' if v >= 0 else '跳空下跌'} {abs(v) * 100:.1f}%"
-    if k == "am":
-        return f"今天{'（估算）' if est else '開盤到 11 點'}{'漲' if v >= 0 else '跌'}了 {abs(v) * 100:.1f}%"
+def day_moves(mk, dates, i):
+    """第 i 天每支股票的 (漲跌, 開盤跳空, 參考價)。除權息那天跟證交所公布的參考價比，配息不會變成假的下跌；
+    漲跌超過 11.5% 不是正常漲跌（減資、分割、剛上市）→ None"""
+    prev = mk.days[dates[i - 1]]["s"] if i > 0 else {}
+    ex = mk.ex.get(dates[i]) or {}
+    out = {}
+    for code, r in mk.days[dates[i]]["s"].items():
+        c, chg = r[3], r[6]
+        if code in ex:
+            ref = ex[code][1]
+        elif chg is not None and c - chg > 0:
+            ref = c - chg
+        else:
+            ref = prev[code][3] if code in prev else None
+        if not ref:
+            out[code] = (None, None, None)
+            continue
+        q, g = c / ref - 1, r[0] / ref - 1
+        out[code] = (q if abs(q) <= MOVE_MAX else None, g if abs(g) <= MOVE_MAX else None, ref)
+    return out
+
+
+def _sd(xs):
+    m = sum(xs) / len(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+def _cor(xs, ys):
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    a, b = [x - mx for x in xs], [y - my for y in ys]
+    return sum(map(mul, a, b)) / math.sqrt(sum(map(mul, a, a)) * sum(map(mul, b, b)) + 1e-18)
+
+
+def clues(rows, mv, tx):
+    """一支股票最近 61 天的資料（舊 → 新，沒有成交的日子是 None）→ 30 個線索（照 KEYS 的順序，算不出來 = None）。
+    mv = 每天的 (漲跌, 開盤跳空, 參考價)、tx = 最近 60 天大盤的漲跌。第 60 格是最新的一天"""
+    log = math.log
+    r = [m[0] for m in mv]
+    lc, acc = [], 0.0                                      # 還原股價（對數）：每天的漲跌加起來
+    for q in r:
+        acc += math.log1p(q) if q is not None else 0.0
+        lc.append(acc)
+    now, c = lc[60], rows[60][3]
+    d20, d60 = rows[41:], rows[1:]
+    r20, r60, gap20 = r[41:], r[1:], [m[1] for m in mv[41:]]
+    ok20, ok60, w60 = None not in r20, None not in r60, None not in d60
+    f = {}
+
+    def mom(a, b):                                         # 第 a 天比第 b 天高多少
+        return lc[a] - lc[b] if rows[a] is not None and rows[b] is not None else None
+    f["mom10"], f["mom40"], f["mom60"] = mom(60, 50), mom(60, 20), mom(60, 0)
+    f["mom60_5"], f["mom60_20"] = mom(55, 0), mom(40, 0)
+    hi = [lc[i] + log(x[1] / x[3]) if x else None for i, x in enumerate(rows)]
+    lo = [lc[i] + log(x[2] / x[3]) if x else None for i, x in enumerate(rows)]
+    f["low20"] = now - min(lo[41:])
+    top, at = -9e9, 0
+    for i in range(1, 61):
+        if hi[i] is not None and hi[i] > top + 1e-9:
+            top, at = hi[i], i - 1
+    f["dhigh60"] = 59 - at
+    v20 = sum(x[4] for x in d20)
+    if w60:
+        v60 = sum(x[4] for x in d60)
+        f["high60"], f["low60"] = now - max(hi[1:]), now - min(lo[1:])
+        f["volt20_60"] = log((v20 / 20) / (v60 / 60))
+        f["vwap60"] = log(c) - log(sum(x[5] for x in d60) / v60)
+        f["trend60"] = _cor(lc[1:], range(60))
+    am = [abs(q) / (x[5] / 1e8) for q, x in zip(r20, d20) if q is not None]
+    f["amihud"] = log(sum(am) / len(am) + 1e-6) if am else None
+    f["rng20"] = sum(log(x[1] / x[2]) for x in d20) / 20
+    f["on20"] = sum(gap20) if None not in gap20 else None
+    f["close5"] = sum((x[3] - x[2]) / (x[1] - x[2]) if x[1] > x[2] else 0.5 for x in rows[56:]) / 5
+    f["price"] = log(c)
+    f["nup20"] = sum(1 for q in r20 if q is not None and q >= 0.09)
+    f["ndn20"] = sum(1 for q in r20 if q is not None and q <= -0.09)
+    f["limdn"] = 1 if r[60] is not None and r[60] <= -0.09 else 0
+    if None not in r[51:]:
+        f["risk"] = _sd(r[51:])
+    if ok20:
+        f["risk20"], f["max"], f["min20"] = _sd(r20), max(r20), min(r20)
+        f["cord20"] = _cor(r20, [log(rows[i][4] / rows[i - 1][4]) for i in range(41, 61)])
+        w = [abs(q) * x[4] for q, x in zip(r20, d20)]
+        m = sum(w) / 20
+        f["wvma20"] = math.sqrt(sum((x - m) ** 2 for x in w) / 20) / m if m > 0 else None
+    if ok60:
+        f["risk60"], f["max60"] = _sd(r60), max(r60)
+        mt, mr = sum(tx) / 60, sum(r60) / 60
+        a, b = [x - mr for x in r60], [x - mt for x in tx]
+        va = sum(map(mul, b, b)) / 60
+        if va > 0:
+            f["beta"] = sum(map(mul, a, b)) / 60 / va
+            f["idv60"] = math.sqrt(max(sum(map(mul, a, a)) / 60 - f["beta"] ** 2 * va, 0.0))
+    return [f.get(k) for k in KEYS]
+
+
+def clue_table(mk, dates, p, moves):
+    """用到第 p 天（含）為止的資料 → {代號: 30 個線索}。
+    只看收盤 10 元以上、成交 500 張以上、最近 21 天每天都有成交的股票；moves(i) = 第 i 天的 day_moves"""
+    if p < HISTORY_NEED - 1:
+        return {}
+    span = range(p - HISTORY_NEED + 1, p + 1)
+    days, mv = [mk.days[dates[i]]["s"] for i in span], [moves(i) for i in span]
+    idx = [mk.days[dates[i]].get("idx") for i in span]
+    tx = [b / a - 1 if a and b else 0.0 for a, b in zip(idx, idx[1:])]
+    out, none = {}, (None, None, None)
+    for code in sorted(days[-1]):
+        x = days[-1][code]
+        if x[3] < MIN_PRICE or x[4] < MIN_VOLUME:
+            continue
+        rows = [d.get(code) for d in days]
+        if None in rows[-RECENT_NEED:]:
+            continue
+        out[code] = clues(rows, [m.get(code, none) for m in mv], tx)
+    return out
+
+
+def rank(xs):
+    """排名（從 0 開始，同分取平均名次）"""
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    r = [0.0] * len(xs)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            r[order[k]] = (i + j) / 2
+        i = j + 1
+    return r
+
+
+def rank_scores(table):
+    """每個線索換成當天在所有股票裡的名次分數（-1.73 最小～+1.73 最大，平均 0）；算不出來的 = 0（中間）"""
+    codes = list(table)
+    X = {c: [0.0] * len(KEYS) for c in codes}
+    for k in range(len(KEYS)):
+        have = [c for c in codes if table[c][k] is not None]
+        if len(have) >= RANK_MIN:
+            for c, q in zip(have, rank([table[c][k] for c in have])):
+                X[c][k] = (q / (len(have) - 1) - 0.5) * SQ12
+    return X
+
+
+def rank_ic(pred, real):
+    """預測準度：預測的排名跟真正漲跌的排名有多像（-1～1，0 = 跟亂猜一樣）"""
+    if len(pred) < 10:
+        return None
+    return corr(rank(pred), rank(real))
+
+
+def reason_text(k, v):
+    """一個線索的白話說明（v = 這支股票的數字，不是排名）"""
+    pct = f"{abs(v) * 100:.1f}%"
+    up = "漲" if v >= 0 else "跌"
+    if k == "ndn20":
+        return f"最近一個月跌停過 {v:.0f} 次（大盤一起崩完以後常常反彈）" if v else "最近一個月沒有跌停過"
+    if k == "nup20":
+        return f"最近一個月漲停過 {v:.0f} 次" if v else "最近一個月沒有漲停過（沒有飆過頭）"
+    if k == "beta":
+        return f"跟著大盤動：大盤漲 1% 時，它平均{up} {abs(v):.1f}%"
+    if k == "price":
+        return f"股價大約 {math.exp(v):,.0f} 元"
+    if k in ("mom10", "mom40", "mom60"):
+        return f"最近 {k[3:]} 天{up}了 {abs(math.expm1(v)) * 100:.1f}%"
+    if k == "mom60_20":
+        return f"前兩個月（不看最近一個月）{up}了 {abs(math.expm1(v)) * 100:.1f}%"
+    if k == "mom60_5":
+        return f"最近 60 天（不看最近一週）{up}了 {abs(math.expm1(v)) * 100:.1f}%"
+    if k == "vwap60":
+        return f"比最近 60 天大家買進的平均價{'高' if v >= 0 else '低'} {abs(math.expm1(v)) * 100:.1f}%"
+    if k in ("risk", "risk20", "risk60"):
+        return f"最近 {k[4:] or 10} 天，每天大約漲跌 {pct}"
+    if k == "idv60":
+        return f"走得穩：扣掉大盤的影響，自己每天只漲跌大約 {pct}"
+    if k == "rng20":
+        return f"走得穩：每天最高價和最低價平均只差 {abs(math.expm1(v)) * 100:.1f}%"
+    if k == "trend60":
+        return "最近 60 天慢慢往上走，走勢很順" if v > 0.5 else "最近 60 天沒有明顯往上" if v > -0.5 else "最近 60 天一路往下"
+    if k == "low60" or k == "low20":
+        return f"離最近 {k[3:]} 天的最低點 {abs(math.expm1(v)) * 100:.1f}%"
+    if k == "high60":
+        return f"離最近 60 天的最高點只差 {abs(math.expm1(v)) * 100:.1f}%"
+    if k == "dhigh60":
+        return "昨天剛創 60 天新高" if v == 0 else f"{v + 1:.0f} 天前創 60 天新高"
+    if k == "on20":
+        return f"沒有被追高：最近一個月的開盤跳空加起來 {v * 100:+.1f}%" if v < 0.03 else f"最近一個月的開盤跳空加起來 {v * 100:+.1f}%"
+    if k == "volt20_60":
+        return f"最近一個月的成交量比之前{'多' if v >= 0 else '少'} {abs(math.expm1(v)) * 100:.0f}%"
+    if k in ("max60", "max"):
+        return f"{'60' if k == 'max60' else '20'} 天裡單日最多漲 {pct}" + ("（沒有暴漲過）" if v < 0.05 else "")
+    if k == "min20":
+        return f"20 天裡單日最多跌 {pct}"
+    if k == "wvma20":
+        return "每天的漲跌和成交量很平均，沒有突然爆量" if v < 1 else "最近有幾天突然爆量"
+    if k == "amihud":
+        return f"成交熱絡、好買好賣：每成交 1 億元，股價平均只動 {math.exp(v) * 100:.2f}%"
+    if k == "cord20":
+        return "漲的時候成交量沒有跟著暴增（不是一窩蜂）" if v < 0.2 else "漲的時候成交量也變大"
+    if k == "close5":
+        return f"最近一週平均收在當天高低價之間的 {v * 100:.0f}% 位置"
+    if k == "limdn":
+        return "昨天跌停" if v else "昨天沒有跌停"
     return NAMES.get(k, k)
 
 
-def reasons(cand, w, est=False, n=3):
-    contrib = sorted(((w[k] * cand["z"][k], k) for k in KEYS), reverse=True)
-    out = [reason_text(k, cand["raw"], est) for val, k in contrib if val > 0][:n]
-    return out or ["其他候選都更不看好，它相對最好"]
+# ---------------- 離線訓練好的模型（house_model.json）----------------
+_MODEL_CACHE = {}
 
 
-# ---------------- 策略：什麼時候賣 ----------------
+def model_data():
+    """樹、每天學的起點、十年成績。檔案不見或版本不對回傳 None"""
+    path = str(MODEL_PATH)
+    if path not in _MODEL_CACHE:
+        js = _read_json(path)
+        ok = isinstance(js, dict) and js.get("v") == MODEL_V and js.get("keys") == KEYS and js.get("trees")
+        _MODEL_CACHE[path] = js if ok else None
+    return _MODEL_CACHE[path]
+
+
+def evidence():
+    return (model_data() or {}).get("evidence") or {}
+
+
+def tree_score(trees, x):
+    """150 棵樹的分數加起來；x = 30 個線索的名次分數。樹 = [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字"""
+    s = 0.0
+    for n in trees:
+        while type(n) is list:
+            n = n[3] if x[n[0]] <= n[1] else n[4]
+        s += n
+    return s
+
+
+def tree_why(trees, x):
+    """每個線索讓分數加減多少（走到下一層平均變多少，就算在那一層看的線索上）"""
+    out = [0.0] * len(x)
+    for n in trees:
+        v = n[2] if type(n) is list else n
+        while type(n) is list:
+            nxt = n[3] if x[n[0]] <= n[1] else n[4]
+            w = nxt[2] if type(nxt) is list else nxt
+            out[n[0]] += w - v
+            n, v = nxt, w
+    return out
+
+
+def rank_gain(r, h=PRED_H):
+    """過去十年，排第 r 名的股票抱 h 天平均漲幾 %、賺錢的機率 → (平均, 機率)；沒有資料回傳 (None, None)"""
+    t = (evidence().get("ranks") or {}).get(str(h))
+    if not t or not r:
+        return None, None
+    i = next((i for i, top in enumerate(t["to"]) if r <= top), len(t["to"]) - 1)
+    return t["avg"][i], t["win"][i]
+
+
+def clue_info():
+    """線索畫面用：每一類、每個線索佔多少（%）、越大越加分還是越小越加分（從模型算出來的）"""
+    md = model_data() or {}
+    imp, shape = md.get("imp") or {}, md.get("shape") or {}
+    out = []
+    for fam, title in FAMILIES:
+        rows = []
+        for k in KEYS:
+            if FAMILY[k] == fam:
+                s = shape.get(k) or [0.0] * 5
+                diff = s[-1] - s[0]
+                how = "影響很小" if max(s) - min(s) < 0.06 else "越大越加分" if diff > 0.05 else "越小越加分" if diff < -0.05 else "中間比較好"
+                rows.append({"key": k, "name": NAMES[k], "desc": DESC[k], "imp": imp.get(k, 0.0), "how": how, "sign": diff})
+        rows.sort(key=lambda x: -x["imp"])
+        out.append({"key": fam, "title": title, "imp": sum(x["imp"] for x in rows), "rows": rows})
+    return sorted(out, key=lambda x: -x["imp"])
+
+
+# ---------------- 賣法：什麼時候賣 ----------------
 STRATEGIES = [
-    {"key": "next", "name": "隔天就賣", "h": 1, "max": 1, "exit": "time",
-     "desc": "買進後的下一個交易日 10:00 一定賣（v1.29 的玩法）"},
-    {"key": "hold3", "name": "抱 3 天", "h": 3, "max": 3, "exit": "time",
-     "desc": "買進後第 3 個交易日 10:00 賣"},
-    {"key": "hold5", "name": "抱 5 天", "h": 5, "max": 5, "exit": "time",
-     "desc": "買進後第 5 個交易日 10:00 賣"},
-    {"key": "score", "name": "看好就續抱", "h": 3, "max": 10, "exit": "score",
-     "desc": "每天 10:00 重新打分數：還看好就續抱，不看好（預估會跌）就賣，最多抱 10 個交易日"},
-    {"key": "guard", "name": "停損停利", "h": 5, "max": 10, "exit": "guard", "stop": -0.05, "take": 0.08,
-     "desc": "跌 5% 就停損、漲 8% 就停利，都沒碰到的話最多抱 10 個交易日"},
-    {"key": "vguard", "name": "看波動停損停利", "h": 5, "max": 10, "exit": "vguard", "kstop": 2.0, "ktake": 3.0,
-     "desc": "停損停利線照這支股票平常的波動調整：跌超過平常單日幅度的 2 倍就停損、漲超過 3 倍就停利，"
-             "最多抱 10 個交易日（研究：「三道關卡法」，穩的股票線比較近、波動大的比較遠）"},
-    {"key": "switch", "name": "有更好的才換", "h": 3, "max": 10, "exit": "switch",
-     "desc": "每天 10:00 比較：手上這支還看好、而且別支沒有好到值得多付一次手續費和稅，就續抱；最多抱 10 個交易日"
-             "（研究：交易成本高的時候，要少換、慢慢換）"},
+    {"key": "rank30", "name": "前 3 成就續抱", "exit": "rank", "min": 20, "keep": 0.30, "max": 120,
+     "desc": "先抱滿 20 個交易日，之後每天 10:00 看名次，掉出前 3 成就賣（最多抱 120 天）"},
+    {"key": "rank15", "name": "前 15% 才續抱", "exit": "rank", "min": 10, "keep": 0.15, "max": 120,
+     "desc": "先抱滿 10 個交易日，之後掉出前 15% 就賣（換得比較快，最多抱 120 天）"},
+    {"key": "check20", "name": "每 20 天檢查", "exit": "check", "every": 20, "keep": 0.10, "max": 120,
+     "desc": "每抱滿 20 個交易日檢查一次：還在前 10% 就再抱 20 天，不然就賣（最多抱 120 天）"},
+    {"key": "hold20", "name": "抱 20 天", "exit": "time", "max": 20, "desc": "買進後第 20 個交易日 10:00 賣"},
+    {"key": "hold40", "name": "抱 40 天", "exit": "time", "max": 40, "desc": "買進後第 40 個交易日 10:00 賣"},
+    {"key": "hold60", "name": "抱 60 天", "exit": "time", "max": 60, "desc": "買進後第 60 個交易日 10:00 賣"},
+    {"key": "stop15", "name": "前 3 成＋停損", "exit": "rank", "min": 20, "keep": 0.30, "max": 120, "stop": 0.15,
+     "desc": "跟「前 3 成就續抱」一樣，但是跌 15% 就先停損"},
 ]
 STRAT = {s["key"]: s for s in STRATEGIES}
-DEFAULT_STRATEGY = "hold3"
+DEFAULT_STRATEGY = "rank30"
 
-# ---------------- 學法：同時用好幾種方法學，每天比誰預測得準（模型錦標賽）----------------
+# ---------------- 學法：6 種方法同時預測，每天記錄誰比較準 ----------------
 MODELS = [
-    {"key": "prior", "name": "研究起點", "desc": "不學，一直用研究給的起始比重（拿來對照：學了到底有沒有比較準）"},
-    {"key": "steady", "name": "穩健", "lam": 1000, "hl": 30,
-     "desc": "記性長、改得慢：比重被研究的起始值拉得比較緊，30 個交易日前的資料還算一半"},
-    {"key": "normal", "name": "標準", "lam": 300, "hl": 15,
-     "desc": "一開始用的學法：15 個交易日前的資料算一半，研究的起始比重算 300 筆資料的份量"},
-    {"key": "nimble", "name": "靈活", "lam": 100, "hl": 6,
-     "desc": "記性短、改得快：最近 6 個交易日最重要，市場變了跟得比較快，但也比較容易被雜訊騙"},
-    {"key": "basic", "name": "精簡", "lam": 300, "hl": 15, "off": RESEARCH_KEYS,
-     "desc": "跟標準一樣，但不用 v1.32 新加的 3 個研究線索（外資連續買超、最近暴漲過、成交金額）：拿來對照新線索有沒有幫助"},
-    {"key": "mix", "name": "綜合", "mix": ("steady", "normal", "nimble"),
-     "desc": "穩健、標準、靈活三個的平均（研究：平均好幾個預測，常常比只挑一個準）"},
+    {"key": "tree", "name": "老師傅",
+     "desc": "150 棵小決策樹，用 11 年、一千多支上市股票的真實股價訓練好的。平常不會變，有新版才換"},
+    {"key": "mix", "name": "合議", "desc": "「老師傅」和「記性長」一起打分數，取平均"},
+    {"key": "steady", "name": "記性長", "hl": 5000,
+     "desc": "每個交易日用剛出來的答案更新一次比重，11 年的經驗幾乎都記得，所以改得很慢"},
+    {"key": "nimble", "name": "記性短", "hl": 250,
+     "desc": "也是每個交易日更新，但是一年前的資料只算一半：市場變了跟得比較快，也比較容易被運氣騙"},
+    {"key": "fixed", "name": "不再學", "desc": "用 11 年資料學一次以後就不再更新（拿來對照：每天學到底有沒有比較準）"},
+    {"key": "calm", "name": "只挑最穩的", "desc": "完全不用學，只看最近 60 天誰的波動最小（最簡單的規則，拿來對照模型有沒有用）"},
 ]
 MODEL = {m["key"]: m for m in MODELS}
-DEFAULT_MODEL = "normal"
+DEFAULT_MODEL = "tree"
+LEARNERS = {m["key"]: m["hl"] for m in MODELS if "hl" in m}      # 每天學的學法：幾個交易日前的資料只算一半
+RIDGE = 30.0                      # 每天學的學法：比重往 0 拉多緊
+
+
+def exit_rule(s, held, k, info, chg):
+    """照賣法 s 決定 10:00 要不要賣 → (賣不賣, 原因)。held = 抱了幾天、k = 從上次重新計算到現在幾天、
+    info = 今天的名次 {"rank", "n", "pct", "flag"}（沒有名次是 None）、chg = 買進到現在漲跌（含息）"""
+    if info and info["flag"]:
+        return True, "limdn"
+    if s.get("stop") and chg <= -s["stop"]:
+        return True, "stop"
+    best = bool(info) and info["rank"] == 1              # 時間到了但還是第 1 名：賣掉也會再買回來，不如直接續抱
+    if s["exit"] == "rank":
+        if held >= s["min"] and info and info["pct"] > s["keep"]:
+            return True, "rank"
+        if k >= s["max"]:
+            return (False, "again") if best else (True, "max")
+        return False, "early" if held < s["min"] else "rank_ok" if info else "norank"
+    if s["exit"] == "check":
+        if k and k % s["every"] == 0 and not (info and info["pct"] <= s["keep"]):
+            return True, "check"
+        if k >= s["max"]:
+            return (False, "again") if best else (True, "max")
+        return False, "check_ok" if k and k % s["every"] == 0 else "wait"
+    if k >= s["max"]:
+        return (False, "again") if best else (True, "time")
+    return False, "wait"
 
 
 def add_weekdays(D, n):
@@ -629,29 +881,53 @@ def horizon_text(h):
     return "到下個交易日 10:00" if int(h) == 1 else f"抱 {int(h)} 天"
 
 
-def vbands(s, sig):
-    """看波動停損停利的兩條線（最少 -3%、+4%）"""
-    sig = sig if sig and sig > 0 else 0.02
-    return -max(0.03, s["kstop"] * sig), max(0.04, s["ktake"] * sig)
+def rank_text(info):
+    """「第 12 名（共 540 支，前 2%）」"""
+    if not info:
+        return "沒有名次（成交量太少或資料不夠）"
+    return f"第 {info['rank']} 名（共 {info['n']} 支，前 {max(1, math.ceil(info['pct'] * 100 - 1e-9))}%）"
 
 
-def plan_text(skey, buy_date, sig=None):
+def plan_text(skey, buy_date):
     """買進時說明之後怎麼賣"""
     s = STRAT.get(skey) or STRAT[DEFAULT_STRATEGY]
     if s["exit"] == "time":
-        return f"策略「{s['name']}」：預計 {day_label(add_weekdays(buy_date, s['max']))} 10:00 賣（遇到休市往後延）"
-    if s["exit"] == "score":
-        return f"策略「{s['name']}」：每天 10:00 重新打分數，不看好就賣（最多抱 {s['max']} 天）"
-    if s["exit"] == "switch":
-        return f"策略「{s['name']}」：每天 10:00 比較，不看好或有明顯更好的才賣（最多抱 {s['max']} 天）"
-    if s["exit"] == "vguard":
-        lo, hi = vbands(s, sig)
-        return (f"策略「{s['name']}」：跌 {abs(lo) * 100:.1f}% 停損、漲 {hi * 100:.1f}% 停利（照這支股票的波動算），"
-                f"不然最多抱 {s['max']} 天")
-    return (f"策略「{s['name']}」：跌 {abs(s['stop']) * 100:.0f}% 停損、漲 {s['take'] * 100:.0f}% 停利，"
-            f"不然最多抱 {s['max']} 天")
+        return f"賣法「{s['name']}」：預計 {day_label(add_weekdays(buy_date, s['max']))} 10:00 賣（遇到休市往後延）"
+    if s["exit"] == "check":
+        return (f"賣法「{s['name']}」：大約 {day_label(add_weekdays(buy_date, s['every']))} 檢查名次，"
+                f"還在前 {s['keep'] * 100:.0f}% 就再抱 {s['every']} 天，不然就賣")
+    text = (f"賣法「{s['name']}」：先抱到大約 {day_label(add_weekdays(buy_date, s['min']))}（{s['min']} 個交易日），"
+            f"之後掉出前 {s['keep'] * 100:.0f}% 就賣，最多抱 {s['max']} 天")
+    return text + (f"；跌 {s['stop'] * 100:.0f}% 先停損" if s.get("stop") else "")
 
 
+def exit_text(why, s=None, info=None, chg=None):
+    """為什麼賣、為什麼續抱（白話）"""
+    s = s or STRAT[DEFAULT_STRATEGY]
+    where = "今天" + rank_text(info)
+    keep = f"前 {s.get('keep', 0) * 100:.0f}%"
+    return {
+        "rank": f"{where}，掉出{keep}了",
+        "max": f"已經抱到最多的 {s['max']} 天，{where}",
+        "time": f"抱滿 {s['max']} 天（賣法「{s['name']}」）",
+        "check": f"抱滿 {s.get('every', 20)} 天檢查：{where}，不在{keep}了",
+        "stop": f"跌了 {abs(chg or 0) * 100:.1f}%，碰到停損線 {s.get('stop', 0) * 100:.0f}%",
+        "limdn": "安全規則：最近跌停過，而且不是大盤一起崩（只有它自己有問題）",
+        "early": f"還沒抱滿 {s.get('min', 20)} 天，先不看名次（十年歷史：抱久一點，賺的才夠付手續費和稅）",
+        "rank_ok": f"{where}，還在{keep}",
+        "norank": f"{where}，先續抱",
+        "check_ok": f"抱滿 {s.get('every', 20)} 天檢查：{where}，還在{keep}，再抱 {s.get('every', 20)} 天",
+        "wait": f"每 {s['every']} 天檢查一次，還沒到檢查的日子" if s.get("every") else f"還沒抱滿 {s['max']} 天",
+        "again": "時間到了，但是它今天還是第 1 名：賣掉也會買回來，直接續抱，省一次手續費和稅",
+        "nodata": "那天沒有成交（可能暫停交易），先續抱",
+        "gone": f"已經 {GONE_DAYS} 個交易日沒有成交（可能下市），用最後的價格結算",
+        "lockdn": "今天鎖跌停賣不掉，下一個交易日再賣",
+        "old": f"舊模型挑的，新模型不看好：{where}，不在前 {OLD_KEEP * 100:.0f}% → 換成新模型看好的",
+        "adopt": f"舊模型挑的，新模型也看好：{where} → 留著",
+    }.get(why, "")
+
+
+# ---------------- 成績 ----------------
 def value_series(st):
     """金額走勢小圖的資料（這一輪）：從本金開始，每賣掉一次記一點（扣掉手續費和稅以後的錢），最後延長到最近一個處理過的日子。
     手上還沒賣的股票用買進的錢算，所以最後一點跟視窗上面寫的金額一樣。
@@ -666,13 +942,18 @@ def value_series(st):
     return out
 
 
-def ic_series(tour):
-    """每天準度小圖的資料：跟「預測準度」用同一批日子（最近 TOUR_DAYS 天），所以小棒的平均就是那個分數。
-    最新的一天要等下一個交易日才知道答案，還沒有任何成績的日子不畫。
-    回傳 {"days": [日期], "final": [答案全部出來了嗎], "v": {學法: [那天的準度或 None]}, "avg": {學法: [最近 IC_AVG 天平均或 None]}}"""
-    ic = (tour or {}).get("ic") or {}
+def day_ic(x):
+    """一天的準度 = 抱 5、10、20 天三個答案的平均（還沒出來的不算）"""
+    v = [i for i in x or [] if i is not None]
+    return sum(v) / len(v) if v else None
+
+
+def ic_series(brain):
+    """每天準度小圖的資料（上線以後，最近 TOUR_DAYS 天）。
+    回傳 {"days": [買進日], "final": [答案全部出來了嗎], "v": {學法: [那天的準度或 None]}, "avg": {學法: [最近 IC_AVG 天平均或 None]}}"""
+    ic = (brain or {}).get("ic") or {}
     order = sorted(ic)
-    vals = {m["key"]: [HouseFund.day_ic((ic[D].get("c") or {}).get(m["key"])) for D in order] for m in MODELS}
+    vals = {m["key"]: [day_ic((ic[D].get("c") or {}).get(m["key"])) for D in order] for m in MODELS}
     out = {"days": [], "final": [], "v": {k: [] for k in vals}, "avg": {k: [] for k in vals}}
     for i in range(max(0, len(order) - TOUR_DAYS), len(order)):
         if all(v[i] is None for v in vals.values()):
@@ -692,73 +973,51 @@ def ic_scale(series):
     return next((s for s in (5, 10, 15, 20, 30, 40, 50, 60, 80) if top <= s), 100)
 
 
-def cal_factor(rows, h):
-    """rows = 每天的 [預估和真的一起變多少, 預估變多少]；回傳預估要乘的倍數（0～1）"""
-    n = len(rows)
-    if n < CAL_MIN:
-        return 1.0
-    slope = sum(a for a, _ in rows) / sum(b for _, b in rows)          # 預估比平均多 1% → 真的多幾 %
-    each = [a / b for a, b in rows]
-    se = stdev(each) / max(1.0, n / h) ** 0.5                          # 抱 h 天的答案會重疊 → 有效天數只算 n/h
-    if slope > 0 and slope >= CAL_T * se:
-        return 1.0
-    return clip((n * slope + CAL_PRIOR) / (n + CAL_PRIOR), 0.0, 1.0)
+def model_table(brain):
+    """每種學法的成績 → {學法: {"hist": 十年歷史的準度, "hit0", "month", "live": 上線後的準度, "n": 幾天, "hit", "all": 合起來}}"""
+    ev, tot, out = evidence().get("models") or {}, (brain or {}).get("tot") or {}, {}
+    for m in MODELS:
+        e = ev.get(m["key"]) or {}
+        s, n, hit = tot.get(m["key"]) or (0.0, 0, 0)
+        n0 = e.get("n", 0)
+        out[m["key"]] = {"hist": e.get("ic"), "hit0": e.get("hit"), "month": e.get("month"), "live": s / n if n else None, "n": n,
+                         "hit": hit / n if n else None, "all": (e.get("ic", 0.0) * n0 + s) / (n0 + n) if n0 + n else None}
+    return out
 
 
-def cal_text(cal, h=None):
-    """預估校正的白話說明；cal = [倍數, 用了幾天]"""
-    b, n = cal if cal else (1.0, 0)
-    if n < CAL_MIN:
-        return "成績還不夠，預估先不打折"
-    head = f"最近 {n} 天" + (f"（{horizon_text(h)}）" if h else "") + "，"
-    if b >= 0.995:
-        return head + "預估會多漲的股票真的有多漲，預估不打折"
-    if b <= 0.005:
-        return head + "預估會多漲的股票沒有明顯多漲，預估先只看大盤平均 → 會多休息、少付手續費"
-    return head + f"預估會多漲的股票沒有明顯多漲，預估先打 {b * 10:.1f} 折 → 會多休息、少付手續費"
+def paper_rate(a):
+    """假帳戶的成績 → (每個月大約賺幾 %, 幾個月的份量)；還抱著的用最近的價格算"""
+    s = a["sum"] + sum(math.log(max(q["last"] / q["price"], 0.02)) + math.log(1 - EVAL_COST) for q in a["slots"])
+    d = a["days"] + sum(q["held"] for q in a["slots"])
+    return (s / d * MONTH_DAYS, d / (EVAL_TOP * MONTH_DAYS)) if d else (None, 0.0)
 
 
-def exit_text(why, s=None, chg=None, pred=None):
-    """為什麼賣、為什麼續抱（白話）"""
-    s = s or STRAT[DEFAULT_STRATEGY]
-    chg = chg or 0.0
-    if why == "time":
-        return f"抱滿 {s['max']} 天（策略「{s['name']}」）"
-    if why == "max":
-        return f"已經抱到最多的 {s['max']} 天"
-    if why == "score":
-        return "重新打分數，不看好了" + (f"（預估 {pred * 100:+.2f}%）" if pred is not None else "")
-    if why == "stop":
-        return f"跌了 {abs(chg) * 100:.1f}%，碰到停損線 {abs(s.get('stop', 0)) * 100:.0f}%"
-    if why == "take":
-        return f"漲了 {chg * 100:.1f}%，碰到停利線 {s.get('take', 0) * 100:.0f}%"
-    if why == "wait":
-        return f"還沒抱滿 {s['max']} 天（策略「{s['name']}」）"
-    if why == "score_ok":
-        if pred is None:
-            return "今天沒辦法重新打分數，先續抱"
-        return f"重新打分數還是看好（預估{horizon_text(s['h'])} {pred * 100:+.2f}%）"
-    if why == "guard_ok":
-        return f"沒碰到停損（-{abs(s.get('stop', 0)) * 100:.0f}%）或停利（+{s.get('take', 0) * 100:.0f}%）"
-    if why == "vstop":
-        return f"跌了 {abs(chg) * 100:.1f}%，超過這支股票平常波動的 {s.get('kstop', 2):.0f} 倍（停損）"
-    if why == "vtake":
-        return f"漲了 {chg * 100:.1f}%，超過這支股票平常波動的 {s.get('ktake', 3):.0f} 倍（停利）"
-    if why == "vguard_ok":
-        return f"股價 {chg * 100:+.1f}%，還在這支股票平常的波動範圍裡"
-    if why == "better":
-        return "有別支股票預估比手上這支多賺，而且多出來的超過換股要付的手續費和稅，換掉" + \
-            (f"（手上這支預估 {pred * 100:+.2f}%）" if pred is not None else "")
-    if why == "keep":
-        if pred is None:
-            return "今天沒辦法重新打分數，先續抱"
-        return f"手上這支還看好（預估{horizon_text(s['h'])} {pred * 100:+.2f}%），別支沒有好到值得付換股的成本"
-    if why == "nodata":
-        return "那天沒有成交（可能暫停交易），先續抱"
-    return ""
+def strategy_table(brain):
+    """每種賣法的成績 → {賣法: 十年歷史（month、er、days、win、years…）＋ "live"、"months"、"trades"、"all"}"""
+    ev, paper, out = evidence().get("strategies") or {}, (brain or {}).get("paper") or {}, {}
+    m0 = evidence().get("months", 0)
+    for s in STRATEGIES:
+        e, a = ev.get(s["key"]) or {}, paper.get(s["key"])
+        live, m = paper_rate(a) if a else (None, 0.0)
+        base = e.get("month")
+        out[s["key"]] = dict(e, live=live, months=m, trades=a["n"] if a else 0,
+                             all=((base or 0.0) * m0 + (live or 0.0) * m) / (m0 + m) if m0 + m else None)
+    return out
 
 
-# ---------------- 模型：每週重新學 ----------------
+def live_days(brain):
+    """上線以後有幾天的成績（答案全部出來的）"""
+    return max((x[1] for x in ((brain or {}).get("tot") or {}).values()), default=0)
+
+
+# ---------------- 每天學的學法 ----------------
+def zscore(xs):
+    """平均 0、標準差 1（兩種學法的分數單位不同，合起來之前先換成一樣的單位）"""
+    m = sum(xs) / len(xs)
+    sd = math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs)) + 1e-12
+    return [(x - m) / sd for x in xs]
+
+
 def solve(a, b):
     """解 a x = b（高斯消去法）；解不出來回傳 None"""
     n = len(b)
@@ -776,145 +1035,16 @@ def solve(a, b):
     return [m[i][n] / m[i][i] for i in range(n)]
 
 
-def day_sums(samples):
-    """把資料照日期加總（每天一組 Σxx'、Σxy）：之後不同的學法（記性長短、拉多緊）都可以直接拿來用，不用重算"""
-    n = len(KEYS) + 1
-    by = {}
-    for d, z, y in samples:
-        acc = by.get(d)
-        if acc is None:
-            acc = by[d] = ([[0.0] * n for _ in range(n)], [0.0] * n)
-        S, t = acc
-        x = [1.0] + [z[k] for k in KEYS]
-        for i in range(n):
-            xi = x[i]
-            if xi:
-                t[i] += xi * y
-                row = S[i]
-                for j in range(i, n):
-                    row[j] += xi * x[j]
-    order = sorted(by)
-    out = []
-    for i, d in enumerate(order):
-        S, t = by[d]
-        for a in range(n):
-            for b in range(a):
-                S[a][b] = S[b][a]
-        out.append((len(order) - 1 - i, S, t))
-    return out
-
-
-def fit_sums(sums, prior, lam=RIDGE_N, half_life=HALF_LIFE, off=()):
-    """加權最小平方法（越近的資料越重要），比重往研究給的起始值拉一點（不會學出奇怪的答案）；off 裡的線索不用（比重 0）"""
-    if not sums:
-        return None
-    idx = [0] + [i for i, k in enumerate(KEYS, 1) if k not in off]
-    m = len(idx)
-    A = [[0.0] * m for _ in range(m)]
-    b = [0.0] * m
-    for age, S, t in sums:
-        wt = 0.5 ** (age / half_life)
-        for a, i in enumerate(idx):
-            Si, Aa = S[i], A[a]
-            b[a] += wt * t[i]
-            for c, j in enumerate(idx):
-                Aa[c] += wt * Si[j]
-    for a, i in enumerate(idx[1:], 1):
-        A[a][a] += lam
-        b[a] += lam * prior[KEYS[i - 1]]
-    beta = solve(A, b)
-    if beta is None:
-        return None
-    w = {k: 0.0 for k in KEYS}
-    for a, i in enumerate(idx[1:], 1):
-        w[KEYS[i - 1]] = beta[a]
-    return beta[0], w
-
-
-def fit_ridge(samples, prior, lam=RIDGE_N, half_life=HALF_LIFE, off=()):
-    return fit_sums(day_sums(samples), prior, lam, half_life, off)
-
-
-def rank(xs):
-    """排名（同分取平均名次）"""
-    order = sorted(range(len(xs)), key=lambda i: xs[i])
-    r = [0.0] * len(xs)
-    i = 0
-    while i < len(order):
-        j = i
-        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
-            j += 1
-        for k in range(i, j + 1):
-            r[order[k]] = (i + j) / 2
-        i = j + 1
-    return r
-
-
-def rank_ic(pred, real):
-    """預測準度：預測的排名跟真正漲跌的排名有多像（-1～1，0 = 跟亂猜一樣）"""
-    if len(pred) < 10:
-        return None
-    return corr(rank(pred), rank(real))
-
-
-def prior_for(h):
-    """抱 h 天的起始比重：線索的效果大約跟著 √h 變大"""
-    return {k: PRIOR[k] * math.sqrt(h) for k in KEYS}
-
-
-def cand_prior(key, h):
-    """學法的起始比重（「精簡」不用的線索是 0）"""
-    off = MODEL.get(key, {}).get("off", ())
-    return {k: 0.0 if k in off else v for k, v in prior_for(h).items()}
-
-
-def start_weights(key):
-    return {str(h): {"w": cand_prior(key, h), "a": 0.0} for h in HORIZONS}
-
-
-def tidy(w, h):
-    """存檔用：小數留 8 位；固定的線索（早盤走勢）一定等於研究的起始比重"""
-    out = {k: round(v, 8) for k, v in w.items()}
-    out.update({k: prior_for(h)[k] for k in FIXED})
-    return out
-
-
-def derive_c(c):
-    """不用存的學法：研究起點（固定不學）和綜合（平均）直接算出來"""
-    out = dict(c)
-    for m in MODELS:
-        if m["key"] in out:
-            continue
-        if "mix" in m:
-            out[m["key"]] = {hk: {"w": tidy(x["w"], int(hk)), "a": round(x["a"], 8)}
-                             for hk, x in mix_weights(out, m["mix"]).items()}
-        elif "lam" not in m:
-            out[m["key"]] = {str(h): {"w": tidy(cand_prior(m["key"], h), h), "a": 0.0} for h in HORIZONS}
-    return out
-
-
-def pack_c(c):
-    """存檔時只存真的學出來的學法（研究起點和綜合可以算出來，省空間）"""
-    return {k: v for k, v in c.items() if "lam" in MODEL.get(k, {})}
-
-
-def mix_weights(c, keys):
-    """好幾個學法的平均（線性模型：平均比重 = 平均預測）"""
-    out = {}
-    for hk in c[keys[0]]:
-        ws = [c[k][hk] for k in keys]
-        out[hk] = {"w": {f: sum(x["w"][f] for x in ws) / len(ws) for f in KEYS}, "a": sum(x["a"] for x in ws) / len(ws)}
-    return out
-
-
-def new_model():
-    return {"v": MODEL_V, "m": start_weights(DEFAULT_MODEL), "c": {m["key"]: start_weights(m["key"]) for m in MODELS},
-            "scales": dict(DEFAULT_SCALES), "warm": False, "log": []}
-
-
-def new_tour(today=None):
-    return {"champ": DEFAULT_MODEL, "since": ymd(today) if today else "", "ic": {}, "results": {}, "history": [],
-            "last_check": None}
+def lin_weights(tri, b, lam=RIDGE):
+    """每天累加的 X'X（只存上三角）和 X'y → 30 個線索的比重（往 0 拉一點，不會學出奇怪的答案）"""
+    n = len(b)
+    a, i = [[0.0] * n for _ in range(n)], 0
+    for r in range(n):
+        for c in range(r, n):
+            a[r][c] = a[c][r] = tri[i]
+            i += 1
+        a[r][r] += lam
+    return solve(a, b)
 
 
 def stage_of(value):
@@ -937,11 +1067,6 @@ def state_value(st):
     return float((st or {}).get("cash", 0)) + (float(pos.get("cost", 0)) if pos else 0.0)
 
 
-def new_strat(today):
-    return {"active": DEFAULT_STRATEGY, "chosen": False, "since": ymd(today), "results": {}, "eval": None,
-            "history": [], "last_check": None, "weeks": {}}
-
-
 def new_state(now):
     today = now.date()
     late = today.weekday() < 5 and now.hour * 60 + now.minute > BUY_END    # 今天已經過了買股票的時間 → 從下一個交易日開始
@@ -949,58 +1074,46 @@ def new_state(now):
             "created": ymd(today), "last_day": ymd(today if late else today - datetime.timedelta(days=1)),
             "stage": 0, "best_stage": 0, "peak": float(START_CASH), "goal_done": "",
             "rounds": [{"round": 1, "start": ymd(today), "end": "", "peak": float(START_CASH)}],
-            "model": new_model(), "wh": {}, "strat": new_strat(today), "tour": new_tour(today), "reports": {}, "value_hist": [],
-            "last_pick": None, "last_sell": None, "last_hold": None, "restart": None}
+            "reports": {}, "value_hist": [], "last_pick": None, "last_sell": None, "last_hold": None, "restart": None}
 
 
-def week_rate(st):
-    """一週（或好幾週加起來）的成績 → 平均每個交易日賺幾 %（考慮抱幾天、休息幾天）"""
-    if not st:
-        return -1.0
-    n, rest = st.get("n", 0), st.get("rest", 0)
-    ent = n - rest
-    if n <= 0:
-        return -1.0
-    if ent <= 0:
-        return 0.0                                   # 每天都休息：不賺不賠
-    er, eh, p = st["sr"] / ent, st["sh"] / ent, rest / n
-    cycle = max(eh, 1.0) + (p / (1 - p) if p < 1 else 0.0)   # 抱的天數＋賣掉後平均要等幾天才買下一支
-    return er / cycle
-
-
-def result_line(s, r):
-    """策略成績的白話：每個月大約賺多少、平均每筆、抱幾天、休息幾成"""
-    return (f"{s['name']}：每個月大約 {r['month'] * 100:+.1f}%（平均每筆 {r['er'] * 100:+.2f}%、"
-            f"平均抱 {r['eh']:.1f} 天、休息 {r['rest'] * 100:.0f}% 的日子）")
-
-
-def strategy_results(weeks):
-    """把每週的成績加起來（越近的週越重要）→ 每種策略平均每筆賺多少、抱幾天、休息幾成、每個月大約賺多少"""
-    order = sorted(weeks)
-    out = {}
-    for s in STRATEGIES:
-        acc = {"n": 0.0, "rest": 0.0, "sr": 0.0, "sh": 0.0}
-        for i, wk in enumerate(order):
-            x = weeks[wk]["s"].get(s["key"])
-            if not x:
-                continue
-            w = 0.5 ** ((len(order) - 1 - i) / DECAY_WEEKS)
-            for k in acc:
-                acc[k] += w * x[k]
-        ent = acc["n"] - acc["rest"]
-        if acc["n"] <= 0:
-            continue
-        rate = week_rate(acc)
-        out[s["key"]] = {"rate": rate, "month": rate * MONTH_DAYS, "er": acc["sr"] / ent if ent > 0 else 0.0,
-                         "eh": acc["sh"] / ent if ent > 0 else 0.0, "rest": acc["rest"] / acc["n"],
-                         "days": sum(weeks[wk]["s"].get(s["key"], {}).get("n", 0) for wk in order)}
-    if len(out) < len(STRATEGIES):
-        return {}
+def new_lin():
+    """每天學的學法從哪裡開始：11 年資料已經加好的總和"""
+    lin = (model_data() or {}).get("lin") or {}
+    out = {"last": lin.get("last", ""), "w": {}}
+    n = len(KEYS)
+    for k in LEARNERS:
+        e = lin.get(k) or {}
+        out[k] = {"A": list(e.get("A") or [0.0] * (n * (n + 1) // 2)), "b": list(e.get("b") or [0.0] * n)}
+        out["w"][k] = [round(x, 7) for x in lin_weights(out[k]["A"], out[k]["b"]) or [0.0] * n]
     return out
 
 
+def new_brain():
+    """模型的記憶（brain.json）：現在用的學法和賣法、每天學的比重、每天的名次、準度、假帳戶。遊戲歸零也會留著"""
+    return {"v": MODEL_V, "made": (model_data() or {}).get("made", ""), "champ": DEFAULT_MODEL, "champ_since": "",
+            "active": DEFAULT_STRATEGY, "active_since": "", "done": "", "lin": new_lin(), "w": {}, "ranks": {}, "ic": {},
+            "tot": {}, "clue": {}, "paper": {}, "hist": [], "check": None}
+
+
+def blank_view(now=None):
+    """還沒有存檔的時候，畫面用的資料"""
+    return add_info(new_state(now or now_tw()), new_brain(), None, 0)
+
+
+def add_info(view, brain, locked, market_days):
+    """畫面要用的資料：遊戲存檔＋模型的成績（_ 開頭的）"""
+    act = locked or (brain["active"] if brain["active"] in STRAT else DEFAULT_STRATEGY)
+    view.update(_market_days=market_days, _need_days=HISTORY_NEED + 1, _active=act, _locked=bool(locked),
+                _champ=brain["champ"] if brain["champ"] in MODEL else DEFAULT_MODEL, _since=brain["active_since"],
+                _models=model_table(brain), _strats=strategy_table(brain), _ic=ic_series(brain), _live=live_days(brain),
+                _hist=[dict(x) for x in brain["hist"]], _check=copy.deepcopy(brain["check"]), _learned=brain["lin"]["last"],
+                _ready=model_data() is not None)
+    return view
+
+
 class HouseFund:
-    """買房基金遊戲的大腦。run() 在背景執行緒做事（連網、交易、復盤），回傳要顯示的事件"""
+    """買房基金遊戲的大腦。run() 在背景執行緒做事（連網、學習、交易、復盤），回傳要顯示的事件"""
 
     def __init__(self, folder, cfg=None):
         self.dir = Path(folder)
@@ -1015,34 +1128,38 @@ class HouseFund:
             st = None
         self.state = st if isinstance(st, dict) and st.get("v") == STATE_V else None
         if self.state is not None:
-            self.upgrade_model(self.state)
+            self.upgrade_state(self.state)
         self.market = Market(_read_json(self.dir / "market.json"))
         self.market_dirty = False
+        self.brain = self.load_brain()
         self.view = None
         self.refresh_view()
 
-    @staticmethod
-    def upgrade_model(st):
-        """舊的模型升級（錢、房子、交易紀錄都不動）：
-        v1.32（每週學一次）→ 比重還能用、現在用的學法留著，每天的比重和預測準度、策略成績重算；
-        v1.31 以前：線索換了，舊的比重不能用 → 重新學"""
-        mv = (st.get("model") or {}).get("v")
-        sd = st.setdefault("strat", new_strat(datetime.date.today()))
-        if mv in (2, 3):
-            t = st.setdefault("tour", new_tour())
-            if mv == 2:                                  # v1.32：每週的比重 → 每天重算，換學法的檢查也重來
-                st["wh"] = {}
-                st["model"].pop("upto", None)
-                t["last_check"] = None
-            t.update(ic={}, results={}, eval={})         # 每天的成績重算（v1.34 要多記校正用的數字）
-            st["model"]["v"] = MODEL_V
-            sd["weeks"], sd["results"] = {}, {}
-        elif mv != MODEL_V:
-            st["model"] = new_model()
-            st["wh"] = {}
-            sd["weeks"], sd["results"] = {}, {}
-            st["tour"] = new_tour()
-        st.setdefault("tour", new_tour())
+    def upgrade_state(self, st):
+        """v1.36 以前的存檔：錢、手上的股票、交易紀錄、復盤報告都留著；舊模型的資料新模型用不到，拿掉（原本的存檔複製一份到 archive/）"""
+        old = [k for k in ("model", "wh", "strat", "tour") if k in st]
+        if not old:
+            return
+        self.archive(st, "v1.36", move=False)
+        for k in old:
+            del st[k]
+        if st.get("pos"):
+            st["pos"]["old"] = True                       # 舊模型挑的股票：下一次 10:00 用新模型重新看
+        st["notice"] = "model"
+
+    def load_brain(self):
+        """模型的記憶；沒有、壞掉或模型檔更新了 → 從 11 年資料學到的地方重新開始"""
+        b, md = _read_json(self.dir / "brain.json"), model_data()
+        self.brain_dirty = False
+        if isinstance(b, dict) and b.get("v") == MODEL_V and (md is None or b.get("made") == md.get("made")):
+            return b
+        self.brain_dirty = True
+        new = new_brain()
+        if isinstance(b, dict) and b.get("v") == MODEL_V:
+            new["hist"] = list(b.get("hist") or [])
+            if self.state is not None:
+                self.state["notice"] = "model"
+        return new
 
     # ---------- 存檔 ----------
     def ensure_state(self, now=None):
@@ -1054,31 +1171,30 @@ class HouseFund:
                 self.pending_restart = None
         return self.state
 
-    def save(self):
-        if self.state is not None:
-            _write_json(self.dir / "state.json", self.state)
+    def save_market(self):
         if self.market_dirty:
             _write_json(self.dir / "market.json", self.market.d, compact=True)
             self.market_dirty = False
+
+    def save(self):
+        if self.state is not None:
+            _write_json(self.dir / "state.json", self.state)
+        if self.brain_dirty or not (self.dir / "brain.json").exists():
+            _write_json(self.dir / "brain.json", self.brain, compact=True)
+            self.brain_dirty = False
+        self.save_market()
         self.refresh_view()
 
     def refresh_view(self):
-        v = copy.deepcopy(self.state) if self.state else None
-        if v is not None:
-            v["_market_days"] = len(self.market.days)
-            v["_need_days"] = HISTORY_NEED + 1
-            v["_active"] = self.active()["key"]
-            v["_locked"] = self.locked()
-            v["_champ"] = self.champ()
-        self.view = v
+        self.view = add_info(copy.deepcopy(self.state), self.brain, self.locked(), len(self.market.days)) if self.state else None
 
     def cfg(self):
         c = dict(DEFAULT_CFG)
         c.update(self.cfg_func() or {})
         return c
 
-    def archive(self, st, tag):
-        """舊的存檔和復盤報告搬到 house_fund/archive/（不會刪掉）"""
+    def archive(self, st, tag, move=True):
+        """舊的存檔（和復盤報告）放到 house_fund/archive/（不會刪掉）"""
         try:
             arc = self.dir / "archive"
             arc.mkdir(parents=True, exist_ok=True)
@@ -1086,7 +1202,7 @@ class HouseFund:
             if not path.exists():
                 _write_json(path, st)
             rep = self.dir / "reports"
-            if rep.is_dir() and any(rep.iterdir()):
+            if move and rep.is_dir() and any(rep.iterdir()):
                 dest, k = arc / f"reports-{tag}", 2
                 while dest.exists():
                     dest, k = arc / f"reports-{tag}-{k}", k + 1
@@ -1096,19 +1212,14 @@ class HouseFund:
 
     def restart(self, now=None):
         """歸零重新開始：錢、房子、交易紀錄、復盤報告重來（舊的封存在 archive/）；
-        模型學到的比重、策略比較、證交所資料都留著。背景正在做事時回傳 False（等一下再試）"""
+        模型學到的東西（brain.json）和證交所資料都留著。背景正在做事時回傳 False（等一下再試）"""
         now = now or now_tw()
         if not self.lock.acquire(blocking=False):
             return False
         try:
-            old = self.state
-            new = new_state(now)
+            old, new = self.state, new_state(now)
             if old:
                 self.archive(old, "restart-" + now.strftime("%Y%m%d-%H%M%S"))
-                new["model"], new["wh"] = old["model"], old.get("wh") or {}
-                new["tour"] = old.get("tour") or new["tour"]
-                s = old.get("strat") or new["strat"]
-                new["strat"] = dict(s, history=list(s.get("history") or []))
                 new["restart"] = {"why": "manual", "from": round(state_value(old), 2), "round": old.get("round", 1),
                                   "date": ymd(now.date()), "shown": True}
             elif self.pending_restart:
@@ -1120,40 +1231,37 @@ class HouseFund:
         finally:
             self.lock.release()
 
-    # ---------- 策略 ----------
+    # ---------- 現在用的賣法和學法 ----------
     def locked(self):
-        """使用者在設定裡指定了策略（不是 auto）"""
-        return str(self.cfg().get("strategy") or "auto") in STRAT
+        """使用者在設定裡指定的賣法；auto（或看不懂的舊設定）回傳 None"""
+        k = str(self.cfg().get("strategy") or "auto")
+        return k if k in STRAT else None
 
     def active(self):
-        k = str(self.cfg().get("strategy") or "auto")
-        if k in STRAT:
-            return STRAT[k]
-        return STRAT.get(((self.state or {}).get("strat") or {}).get("active"), STRAT[DEFAULT_STRATEGY])
+        return STRAT[self.locked() or (self.brain["active"] if self.brain["active"] in STRAT else DEFAULT_STRATEGY)]
 
     def champ(self):
-        """現在用的學法"""
-        k = ((self.state or {}).get("tour") or {}).get("champ")
-        return k if k in MODEL else DEFAULT_MODEL
+        return self.brain["champ"] if self.brain["champ"] in MODEL else DEFAULT_MODEL
 
     # ---------- 要不要做事 ----------
     def due(self, now=None):
         now = now or now_tw()
         if self.state is None:
             return True
-        return bool(self.plan_fetch(now)) or self.trade_due(now) or self.report_due(now)
+        return bool(self.plan_fetch(now)) or self.study_due(now) or self.trade_due(now) or self.report_due(now)
 
     def trade_due(self, now):
         st, mk = self.state, self.market
         today, mins = ymd(now.date()), now.hour * 60 + now.minute
-        if any(d > st["last_day"] for d in mk.days):
-            return True
+        later = [d for d in mk.dates() if d > st["last_day"]]
+        if later:
+            return self.ready(later[0], now)[1] != "wait"
         if now.weekday() >= 5 or today <= st["last_day"] or today in mk.closed():
             return False
         pos = st["pos"]
-        if pos and pos["date"] < today and SELL_START <= mins < MARKET_CLOSE:
-            return True
-        return BUY_START <= mins <= BUY_END
+        if not (pos and pos["date"] < today and SELL_START <= mins < MARKET_CLOSE) and not BUY_START <= mins <= BUY_END:
+            return False
+        return self.ready(today, now)[1] != "wait"
 
     def run(self, now=None):
         now = now or now_tw()
@@ -1167,19 +1275,15 @@ class HouseFund:
             if r and not r.get("shown"):
                 r["shown"] = True
                 ev.append(dict(r, type="restart"))
-            self.fetch_market(now, budget=100)             # 第一次要抓 90 天的資料（分幾次抓，每次大約 6 分鐘），之後每天 2 次
-            added = self.fill_history()                   # 有新的一天的資料 → 每種學法重新學一次
-            self.sync_live(now)                           # 接下來的交易用最新學到的比重
-            if st["model"]["warm"] and added:
-                tour = st["tour"]                         # 每天更新各學法的準度；要不要換學法每週六才決定（第一次例外）
-                mev = self.tournament(now, check=not tour.get("last_check"))
-                ev += mev
-                if mev or not st["strat"]["chosen"] or not st["strat"].get("results"):
-                    ev += self.evaluate(now)              # 還沒選過策略、換了學法或剛升級（成績要重算）：比較一次策略
+            if st.pop("notice", None):
+                ev.append({"type": "upgrade", "made": (model_data() or {}).get("made", "")})
+            got = self.fetch_market(now, budget=60)        # 第一次要抓很多天的資料（分幾次抓，每次大約 5 分鐘），之後每天 2 次
+            self.study(now)                               # 有新的一天的收盤資料 → 學習、排名、對答案、假帳戶
             ev += self.advance(now)
             ev += self.weekly(now)
+            self.tidy()
             self.memo = {}
-            if self.market_dirty or not (self.dir / "state.json").exists() or \
+            if got or self.market_dirty or self.brain_dirty or not (self.dir / "state.json").exists() or \
                     json.dumps(st, sort_keys=True, default=str) != before:
                 self.save()
             return ev
@@ -1195,27 +1299,41 @@ class HouseFund:
         self.market_dirty = True
         return t[1] + 1
 
-    def plan_fetch(self, now):
-        mk = self.market
-        closed = mk.closed()
+    def want_days(self, now):
+        """要有哪些交易日的資料（新 → 舊；知道是休市的不算）：平常 85 天，電腦關比較久就多抓一點"""
+        closed = self.market.closed()
         today, mins = now.date(), now.hour * 60 + now.minute
-        end = today if today.weekday() < 5 and mins >= MI_READY else prev_weekday(today)
-        tasks, d, got = [], end, 0
-        oldest = end - datetime.timedelta(days=FETCH_SPAN)
-        while got < KEEP_DAYS and d >= oldest:
+        d = today if today.weekday() < 5 and mins >= MI_READY else prev_weekday(today)
+        last = (self.state or {}).get("last_day") or ymd(d)
+        out, todo, oldest = [], 0, d - datetime.timedelta(days=FETCH_SPAN)
+        while d >= oldest and len(out) < min(KEEP_DAYS, max(NEED_DAYS, todo + HISTORY_NEED + 1)):
             s = ymd(d)
             if s not in closed:
-                got += 1
-                t86_ok = got <= INST_DAYS and (d < today or mins >= T86_READY)
-                if s not in mk.days:
-                    if self.can_try("mi:" + s, now):
-                        tasks.append(("mi", s))
-                        if t86_ok:
-                            tasks.append(("t86", s))
-                elif mk.days[s].get("i") is None and t86_ok and self.can_try("t86:" + s, now):
-                    tasks.append(("t86", s))
+                out.append(s)
+                todo += s > last                         # 還沒補做的日子
             d = prev_weekday(d)
-        return tasks
+        return out
+
+    def missing(self, now):
+        return [s for s in self.want_days(now) if s not in self.market.days]
+
+    def ex_range(self, now):
+        """除權除息表要查哪一段日期；都查過了回傳 None"""
+        mk = self.market
+        today, mins = now.date(), now.hour * 60 + now.minute
+        end = ymd(today if today.weekday() < 5 and mins >= EX_READY else prev_weekday(today))
+        first = min(self.want_days(now)[-1:] + mk.dates()[:1], default=end)
+        if mk.d["ex_upto"] and mk.d["ex_from"] <= first:
+            return None if mk.d["ex_upto"] >= end else (ymd(to_date(mk.d["ex_upto"]) - datetime.timedelta(days=7)), end)
+        return ymd(to_date(first) - datetime.timedelta(days=30)), end
+
+    def plan_fetch(self, now):
+        mk = self.market
+        if now.timestamp() < mk.d["pace"]["until"]:                # 剛剛被證交所擋（查太快）→ 先休息
+            return []
+        ex = self.ex_range(now)
+        tasks = [("ex", ex)] if ex and self.can_try("ex", now) else []
+        return tasks + [("mi", s) for s in self.missing(now) if self.can_try("mi:" + s, now)]
 
     def get_json(self, urls, **kw):
         err = None
@@ -1226,42 +1344,52 @@ class HouseFund:
                 return HTTP(u.format(**kw))
             except Exception as e:                       # 新網址失敗 → 試舊網址
                 err = e
+                if too_fast(e):                          # 查太快了：不要換網址再試，先停下來
+                    break
         raise err
 
-    def fetch_market(self, now, budget=100):
-        n = 0
-        today = ymd(now.date())
+    def fetch_market(self, now, budget=60):
+        n, mk = 0, self.market
+        today, t0 = ymd(now.date()), time.monotonic()
         for kind, s in self.plan_fetch(now):
             if n >= budget:
                 break
-            if kind == "t86" and s not in self.market.days:
-                continue
             if n:
-                SLEEP(REQUEST_GAP)
+                SLEEP(mk.d["pace"]["gap"])
             n += 1
+            key = "ex" if kind == "ex" else "mi:" + s
             try:
-                js = self.get_json(MI_URLS if kind == "mi" else T86_URLS, date=s)
+                js = self.get_json(EX_URLS, start=s[0], end=s[1]) if kind == "ex" else self.get_json(MI_URLS, date=s)
             except Exception as err:
+                if too_fast(err):                        # 先存起來、停一下，等一下從這裡接著抓
+                    self.market_dirty = True
+                    ts = now.timestamp() + time.monotonic() - t0
+                    pace = mk.slow_down(ts)
+                    print(f"[買房基金] 證交所說查太快了，先休息 {(pace['until'] - ts) / 60:.0f} 分鐘，之後每 {pace['gap']:g} 秒抓一次")
+                    break
                 print(f"[買房基金] {s} {kind} 讀取失敗：", err)
-                self.note_try(f"{kind}:{s}", now)
+                self.note_try(key, now)
                 continue
+            mk.went_ok()
             self.market_dirty = True
-            if kind == "mi":
-                parsed = parse_mi_index(js)
-                if parsed:
-                    self.market.add_day(s, parsed)
-                elif s < today or now.hour >= 20:
-                    self.market.mark_closed(s)           # 那天沒有資料 → 休市（國定假日、颱風假）
+            if n % 20 == 0:
+                self.save_market()                       # 第一次要抓很久：每 20 次存一次，中途關機也不用從頭來
+            if kind == "ex":
+                table = parse_ex(js)
+                if table is None:
+                    self.note_try("ex", now)
                 else:
-                    self.note_try("mi:" + s, now)        # 今天的資料還沒出來，等一下再試
+                    mk.add_ex(table, *s)
+                continue
+            parsed = parse_mi_index(js)
+            if parsed:
+                mk.add_day(s, parsed)
+            elif s < today or now.hour >= 20:
+                mk.mark_closed(s)                        # 那天沒有資料 → 休市（國定假日、颱風假）
             else:
-                inst = parse_t86(js)
-                if inst is not None:
-                    self.market.add_inst(s, inst)
-                elif self.note_try("t86:" + s, now) >= 3 and s < today:
-                    self.market.add_inst(s, {})          # 試了 3 次都沒有 → 算 0，不再一直問
+                self.note_try(key, now)                  # 今天的資料還沒出來，等一下再試
         if n:
-            self.market.trim()
+            mk.trim()
             self.memo = {}
         return n
 
@@ -1281,6 +1409,7 @@ class HouseFund:
             return None
         return out
 
+    # ---------- 交易日 ----------
     def prev_trading(self, D):
         """D 的前一個交易日；中間有還沒抓到的日子就回傳 None（等資料）"""
         mk, closed = self.market, self.market.closed()
@@ -1294,13 +1423,288 @@ class HouseFund:
                 return None
         return None
 
-    def next_trading(self, D):
-        later = [d for d in self.market.dates() if d > D]
-        if not later:
+    def keep(self, key, make):
+        """同一次 run() 裡算過的東西不用再算一次"""
+        if key not in self.memo:
+            self.memo[key] = make()
+        return self.memo[key]
+
+    def dates(self):
+        return self.keep(("dates",), self.market.dates)
+
+    def contig(self):
+        """每個交易日往回數，連續有幾天的資料（中間沒有缺）"""
+        def make():
+            out = []
+            for i, D in enumerate(self.dates()):
+                out.append(out[-1] + 1 if i and self.prev_trading(D) == self.dates()[i - 1] else 1)
+            return out
+        return self.keep(("contig",), make)
+
+    def moves(self, i):
+        return self.keep(("moves", i), lambda: day_moves(self.market, self.dates(), i))
+
+    def table(self, i):
+        """第 i 個交易日收盤後，每支股票的 30 個線索"""
+        return self.keep(("table", i), lambda: clue_table(self.market, self.dates(), i, self.moves)
+                         if self.contig()[i] >= HISTORY_NEED else {})
+
+    def scores(self, i):
+        return self.keep(("scores", i), lambda: rank_scores(self.table(i)))
+
+    def answers(self, d, h):
+        """第 d 個交易日用均價買、第 h 個交易日 10:00（估計）賣，含息賺幾 % → {代號: 報酬}；
+        中間有一天沒成交、減資、或買的那天鎖漲停的不算"""
+        def make():
+            mk, dates, out = self.market, self.dates(), {}
+            if d + h >= len(dates) or self.contig()[d + h] < h + 1:
+                return out
+            buy, sell = mk.days[dates[d]]["s"], mk.days[dates[d + h]]["s"]
+            between = [self.moves(j) for j in range(d + 1, d + h + 1)]
+            exs = [mk.ex.get(dates[j]) or {} for j in range(d + 1, d + h + 1)]
+            exs = [e for e in exs if e]
+            for code, r in buy.items():
+                x = sell.get(code)
+                if x is None or any((m.get(code) or (None,))[0] is None for m in between):
+                    continue
+                px, ref = est_noon_price(r), (self.moves(d).get(code) or (None,) * 3)[2]
+                if ref and px / ref - 1 >= LOCKED:
+                    continue
+                f = 1.0
+                for e in exs:
+                    if code in e:
+                        f *= e[code][0] / e[code][1]
+                out[code] = est_open_price(x) * f / px - 1
+            return out
+        return self.keep(("answers", d, h), make)
+
+    # ---------- 每天的學習 ----------
+    def ex_ready(self, D):
+        """除權除息表查到 D 那天了沒（一直查不到就算了，用收盤價算）"""
+        return self.market.d["ex_upto"] >= D or (self.market.d["tries"].get("ex") or [0, 0])[1] >= 3
+
+    def study_days(self, now):
+        """還沒學過的交易日（舊 → 新）；更早的資料還在下載就先等"""
+        if model_data() is None:
+            return []
+        miss = self.missing(now)
+        old = min(miss, default="99999999")
+        return [D for D in self.market.dates() if self.brain["done"] < D < old and self.ex_ready(D)]
+
+    def study_due(self, now):
+        return bool(self.study_days(now))
+
+    def study(self, now):
+        """每個新的交易日：①假帳戶照每種賣法買賣 ②對以前的答案（準度）③每天學的學法更新比重 ④6 種學法重新排名。
+        照日期順序一天一天做，每一步都只用到那天為止的資料"""
+        b, upto = self.brain, (model_data() or {}).get("upto", "")
+        last = self.state["last_day"]
+        for D in self.study_days(now):
+            i, dates = self.dates().index(D), self.dates()
+            if i and self.contig()[i] >= 2 and dates[i - 1] >= upto and dates[i - 1] in b["ranks"]:
+                self.paper_day(i)
+            self.check_answers(i, upto)
+            self.learn(i)
+            if D >= upto or i + 1 >= len(dates) or dates[i + 1] > last:       # 訓練期間以前的日子，補做交易用得到才排名
+                self.rank_day(i)
+            b["done"] = D
+            self.brain_dirty = True
+
+    def learn(self, i):
+        """20 個交易日前買的股票，今天知道答案了 → 每天學的學法更新比重"""
+        b, dates, d = self.brain["lin"], self.dates(), i - LEARN_H
+        if d < 1 or dates[d] <= b["last"] or self.contig()[i] < LEARN_H + 1 + HISTORY_NEED:
+            return
+        X, y = self.scores(d - 1), self.answers(d, LEARN_H)
+        codes = [c for c in X if c in y]
+        n = len(codes)
+        if n < RANK_MIN:
+            return
+        t = [(r / (n - 1) - 0.5) * SQ12 * LEARN_SCALE for r in rank([y[c] for c in codes])]
+        cols = []
+        for k in range(len(KEYS)):
+            v = [X[c][k] for c in codes]
+            m = sum(v) / n
+            cols.append([x - m for x in v])
+        S = [sum(map(mul, cols[r], cols[c])) / n for r in range(len(cols)) for c in range(r, len(cols))]
+        s = [sum(map(mul, col, t)) / n for col in cols]
+        for key, hl in LEARNERS.items():
+            f, e = 0.5 ** (1 / hl), b[key]
+            e["A"] = [a * f + x for a, x in zip(e["A"], S)]
+            e["b"] = [a * f + x for a, x in zip(e["b"], s)]
+            b["w"][key] = [round(x, 7) for x in lin_weights(e["A"], e["b"]) or b["w"][key]]
+        b["last"] = dates[d]
+        sd = [math.sqrt(sum(map(mul, col, col)) / n) for col in cols]            # 線索檢討：每個線索跟答案的相關
+        self.brain["clue"][dates[d]] = {"on": dates[i], "n": n, "c": [round(a / (v * LEARN_SCALE), 3) if v > 0 else 0.0 for a, v in zip(s, sd)]}
+
+    def model_scores(self, X, codes, P=None):
+        """6 種學法給每支股票的分數"""
+        md, lin = model_data(), self.brain["w"].get(P) or self.brain["lin"]["w"]
+        dot = lambda w: [sum(map(mul, w, X[c])) for c in codes]
+        s = {"tree": [tree_score(md["trees"], X[c]) for c in codes], "steady": dot(lin["steady"]), "nimble": dot(lin["nimble"]),
+             "fixed": dot(md["lin"]["fixed"]), "calm": [-X[c][KEYS.index("risk60")] for c in codes]}
+        s["mix"] = [a + b for a, b in zip(zscore(s["tree"]), zscore(s["steady"]))]
+        return s
+
+    def rank_day(self, i):
+        """用到第 i 個交易日收盤為止的資料，6 種學法各排一次名次；順便記下「自己跌停過」的股票（安全規則）"""
+        X, D = self.scores(i), self.dates()[i]
+        codes = list(X)
+        if len(codes) < RANK_MIN:
+            return
+        b = self.brain
+        b["w"][D] = {k: list(b["lin"]["w"][k]) for k in LEARNERS}
+        order = {k: "".join(c for _, c in sorted(zip([-x for x in v], codes))) for k, v in self.model_scores(X, codes).items()}
+        down = {c for j in range(i - 19, i + 1) for c, m in self.moves(j).items() if m[0] is not None and m[0] <= -0.09}
+        share = sum(1 for c in codes if c in down) / len(codes)
+        b["ranks"][D] = {"n": len(codes), "o": order, "f": sorted(down) if share < SAFE_SHARE else []}
+
+    def order(self, P, model=None):
+        """P 那天收盤後的名次：最看好的排前面"""
+        def make():
+            s = self.brain["ranks"][P]["o"][model or self.champ()]
+            return [s[j:j + 4] for j in range(0, len(s), 4)]
+        return self.keep(("order", P, model or self.champ()), make)
+
+    def info(self, P, code):
+        """這支股票的名次 → {"rank", "n", "pct", "flag"}；不在名單裡（成交太少、資料不夠）回傳 None"""
+        rk = self.brain["ranks"].get(P)
+        if not rk:
             return None
-        return later[0] if self.prev_trading(later[0]) == D else None
+        pos = self.keep(("pos", P, self.champ()), lambda: {c: j + 1 for j, c in enumerate(self.order(P))})
+        flag = code in rk["f"]
+        if code in pos:
+            return {"rank": pos[code], "n": rk["n"], "pct": round(pos[code] / rk["n"], 4), "flag": flag}
+        return {"rank": None, "n": rk["n"], "pct": None, "flag": True} if flag else None
+
+    def check_answers(self, i, upto):
+        """5、10、20 個交易日前買的股票今天知道答案了 → 記下每種學法的準度（只算模型訓練完以後的日子）"""
+        b, dates = self.brain, self.dates()
+        for hi, h in enumerate(HORIZONS):
+            d = i - h
+            if d < 1 or self.contig()[i] < h + 2 or dates[d - 1] < upto or dates[d - 1] not in b["ranks"]:
+                continue
+            D, P, y = dates[d], dates[d - 1], self.answers(d, h)
+            e = b["ic"].setdefault(D, {"c": {}, "final": False})
+            for m in MODELS:
+                o = [c for c in self.order(P, m["key"]) if c in y]
+                v = rank_ic([-j for j in range(len(o))], [y[c] for c in o])
+                e["c"].setdefault(m["key"], [None] * len(HORIZONS))[hi] = round(v, 5) if v is not None else None
+            if h == HORIZONS[-1] and not e["final"]:
+                e["final"], e["on"] = True, dates[i]
+                for k, v in e["c"].items():
+                    x = day_ic(v)
+                    if x is not None:
+                        t = b["tot"].get(k) or [0.0, 0, 0]
+                        b["tot"][k] = [round(t[0] + x, 6), t[1] + 1, t[2] + (x > 0)]
+                bad = set(b["ranks"][P]["f"])            # 復盤用：20 天前看好的前 5 名，跟全部股票比
+                best = [c for c in self.order(P) if c in y and c not in bad][:EVAL_TOP]
+                if best:
+                    e["top"] = {"codes": best, "avg": round(sum(y[c] for c in best) / len(best), 5), "all": round(sum(y.values()) / len(y), 5),
+                                "one": round(y[best[0]], 5), "n": len(y), "beat": round(sum(1 for v in y.values() if v < y[best[0]]) / len(y), 3)}
+
+    # ---------- 手上的股票（真的那支和假帳戶都用） ----------
+    def follow(self, q, D, ref=None, op=None):
+        """手上的股票過到 D 這天：除權息 → 股息記在 div（每 1 股）；減資、分割 → 股數跟著換算（adj），價值不會突然變"""
+        mk, code = self.market, q["code"]
+        adj = q.get("adj", 1.0)
+        q["div"] = round(q.get("div", 0.0) + mk.dividend(code, q.get("seen") or q["date"], D) * adj, 4)
+        q["seen"] = D
+        if code in (mk.ex.get(D) or {}):
+            return
+        base, d = None, D
+        while base is None:                              # 上一次有成交的收盤價（中間不能缺資料）
+            d = self.prev_trading(d)
+            if d is None:
+                return
+            base = (mk.row(d, code) or (None,) * 4)[3]
+        for px in (ref, op):                             # 減資那天證交所的漲跌欄是「不比價」→ 沒有參考價，看開盤價
+            if px and abs(px / base - 1) > MOVE_MAX:
+                q["adj"] = round(adj * base / px, 6)
+                break
+
+    def morning(self, q, s, P, now_px, open_px=None):
+        """10:00 看一支手上的股票 → (賣不賣, 原因, 名次, 含息漲跌)"""
+        q["held"] = q.get("held", 0) + 1
+        q["k"] = q.get("k", q["held"] - 1) + 1
+        q["gone"] = 0
+        worth = lambda px: (px * q.get("adj", 1.0) + q.get("div", 0.0)) / q["price"] - 1
+        info = self.info(P, q["code"])
+        if q.get("old"):                                 # v1.36 以前的舊模型挑的：新模型也看好才留著
+            good = bool(info) and not info["flag"] and info["pct"] <= OLD_KEEP
+            go, why = not good, "adopt" if good else "old"
+            q["old"] = False
+        else:
+            go, why = exit_rule(s, q["held"], q["k"], info, worth(open_px or now_px))
+        if why == "again":
+            q["k"] = 0
+        return go, why, info, worth(now_px)
+
+    def paper_day(self, i):
+        """假帳戶：每種賣法 5 格，10:00 照規則賣、11:00 補上排名最前面的（價格都用估計的）"""
+        mk, dates = self.market, self.dates()
+        D, P, mv = dates[i], dates[i - 1], self.moves(i)
+        bad = set(self.brain["ranks"][P]["f"])
+        for s in STRATEGIES:
+            a = self.brain["paper"].setdefault(s["key"], {"slots": [], "sum": 0.0, "days": 0, "n": 0})
+            left = []
+            for q in a["slots"]:
+                r = mk.row(D, q["code"])
+                if r is None:                            # 那天沒有成交
+                    q["held"], q["k"], q["gone"] = q["held"] + 1, q["k"] + 1, q.get("gone", 0) + 1
+                    go = q["gone"] >= GONE_DAYS
+                else:
+                    ref = (mv.get(q["code"]) or (None,) * 3)[2]
+                    self.follow(q, D, ref, r[0])
+                    go, _, _, chg = self.morning(q, s, P, est_open_price(r), r[0])
+                    q["last"] = round(q["price"] * (1 + chg), 4)
+                    if go and ref and est_noon_price(r) / ref - 1 <= -LOCKED:
+                        go = False                       # 整天鎖跌停：賣不掉
+                if go:
+                    a["sum"] = round(a["sum"] + math.log(max(q["last"] / q["price"], 0.02)) + math.log(1 - EVAL_COST), 6)
+                    a["days"] += q["held"]
+                    a["n"] += 1
+                else:
+                    left.append(q)
+            have = {q["code"] for q in left}
+            for c in self.order(P):
+                if len(left) >= EVAL_TOP:
+                    break
+                r = mk.row(D, c)
+                if c in have or c in bad or r is None:
+                    continue
+                px, ref = est_noon_price(r), (mv.get(c) or (None,) * 3)[2]
+                if ref and px / ref - 1 >= LOCKED:
+                    continue
+                left.append({"code": c, "date": D, "price": round(px, 4), "last": round(px, 4), "held": 0, "k": 0})
+            a["slots"] = left
+
+    def tidy(self):
+        """舊的名次、比重、準度不用一直留著"""
+        b = self.brain
+        dates = [D for D in self.market.dates() if D <= b["done"]]                   # 剛抓到、還沒學過的日子不算（電腦關很久，補做還用得到舊的名次）
+        cut = min(dates[-RANK_KEEP:] or [""]) if self.state["last_day"] >= b["done"] else ""      # 還有交易沒補做完：先都留著
+        for name in ("ranks", "w"):
+            for D in [D for D in b[name] if D < cut]:
+                del b[name][D]
+                self.brain_dirty = True
+        for name, n in (("ic", IC_KEEP), ("clue", RANK_KEEP)):
+            for D in sorted(b[name])[:-n]:
+                del b[name][D]
+                self.brain_dirty = True
 
     # ---------- 交易 ----------
+    def ready(self, D, now):
+        """D 那天可以交易了嗎 → (前一個交易日, "go"＝名次準備好了／"wait"＝還在等資料／"skip"＝電腦關太久，缺的資料補不回來)"""
+        P = self.prev_trading(D)
+        if model_data() is None:                         # 找不到模型檔：先暫停，等它回來
+            return P, "wait"
+        if P and P in self.brain["ranks"]:
+            return P, "go"
+        if any(s < D for s in self.missing(now)) or (P and P > self.brain["done"]):
+            return P, "wait"
+        return P, "skip"
+
     def advance(self, now):
         """把該做的交易依序做完：電腦沒開的日子用估算價格補做，今天的用即時價格。
         10:00 看手上的股票（續抱或賣），手上沒有股票時 11:00 挑新的"""
@@ -1311,22 +1715,32 @@ class HouseFund:
         if now.weekday() < 5 and today > st["last_day"] and today not in mk.days and today not in mk.closed():
             todo.append(today)
         for D in todo:
-            P = self.prev_trading(D)
-            if P is None:
+            P, state = self.ready(D, now)
+            if state == "wait":
                 break
+            if state == "skip":
+                if st["pos"] and st["pos"]["date"] < D:
+                    st["pos"]["held"] = st["pos"].get("held", 0) + 1
+                    self.follow(st["pos"], D)
+                st["last_day"] = D
+                continue
             cached = D in mk.days
             s = self.active()
-            wkey, wmodel = self.weights_for(D)                   # 只用 D 以前的資料學到的比重（補做的日子也不偷看）
-            model, mkey = (wmodel, "wh:" + wkey) if wmodel else (st["model"], "live")
             pos = st["pos"]
             if pos and pos["date"] < D:                          # ---- 10:00 手上的股票：續抱還是賣 ----
                 if cached:
-                    price, live = est_open_price(mk.row(D, pos["code"])), False
-                    if price is None:                            # 那天沒有成交（暫停交易）→ 續抱
-                        pos["held"] = pos.get("held", 0) + 1
-                        ev.append(self.hold(None, D, False, now, "nodata", None, s))
+                    r = mk.row(D, pos["code"])
+                    if r is None:                                # 那天沒有成交（暫停交易）→ 續抱；一直沒有 → 可能下市了
+                        pos["gone"] = pos.get("gone", 0) + 1
+                        pos["held"], pos["k"] = pos.get("held", 0) + 1, pos.get("k", pos.get("held", 0)) + 1
+                        gone = pos["gone"] >= GONE_DAYS
+                        px = pos.get("last") or pos["price"]
+                        ev.append(self.sell(px, D, False, now, "gone", None, s) if gone else self.hold(px, D, False, now, "nodata", None, s))
                         st["last_day"] = D
                         continue
+                    ref = (self.moves(self.dates().index(D)).get(pos["code"]) or (None,) * 3)[2]
+                    price, op, live = est_open_price(r), r[0], False
+                    stuck = bool(ref) and est_noon_price(r) / ref - 1 <= -LOCKED
                 elif SELL_START <= mins < MARKET_CLOSE:
                     q = self.quotes([pos["code"]])
                     if q is None:
@@ -1336,26 +1750,30 @@ class HouseFund:
                         self.market_dirty = True
                         ev.append({"type": "closed", "date": D})
                         break
-                    price, live = (q["q"].get(pos["code"]) or {}).get("price"), True
+                    one = q["q"].get(pos["code"]) or {}
+                    price, op, ref, live = one.get("price"), None, one.get("prev"), True
                     if not price:
                         break
+                    stuck = bool(one.get("down")) and price <= one["down"] + 1e-6
                 else:
                     break
-                pos["held"] = pos.get("held", 0) + 1
-                go, why, pred = self.exit_check(s, pos, D, P, price, model, mkey)
+                self.follow(pos, D, ref, op)
+                go, why, info, chg = self.morning(pos, s, P, price, op)
+                pos["last"] = round(price, 2)
+                if go and stuck:                                 # 跌停鎖住，賣不掉
+                    go, why = False, "lockdn"
                 if not go:
-                    ev.append(self.hold(price, D, live, now, why, pred, s))
+                    ev.append(self.hold(price, D, live, now, why, info, s, chg))
                     st["last_day"] = D
                     continue
-                ev.append(self.sell(price, D, live, now, why=why, pred=pred, strat=s))
+                ev.append(self.sell(price, D, live, now, why, info, s, chg))
             if st["pos"]:
                 st["last_day"] = D
                 continue
             if cached:                                           # ---- 11:00 挑股票 ----
-                dec = self.decide(D, P, model=model, h=s["h"], key=mkey)
+                dec = self.decide(D, P)
             elif BUY_START <= mins <= BUY_END:
-                cands = self.candidates(P, s["h"], model=model, key=mkey)
-                q = self.quotes(cands) if cands else {"date": D, "q": {}}
+                q = self.quotes(self.short_list(P, N_CANDIDATES))
                 if q is None:
                     break
                 if q["date"] and q["date"] != D:
@@ -1363,168 +1781,96 @@ class HouseFund:
                     self.market_dirty = True
                     ev.append({"type": "closed", "date": D})
                     break
-                dec = self.decide(D, P, quotes=q, model=model, h=s["h"], key=mkey)
+                dec = self.decide(D, P, q)
             else:
                 break                    # 還沒 11:00，或電腦 13:25 以後才開 → 等收盤資料出來再估算
             ev.append(self.apply_decision(dec, now, s))
             st["last_day"] = D
         return ev
 
-    def pack(self, P, model, key):
-        """P（前一個交易日）全部股票的日線索和分數；同一次執行裡重複用"""
-        mkey = ("pack", P, key)
-        if mkey not in self.memo:
-            mk = self.market
-            dates = mk.dates()
-            daily = daily_feats(mk, dates, dates.index(P)) if P in mk.days else {}
-            codes = list(daily)
-            rows = [daily[c]["f"] for c in codes]
-            meds = medians(rows, DAILY_CONT) if rows else {}
-            zd = standardize(rows, model["scales"], DAILY_CONT, meds) if rows else []
-            self.memo[mkey] = {"daily": daily, "z": dict(zip(codes, zd)), "meds": meds, "pre": {}}
-        return self.memo[mkey]
+    def short_list(self, P, n):
+        """照排名往下數：安全規則沒擋、至少買得起 1 股的前 n 支"""
+        cash, cfg = self.state["cash"], self.cfg()
+        bad, out = set(self.brain["ranks"][P]["f"]), []
+        for c in self.order(P):
+            px = (self.market.row(P, c) or (0, 0, 0, 0))[3] * 1.02 * (1 + cfg["slip"])
+            if c not in bad and 0 < px and px + fee(px, cfg) <= cash + 1e-9:
+                out.append(c)
+                if len(out) >= n:
+                    break
+        return out
 
-    @staticmethod
-    def pre_scores(pk, model, h):
-        hk = str(h)
-        if hk not in pk["pre"]:
-            m = model["m"][hk]
-            w, a = m["w"], m["a"]
-            pk["pre"][hk] = {c: a + sum(w[k] * z[k] for k in DAILY_KEYS) for c, z in pk["z"].items()}
-        return pk["pre"][hk]
-
-    def candidates(self, P, h, model=None, cash=None, key="live"):
-        model = model or self.state["model"]
-        cash = self.state["cash"] if cash is None else cash
-        pk = self.pack(P, model, key)
-        pre = self.pre_scores(pk, model, h)
-        cfg = self.cfg()
-        daily = pk["daily"]
-        afford = []
-        for c in daily:
-            px = daily[c]["c"] * 1.02 * (1 + cfg["slip"])
-            if px + fee(px, cfg) <= cash + 1e-9:                # 至少買得起 1 股
-                afford.append(c)
-        return sorted(afford, key=lambda c: -pre[c])[:N_CANDIDATES]
-
-    def decide(self, D, P, quotes=None, model=None, cash=None, h=1, key="live"):
-        mk, cfg = self.market, self.cfg()
-        model = model or self.state["model"]
-        cash = self.state["cash"] if cash is None else cash
-        w = model["m"][str(h)]["w"]
+    def decide(self, D, P, quotes=None):
+        """11:00 挑股票：照名次往下找，第一支買得到、買得起的。quotes = 即時行情；沒有就用那天的收盤資料估算"""
+        mk, cfg, cash = self.market, self.cfg(), self.state["cash"]
         live = quotes is not None
-        res = {"date": D, "live": live, "cands": [], "pick": None, "rest": True, "cost": None, "why": "", "h": h}
-        pk = self.pack(P, model, key)
-        daily, zmap = pk["daily"], pk["z"]
-        if not daily:
-            res["why"] = "nodata"
+        res = {"date": D, "live": live, "P": P, "pick": None, "rest": True, "cost": None, "exp": None, "why": "money", "top": []}
+        codes = self.short_list(P, N_CANDIDATES if live else 200)
+        if not codes:
             return res
-        pre = self.pre_scores(pk, model, h)
-        cands = self.candidates(P, h, model, cash, key)
-        if not cands:
-            res["why"] = "money"
-            return res
-        rows = []
-        for c in cands:
+        res["why"] = "noquote"
+        mv = {} if live else self.moves(self.dates().index(D))
+        for c in codes:
             if live:
-                qq = quotes["q"].get(c)
-                if not qq or not qq["price"] or not qq["open"]:
-                    continue
-                if qq["up"] and qq["price"] >= qq["up"] - 1e-6:
-                    continue                                     # 漲停：零股幾乎買不到
-                price, op = qq["price"], qq["open"]
+                q = quotes["q"].get(c) or {}
+                price = q.get("price")
+                if not price or (q.get("up") and price >= q["up"] - 1e-6):
+                    continue                                     # 沒有報價，或漲停（零股幾乎買不到）
             else:
                 r = mk.row(D, c)
                 if not r:
                     continue
-                price, op = est_noon_price(r), r[0]
-            am = price / op - 1 if live else 0.0                 # 估算的日子不知道 11 點真的價格 → 早盤走勢不算分
-            rows.append((c, price, {"gap": op / daily[c]["c"] - 1, "am": am}))
-        if not rows:
-            res["why"] = "noquote"
+                price, ref = est_noon_price(r), (mv.get(c) or (None,) * 3)[2]
+                if ref and price / ref - 1 >= LOCKED:
+                    continue
+            if plan_buy(cash, price, cfg)["shares"] < 1:
+                res["why"] = "money"
+                continue
+            i, k = self.info(P, c), len(res["top"]) + 1
+            gain, win = rank_gain(k)                             # 過去十年：買得到、買得起的第 k 名
+            res["top"].append({"code": c, "name": mk.name(c), "price": round(price, 2), "rank": i["rank"], "n": i["n"],
+                               "pct": i["pct"], "gain": gain, "win": win})
+            if len(res["top"]) >= 3:
+                break
+        if not res["top"]:
             return res
-        zi = standardize([x[2] for x in rows], model["scales"], INTRADAY)
-        out = []
-        for (c, price, fi), z in zip(rows, zi):
-            zf = dict(zmap[c])
-            zf["gap"], zf["am"] = z["gap"], z["am"]
-            raw = dict(daily[c]["f"], **fi, volx=daily[c]["volx"])
-            rp = pre[c] + w["gap"] * z["gap"] + w["am"] * z["am"]
-            out.append({"code": c, "name": mk.name(c), "price": round(price, 2), "raw_pred": rp,
-                        "pred": self.cal_pred(P, h, model, rp), "z": zf, "raw": raw})
-        out.sort(key=lambda x: -x["raw_pred"])
-        res["cal"] = self.calib(P, h)[0]
-        best = next((x for x in out if plan_buy(cash, x["price"], cfg)["shares"] >= 1), None)
-        res["cands"] = out
-        if not best:
-            res["why"] = "money"
-            return res
-        res["pick"] = best
-        res["cost"] = cost_rate(cash, best["price"], cfg)
-        res["rest"] = best["pred"] < res["cost"] * float(cfg["margin"])
+        res["pick"] = res["top"][0]
+        res["cost"] = cost_rate(cash, res["pick"]["price"], cfg)
+        e = (evidence().get("strategies") or {}).get(self.active()["key"]) or {}
+        if "er" in e:                                            # 過去十年，現在的賣法平均每筆賺幾 %（還沒扣成本）
+            res["exp"] = e["er"] + EVAL_COST
+        res["rest"] = res["exp"] is not None and res["exp"] < res["cost"] * float(cfg["margin"])
         res["why"] = "low" if res["rest"] else ""
         return res
 
-    def score_one(self, P, code, model, h, key):
-        """手上抱著的股票重新打分數（只用到前一個交易日的資料）；算不出來回傳 None"""
-        pk = self.pack(P, model, key)
-        z = pk["z"].get(code)
-        if z is None:
-            mk = self.market
-            dates = mk.dates()
-            one = daily_feats(mk, dates, dates.index(P), only=code) if P in mk.days else {}
-            if code not in one or not pk["meds"]:
-                return None
-            z = standardize([one[code]["f"]], model["scales"], DAILY_CONT, pk["meds"])[0]
-        m = model["m"][str(h)]
-        return self.cal_pred(P, h, model, m["a"] + sum(m["w"][k] * z[k] for k in DAILY_KEYS))
-
-    def exit_check(self, s, pos, D, P, price, model, key):
-        """照策略 s 決定 10:00 要不要賣 → (賣不賣, 原因, 重新打的分數)"""
-        held = pos.get("held", 0)
-        chg = price / pos["price"] - 1 if pos.get("price") else 0.0
-        if s["exit"] == "guard":
-            if chg <= s["stop"]:
-                return True, "stop", None
-            if chg >= s["take"]:
-                return True, "take", None
-            if held >= s["max"]:
-                return True, "max", None
-            return False, "guard_ok", None
-        if s["exit"] == "vguard":
-            lo, hi = vbands(s, pos.get("sig"))
-            if chg <= lo:
-                return True, "vstop", None
-            if chg >= hi:
-                return True, "vtake", None
-            if held >= s["max"]:
-                return True, "max", None
-            return False, "vguard_ok", None
-        if s["exit"] == "score":
-            pred = self.score_one(P, pos["code"], model, s["h"], key)
-            if held >= s["max"]:
-                return True, "max", pred
-            if pred is not None and pred < 0:
-                return True, "score", pred
-            return False, "score_ok", pred
-        if s["exit"] == "switch":
-            pred = self.score_one(P, pos["code"], model, s["h"], key)
-            if held >= s["max"]:
-                return True, "max", pred
-            if pred is None:
-                return False, "keep", None
-            if pred < 0:
-                return True, "score", pred
-            pre = self.pre_scores(self.pack(P, model, key), model, s["h"])
-            alt = max((v for c, v in pre.items() if c != pos["code"]), default=None)
-            alt = self.cal_pred(P, s["h"], model, alt) if alt is not None else None
-            cost = cost_rate(max(float(START_CASH), float(pos.get("cost") or START_CASH)), price, self.cfg()) or 0.007
-            if alt is not None and alt - pred > cost:
-                return True, "better", pred
-            return False, "keep", pred
-        if held >= s["max"]:
-            return True, "time", None
-        return False, "wait", None
+    def reasons(self, P, code, n=4):
+        """模型為什麼看好它 → (加分最多的線索, 最扣分的線索)。每一類線索最多說一個"""
+        i = self.dates().index(P)
+        X, raw = self.scores(i), self.table(i).get(code)
+        if raw is None:
+            return [], ""
+        md, ch, x, w = model_data(), self.champ(), X[code], self.brain["w"].get(P) or self.brain["lin"]["w"]
+        lin = lambda v: [a * b for a, b in zip(v, x)]
+        if ch in ("tree", "mix"):
+            c = tree_why(md["trees"], x)
+            if ch == "mix":
+                s = self.model_scores(X, list(X), P)
+                a, b = _sd(s["tree"]) or 1.0, _sd(s["steady"]) or 1.0
+                c = [p / a + q / b for p, q in zip(c, lin(w["steady"]))]
+        elif ch == "calm":
+            c = [-v if k == "risk60" else 0.0 for k, v in zip(KEYS, x)]
+        else:
+            c = lin(md["lin"]["fixed"] if ch == "fixed" else w[ch])
+        best, seen = [], set()
+        for k in sorted(range(len(KEYS)), key=lambda k: -c[k]):
+            if c[k] <= 0 or len(best) >= n:
+                break
+            if raw[k] is not None and FAMILY[KEYS[k]] not in seen:
+                seen.add(FAMILY[KEYS[k]])
+                best.append(reason_text(KEYS[k], raw[k]))
+        low = min(range(len(KEYS)), key=lambda k: c[k])
+        minus = reason_text(KEYS[low], raw[low]) if raw[low] is not None and c[low] < -0.25 * max(c) else ""
+        return best, minus
 
     def trim_days(self):
         days = self.state["days"]
@@ -1534,30 +1880,24 @@ class HouseFund:
     def apply_decision(self, dec, now, s=None):
         st, cfg = self.state, self.cfg()
         s = s or self.active()
-        D, best, h = dec["date"], dec["pick"], dec.get("h", s["h"])
-        w = st["model"]["m"][str(h)]["w"]
-        live = dec["live"]
-        rec = {"live": live, "cash": round(st["cash"], 2), "cost": dec["cost"], "h": h, "strategy": s["key"],
-               "cands": [[x["code"], x["price"], round(x["pred"], 6)] for x in dec["cands"]]}
-        top = [{"code": x["code"], "name": x["name"], "price": x["price"], "pred": x["pred"]} for x in dec["cands"][:3]]
-        ev = {"date": D, "live": live, "cost": dec["cost"], "top": top, "time": now.strftime("%H:%M") if live else "11:00",
-              "round": st["round"], "h": h, "strategy": s["key"], "cal": dec.get("cal")}
+        D, best, live = dec["date"], dec["pick"], dec["live"]
+        rec = {"live": live, "cash": round(st["cash"], 2), "cost": dec["cost"], "strategy": s["key"]}
+        ev = {"date": D, "live": live, "cost": dec["cost"], "exp": dec["exp"], "top": dec["top"], "time": now.strftime("%H:%M") if live else "11:00",
+              "round": st["round"], "strategy": s["key"], "model": self.champ()}
         if best:
-            rec["fav"] = {"code": best["code"], "name": best["name"], "price": best["price"], "pred": best["pred"],
-                          "reasons": reasons(best, w, est=not live)}
-            ev["fav"] = rec["fav"]
+            good, minus = self.reasons(dec["P"], best["code"])
+            rec["fav"] = ev["fav"] = dict(best, reasons=good, minus=minus)
         if best and not dec["rest"]:
             b = plan_buy(st["cash"], best["price"], cfg)
             pos = {"code": best["code"], "name": best["name"], "date": D, "time": ev["time"], "price": best["price"],
                    "px": b["px"], "shares": b["shares"], "amount": b["amount"], "fee": b["fee"],
-                   "cost": b["amount"] + b["fee"], "pred": best["pred"], "reasons": rec["fav"]["reasons"],
-                   "est": not live, "flip": best["z"]["flip"], "round": st["round"], "held": 0, "h": h,
-                   "strategy": s["key"], "sig": best["raw"].get("risk"), "plan": plan_text(s["key"], D, best["raw"].get("risk")),
-                   "model": self.champ()}
+                   "cost": b["amount"] + b["fee"], "rank": best["rank"], "n": best["n"], "gain": best["gain"], "win": best["win"],
+                   "reasons": ev["fav"]["reasons"], "est": not live, "round": st["round"], "held": 0, "k": 0, "seen": D,
+                   "last": best["price"], "strategy": s["key"], "plan": plan_text(s["key"], D), "model": self.champ()}
             st["cash"] -= pos["cost"]
             st["pos"] = pos
             rec["kind"] = "buy"
-            ev.update(type="buy", pos=pos, cash=st["cash"], plan=pos["plan"])
+            ev.update(type="buy", pos=copy.deepcopy(pos), cash=st["cash"], plan=pos["plan"])
         else:
             rec["kind"] = "rest"
             rec["why"] = dec["why"] or "low"
@@ -1567,38 +1907,47 @@ class HouseFund:
         st["last_pick"] = ev
         return ev
 
-    def hold(self, price, D, live, now, why, pred, s=None):
+    def first_pick(self, P):
+        """今天排第 1 名的股票（續抱的時候一起說）"""
+        rk = self.brain["ranks"].get(P)
+        if not rk:
+            return None
+        bad = set(rk["f"])
+        c = next((c for c in self.order(P) if c not in bad), None)
+        return {"code": c, "name": self.market.name(c)} if c else None
+
+    def hold(self, price, D, live, now, why, info, s, chg=None):
         """10:00 決定續抱"""
-        st, cfg = self.state, self.cfg()
-        s = s or self.active()
-        pos = st["pos"]
-        px = price or pos["price"]
-        chg = px / pos["price"] - 1 if pos["price"] else 0.0
-        pnl = sell_result(pos["shares"], px, cfg)["net"] - pos["cost"]
+        st, cfg, pos = self.state, self.cfg(), self.state["pos"]
+        if chg is None:
+            chg = (price * pos.get("adj", 1.0) + pos.get("div", 0.0)) / pos["price"] - 1
+        net = sell_result(pos["shares"] * pos.get("adj", 1.0), price, cfg)["net"] + pos["shares"] * pos.get("div", 0.0)
         ev = {"type": "hold", "date": D, "live": live, "time": now.strftime("%H:%M") if live else "10:00",
-              "pos": dict(pos), "price": round(px, 2), "chg": chg, "pnl": pnl, "held": pos["held"], "why": why,
-              "why_text": exit_text(why, s, chg, pred), "pred": pred, "strategy": s["key"],
-              "left": max(s["max"] - pos["held"], 0), "cash": st["cash"], "round": st["round"]}
-        st["days"][D] = {"kind": "hold", "live": live, "code": pos["code"], "name": pos["name"], "price": round(px, 2),
-                         "chg": chg, "held": pos["held"], "why": why, "pred": pred, "strategy": s["key"]}
+              "pos": copy.deepcopy(pos), "price": round(price, 2), "chg": chg, "pnl": net - pos["cost"], "held": pos["held"], "why": why,
+              "why_text": exit_text(why, s, info, chg), "info": info, "first": self.first_pick(self.prev_trading(D)), "strategy": s["key"],
+              "left": max(s["max"] - pos.get("k", pos["held"]), 0), "cash": st["cash"], "round": st["round"]}
+        st["days"][D] = {"kind": "hold", "live": live, "code": pos["code"], "name": pos["name"], "price": round(price, 2),
+                         "chg": chg, "held": pos["held"], "why": why, "info": info, "strategy": s["key"]}
         self.trim_days()
         st["last_hold"] = ev
         return ev
 
-    def sell(self, price, D, live, now, why="", pred=None, strat=None):
+    def sell(self, price, D, live, now, why, info, s, chg=None):
         st, cfg = self.state, self.cfg()
         pos = st["pos"]
-        s = strat or STRAT.get(pos.get("strategy")) or self.active()
-        s_ = sell_result(pos["shares"], price, cfg)
+        shares, div = pos["shares"] * pos.get("adj", 1.0), round(pos["shares"] * pos.get("div", 0.0), 2)
+        s_ = sell_result(shares, price, cfg)
         before = st["cash"] + pos["cost"]
-        pnl = s_["net"] - pos["cost"]
-        slip = pos["shares"] * (pos["px"] - pos["price"]) + pos["shares"] * (price - s_["px"])
-        chg = price / pos["price"] - 1 if pos["price"] else 0.0
+        net = s_["net"] + div
+        pnl = net - pos["cost"]
+        slip = pos["shares"] * (pos["px"] - pos["price"]) + shares * (price - s_["px"])
+        if chg is None:
+            chg = (price * pos.get("adj", 1.0) + pos.get("div", 0.0)) / pos["price"] - 1
         trade = dict(pos, sell_date=D, sell_time=now.strftime("%H:%M") if live else "10:00", sell_price=round(price, 2),
-                     sell_px=s_["px"], sell_amount=s_["amount"], sell_fee=s_["fee"], tax=s_["tax"], net=s_["net"],
-                     pnl=pnl, pnl_pct=pnl / pos["cost"] if pos["cost"] else 0.0, sell_est=not live, slip=slip,
-                     held=pos.get("held", 1), why=why, why_text=exit_text(why, s, chg, pred), sell_strategy=s["key"])
-        st["cash"] += s_["net"]
+                     sell_px=s_["px"], sell_amount=s_["amount"], sell_fee=s_["fee"], tax=s_["tax"], net=net, dividend=div,
+                     pnl=pnl, pnl_pct=pnl / pos["cost"] if pos["cost"] else 0.0, chg=chg, sell_est=not live, slip=slip,
+                     held=pos.get("held", 1), why=why, why_text=exit_text(why, s, info, chg), sell_info=info, sell_strategy=s["key"])
+        st["cash"] += net
         st["pos"] = None
         st["trades"].append(trade)
         st["trades"] = st["trades"][-400:]
@@ -1623,459 +1972,45 @@ class HouseFund:
             st["stage"] = st["best_stage"] = 0
             st["rounds"].append({"round": st["round"], "start": D, "end": "", "peak": float(START_CASH)})
             ev["broke"] = st["round"]
+        st["days"][D] = {"kind": "sell", "live": live, "code": pos["code"], "name": pos["name"]}      # 同一天 11:00 挑新的會蓋掉
         st["value_hist"].append([D, round(st["cash"], 2)])
         st["value_hist"] = st["value_hist"][-500:]
         st["last_sell"] = ev
         return ev
 
-    # ---------- 學習 ----------
-    def gapfree(self):
-        """第 i 個交易日跟前一個交易日中間沒有缺資料"""
-        if ("gapfree",) not in self.memo:
-            dates = self.market.dates()
-            self.memo[("gapfree",)] = [i > 0 and self.prev_trading(dates[i]) == dates[i - 1] for i in range(len(dates))]
-        return self.memo[("gapfree",)]
-
-    def day_data(self, d):
-        """訓練資料的一天（第 d 個交易日 D）：所有夠活躍的股票的線索（用 D 的均價當買進價），
-        和抱 1／3／5 天的答案（第 h 個交易日的估計 10:00 價格 ÷ 買進價 - 1）；還不知道的答案是 None"""
-        key = ("day", d)
-        if key in self.memo:
-            return self.memo[key]
-        mk = self.market
-        dates = mk.dates()
-        ok = self.gapfree()
-        out = None
-        if HISTORY_NEED <= d < len(dates) and ok[d]:
-            D = dates[d]
-            daily = daily_feats(mk, dates, d - 1)
-            sd = mk.days[D]["s"]
-            later = []
-            for j in range(d + 1, min(d + max(HORIZONS), len(dates) - 1) + 1):
-                if not ok[j]:
-                    break
-                later.append(mk.days[dates[j]]["s"])
-            raws, ys = [], {h: [] for h in HORIZONS}
-            for code, it in daily.items():
-                rd = sd.get(code)
-                buy = est_noon_price(rd)
-                if not buy:
-                    continue
-                raws.append(dict(it["f"], gap=rd[0] / it["c"] - 1, am=0.0))   # 早盤走勢估算不出來 → 不學（見 FIXED）
-                for h in HORIZONS:
-                    y = None
-                    if len(later) >= h:
-                        rows = [ld.get(code) for ld in later[:h]]
-                        if all(r is not None and r[6] is not None for r in rows):   # 中間停牌或除權息：答案不準，不拿來學
-                            sell = est_open_price(rows[-1])
-                            if sell:
-                                lim = 0.1 * math.sqrt(h)
-                                y = clip(sell / buy - 1, -lim, lim)
-                    ys[h].append(y)
-            if raws:
-                out = (D, raws, ys)
-        self.memo[key] = out
-        return out
-
-    @staticmethod
-    def estimate_scales(days):
-        sc = {}
-        for k in DAILY_CONT + list(INTRADAY):
-            mads = []
-            for _, raws, _ in days:
-                xs = [r[k] for r in raws]
-                m = median(xs)
-                mads.append(median([abs(x - m) for x in xs]) * 1.4826)
-            v = sum(mads) / len(mads) if mads else 0.0
-            sc[k] = v if v > 1e-6 else DEFAULT_SCALES[k]
-        return sc
-
-    def fit_at(self, last):
-        """只用第 last 個交易日（含）以前的資料學一次，不偷看之後的價格。每種學法都學一組。
-        回傳 {"c": {學法: 抱 1／3／5 天的比重}, "m": 標準學法的比重, "scales", "n", "days", "smp"}；資料不夠回傳 None"""
-        days = []
-        for d in range(max(HISTORY_NEED, last - TRAIN_DAYS), last):
-            x = self.day_data(d)
-            if x:
-                days.append((d, x))
-        if not days:
+    def worth_now(self):
+        """手上的股票照最新收盤價賣掉的話 → (含息漲跌, 扣掉成本以後賺賠幾元)；沒有股票回傳 None"""
+        pos = self.state["pos"]
+        r = next((x for x in (self.market.row(d, pos["code"]) for d in reversed(self.market.dates())) if x), None) if pos else None
+        if not r:
             return None
-        scales = {k: round(v, 8) for k, v in self.estimate_scales([x for _, x in days]).items()}
-        zs = [standardize(raws, scales, DAILY_CONT + list(INTRADAY)) for _, (_, raws, _) in days]
-        c = {m["key"]: {} for m in MODELS if "lam" in m}
-        n, smp = {}, {}
-        for h in HORIZONS:
-            hk = str(h)
-            samples = []
-            for (d, (D, raws, ys)), z in zip(days, zs):
-                if d + h > last:
-                    continue
-                samples.extend((D, zz, y) for zz, y in zip(z, ys[h]) if y is not None)
-            if h == 1 and len(samples) < 200:
-                return None
-            sums = day_sums(samples) if len(samples) >= 50 else []
-            for m in MODELS:
-                if "lam" not in m:
-                    continue
-                pr = cand_prior(m["key"], h)
-                fit = fit_sums(sums, pr, m["lam"], m["hl"], m.get("off", ())) if sums else None
-                a, w = fit if fit else (0.0, pr)
-                c[m["key"]][hk] = {"w": tidy(w, h), "a": round(0.5 * a, 8)}       # 平均漲跌（大盤）只信一半
-            n[hk], smp[hk] = len(samples), samples
-        c = derive_c(c)
-        return {"c": c, "m": c[DEFAULT_MODEL], "scales": scales, "n": n, "days": len(days), "smp": smp}
+        adj, div = pos.get("adj", 1.0), pos.get("div", 0.0)
+        net = sell_result(pos["shares"] * adj, r[3], self.cfg())["net"] + pos["shares"] * div
+        return (r[3] * adj + div) / pos["price"] - 1, net - pos["cost"]
 
-    def sync_live(self, now):
-        """接下來的交易用「最新一天的資料學到的比重」（每個交易日收盤資料出來就更新一次）；有更新回傳 True"""
-        st = self.state
-        dates = self.market.dates()
-        model = st["model"]
-        if not dates or dates[-1] not in st["wh"] or model.get("upto") == dates[-1]:
-            return False
-        e = st["wh"][dates[-1]]
-        c = self.fit_cands(dates[-1])
-        ch = self.champ()
-        if not model["warm"]:
-            model["log"].append({"label": "第一次學習", "date": ymd(now.date()), "upto": dates[-1], "n": e.get("n", 0),
-                                 "days": e.get("days", 0), "champ": ch,
-                                 "w": {hk: {"old": dict(model["m"][hk]["w"]), "new": dict(c[ch][hk]["w"])} for hk in c[ch]}})
-            model["log"] = model["log"][-30:]
-        model.update(c=copy.deepcopy(c), m=copy.deepcopy(c[ch]), scales=dict(e["scales"]), warm=True, upto=dates[-1],
-                     n=e.get("n", 0), days=e.get("days", 0))
-        self.memo = {k: v for k, v in self.memo.items() if not (k[0] == "pack" and k[2] == "live")}
-        return True
-
-    def fit_cands(self, P):
-        """用到 P 那天的資料學到的每種學法的比重（研究起點、綜合直接算出來）"""
-        key = ("cands", P)
-        if key not in self.memo:
-            e = self.state["wh"].get(P)
-            self.memo[key] = derive_c(e["c"]) if e else None
-        return self.memo[key]
-
-    def review_entry(self, mon, now, label):
-        """這週比重的變化（現在用的學法）：這週一開始用的 → 這週最後一天學到的"""
-        st = self.state
-        dates = self.market.dates()
-        ms, fri = ymd(mon), ymd(mon + datetime.timedelta(days=4))
-        before = [d for d in dates if d < ms]
-        upto = [d for d in dates if d <= fri]
-        if not upto or upto[-1] not in st["wh"]:
-            return None
-        ch = self.champ()
-        new = self.fit_cands(upto[-1])[ch]
-        old_c = self.fit_cands(before[-1]) if before else None
-        old = old_c[ch] if old_c else start_weights(ch)
-        e = st["wh"][upto[-1]]
-        entry = {"label": label, "date": ymd(now.date()), "upto": upto[-1], "n": e.get("n", 0), "days": e.get("days", 0),
-                 "champ": ch, "w": {hk: {"old": dict(old[hk]["w"]), "new": dict(new[hk]["w"])} for hk in new}}
-        st["model"]["log"].append(entry)
-        st["model"]["log"] = st["model"]["log"][-30:]
-        return entry
-
-    def use_champ(self, key):
-        """換學法：接下來用這個學法最新的比重"""
-        st = self.state
-        st["tour"]["champ"] = key
-        c = st["model"].get("c") or {}
-        if key in c:
-            st["model"]["m"] = copy.deepcopy(c[key])
-        self.memo = {k: v for k, v in self.memo.items() if not (k[0] == "pack" and k[2] == "live")}
-
-    # ---------- 模型錦標賽：每天用「那時候的比重」打分數，看哪種學法預測得準 ----------
-    def score_days(self):
-        """每個交易日、每種學法的預測準度（用前一個交易日以前的資料學的比重，不偷看）；答案還沒全出來的日子之後會重算"""
-        st, mk = self.state, self.market
-        tour = st["tour"]
-        ic = tour.setdefault("ic", {})
-        dates = mk.dates()
-        for d in range(HISTORY_NEED, len(dates)):
-            D = dates[d]
-            old = ic.get(D)
-            if old and old.get("final"):
+    # ---------- 每週：要不要換學法、換賣法，寫復盤報告 ----------
+    def review(self, now):
+        """十年歷史＋上線以後的成績合起來比。只看最近幾個月就換，十年檢驗下來準度反而少 1～2 分，所以門檻看的是合起來的成績"""
+        b, today, n = self.brain, ymd(now.date()), live_days(self.brain)
+        ev, chk = [], {"date": today, "n": n}
+        mt, st = model_table(b), strategy_table(b)
+        for kind, cur, table, need in (("model", self.champ(), mt, TOUR_GAIN), ("strategy", self.active()["key"], st, SWITCH_MARGIN)):
+            v = {k: x["all"] for k, x in table.items() if x["all"] is not None}
+            if cur not in v:
                 continue
-            e = st["wh"].get(dates[d - 1])                       # 前一個交易日以前的資料學到的比重
-            x = self.day_data(d) if e else None
-            if not x:
-                continue
-            _, raws, ys = x
-            z = standardize(raws, e["scales"], DAILY_CONT + list(INTRADAY))
-            row, final = {}, True
-            for key, cw in self.fit_cands(dates[d - 1]).items():
-                ics, tops, cals = [], [], []
-                for h in HORIZONS:
-                    m = cw[str(h)]
-                    w, a = m["w"], m["a"]
-                    pairs = [(a + sum(w[k] * zz[k] for k in KEYS), y) for zz, y in zip(z, ys[h]) if y is not None]
-                    if len(pairs) < max(10, len(z) // 2):
-                        final = False
-                        ics.append(None)
-                        tops.append(None)
-                        cals.append(None)
-                        continue
-                    pr = [p for p, _ in pairs]
-                    v = rank_ic(pr, [y for _, y in pairs])
-                    ics.append(round(v, 5) if v is not None else None)
-                    best = sorted(pairs, key=lambda t: -t[0])[:EVAL_TOP]
-                    tops.append(round(sum(y for _, y in best) / len(best), 6))
-                    mx, my = sum(pr) / len(pr), sum(y for _, y in pairs) / len(pairs)   # 校正用：當天的「預估高一點 → 真的多漲多少」
-                    cals.append([round(sum((x - mx) * (y - my) for x, y in pairs), 12),
-                                 round(sum((x - mx) ** 2 for x in pr), 12)])
-                row[key] = {"ic": ics, "top": tops, "cal": cals}
-            ic[D] = {"c": row, "final": final}
-        for old in sorted(ic)[:-TOUR_KEEP]:
-            del ic[old]
-        self.memo = {k: v for k, v in self.memo.items() if k[0] != "cal"}
-        return ic
-
-    def calib(self, P, h, champ=None):
-        """預估校正：資料用到 P 那天時，現在的學法的預估要打幾折 → (倍數, 用了幾天)。
-        只看「答案在 P 以前就知道」的日子（不偷看）、最近 CAL_DAYS 天。
-        預估會多漲的真的有多漲（可靠程度 CAL_T 以上）→ 不打折；沒有明顯多漲 → 照成績打折（真的一點訊號都沒有時大約 2 折，幾乎都休息）。
-        一律照成績打折的做法試過：訊號很弱但真的有的時候會少賺，所以不用（見 docs/HOUSE_FUND_RESEARCH.md）"""
-        ch = champ or self.champ()
-        key = ("cal", P, ch, h)
-        if key in self.memo:
-            return self.memo[key]
-        dates = self.market.dates()
-        iP = bisect.bisect_right(dates, P) - 1
-        hi = HORIZONS.index(h)
-        got = []
-        for D in sorted((self.state.get("tour") or {}).get("ic") or {}, reverse=True):
-            i = bisect.bisect_left(dates, D)
-            if i >= len(dates) or dates[i] != D or i + h > iP:
-                continue
-            c = (((self.state["tour"]["ic"][D].get("c") or {}).get(ch) or {}).get("cal") or [None] * len(HORIZONS))[hi]
-            if c and c[1] > 0:
-                got.append(c)
-                if len(got) >= CAL_DAYS:
-                    break
-        self.memo[key] = out = (cal_factor(got, h), len(got))
-        return out
-
-    def cal_pred(self, P, h, model, raw):
-        """校正後的預估：大盤平均（模型的常數項）不動，「比平均強多少」乘上校正倍數"""
-        a = model["m"][str(h)]["a"]
-        return a + self.calib(P, h)[0] * (raw - a)
-
-    @staticmethod
-    def day_ic(x):
-        v = [i for i in (x or {}).get("ic", []) if i is not None]
-        return sum(v) / len(v) if v else None
-
-    def tournament(self, now, check=True):
-        """比較每種學法的預測準度。要比現在用的「多 1 分以上、而且統計上夠可靠」才換（一起比好幾個，門檻提高）。
-        check=False：只更新成績、不考慮換（每天看成績，但每週才決定一次，避免天天看、碰巧換掉）"""
-        st = self.state
-        tour = st["tour"]
-        ic = self.score_days()
-        days = sorted(ic)[-TOUR_DAYS:]
-        ch = self.champ()
-        res = {}
-        for m in MODELS:
-            vals = [self.day_ic(ic[D]["c"].get(m["key"])) for D in days]
-            vals = [v for v in vals if v is not None]
-            tops = {}
-            for i, h in enumerate(HORIZONS):
-                tv = [ic[D]["c"][m["key"]]["top"][i] for D in days
-                      if m["key"] in ic[D]["c"] and ic[D]["c"][m["key"]]["top"][i] is not None]
-                tops[str(h)] = sum(tv) / len(tv) if tv else None
-            if vals:
-                res[m["key"]] = {"ic": sum(vals) / len(vals), "n": len(vals), "top": tops,
-                                 "hit": sum(1 for v in vals if v > 0) / len(vals)}
-        tour["results"] = res
-        dates = self.market.dates()
-        if dates:
-            tour["cal"] = {str(h): list(self.calib(dates[-1], h, ch)) for h in HORIZONS}
-        tour["eval"] = {"date": ymd(now.date()), "days": len(days), "from": days[0] if days else "",
-                        "to": days[-1] if days else ""}
-        if not check:
-            return []
-        best, best_t, best_gain, best_n = None, 0.0, 0.0, 0
-        for m in MODELS:
-            if m["key"] == ch:
-                continue
-            diffs = []
-            for D in days:
-                a, b = self.day_ic(ic[D]["c"].get(m["key"])), self.day_ic(ic[D]["c"].get(ch))
-                if a is not None and b is not None:
-                    diffs.append(a - b)
-            if len(diffs) < 2:
-                continue
-            mean = sum(diffs) / len(diffs)
-            sd = stdev(diffs)
-            t = mean / (sd / math.sqrt(max(len(diffs) / TOUR_OVERLAP, 1.0))) if sd > 0 else 0.0
-            if best is None or t > best_t:
-                best, best_t, best_gain, best_n = m["key"], t, mean, len(diffs)
-        switch = (best is not None and best_n >= TOUR_MIN and best_gain >= TOUR_GAIN and best_t >= TOUR_T)
-        today = ymd(now.date())
-        tour["last_check"] = {"date": today, "best": best, "gain": best_gain, "t": best_t, "n": best_n,
-                              "switched": switch}
-        if not switch:
-            return []
-        self.use_champ(best)
-        if dates:
-            tour["cal"] = {str(h): list(self.calib(dates[-1], h, best)) for h in HORIZONS}
-        tour["since"] = today
-        tour["history"].append({"date": today, "from": ch, "to": best, "gain": best_gain, "t": best_t, "n": best_n})
-        tour["history"] = tour["history"][-30:]
-        sd_ = st["strat"]
-        sd_["weeks"] = {}                       # 策略成績要用新的學法重算
-        return [{"type": "model", "from": ch, "to": best, "gain": best_gain, "t": best_t, "n": best_n,
-                 "results": res, "eval": dict(tour["eval"])}]
-
-    # ---------- 比較策略：用過去的資料把每種策略重新跑一次 ----------
-    def fill_history(self):
-        """每個交易日「那時候會用的比重」：只用到那天（含）為止的資料學，key = 用到哪一天。
-        第 D 天的交易用前一個交易日的那一組；回傳這次新學了幾天"""
-        st, mk = self.state, self.market
-        dates = mk.dates()
-        wh = st["wh"]
-        added = 0
-        for last in range(len(dates) - 1, max(WARM_DAYS - 1, len(dates) - WH_KEEP) - 1, -1):
-            if dates[last] in wh:
-                continue
-            fit = self.fit_at(last)
-            if fit is None:
-                continue
-            wh[dates[last]] = {"c": pack_c(fit["c"]), "scales": fit["scales"], "n": fit["n"]["1"], "days": fit["days"]}
-            self.memo.pop(("cands", dates[last]), None)
-            added += 1
-        for old in sorted(wh)[:-WH_KEEP]:
-            del wh[old]
-        return added
-
-    def weights_for(self, D):
-        """D 那天「那時候會用的比重」（前一個交易日以前的資料學的、現在用的學法）→ ("前一天:學法", {"m", "scales"})"""
-        dates = self.market.dates()
-        i = bisect.bisect_left(dates, D)
-        P = dates[i - 1] if i > 0 else None
-        c = self.fit_cands(P) if P else None
-        if not c:
-            return None, None
-        ch = self.champ()
-        key = ("whm", P, ch)
-        if key not in self.memo:
-            self.memo[key] = {"m": c.get(ch) or c[DEFAULT_MODEL], "scales": self.state["wh"][P]["scales"]}
-        return P + ":" + ch, self.memo[key]
-
-    def eval_weeks(self):
-        """可以拿來比較策略的週：有「那時候的比重」、而且電腦裡還有那週的資料"""
-        dates, wh = self.market.dates(), self.state["wh"]
-        return sorted({week_id(week_monday(to_date(dates[i]))) for i in range(1, len(dates)) if dates[i - 1] in wh})
-
-    def sim_exit(self, s, code, D, price, notional, cfg, sig=None):
-        """D 11:00 用 price 買 notional 元，照策略 s 每個交易日 10:00 檢查（估算價格）
-        → (扣成本後的報酬, 抱幾天, 是不是已經賣掉)；買不起回傳 None"""
-        b = plan_buy(notional, price, cfg)
-        if not b["shares"]:
-            return None
-        cost = b["amount"] + b["fee"]
-        mk = self.market
-        dates = mk.dates()
-        ok = self.gapfree()
-        pos = {"code": code, "price": price, "held": 0, "date": D, "sig": sig, "cost": cost}
-        last = None
-        for j in range(dates.index(D) + 1, len(dates)):
-            if not ok[j]:
-                break
-            N = dates[j]
-            pos["held"] += 1
-            px = est_open_price(mk.row(N, code))
-            if px is None:
-                continue
-            last = px
-            wk, model = self.weights_for(N)
-            if model is None:
-                wk, model = self.weights_for(D)
-            go, _, _ = self.exit_check(s, pos, N, dates[j - 1], px, model, "wh:" + wk)
+            best = max(v, key=lambda k: (v[k], k == cur))
+            gain = v[best] - v[cur]
+            go = best != cur and gain >= need and n >= LIVE_MIN and not (kind == "strategy" and self.locked())
+            chk[kind] = {"cur": cur, "best": best, "gain": gain, "switched": go}
             if go:
-                return (sell_result(b["shares"], px, cfg)["net"] - cost) / cost, pos["held"], True
-        if last is None:
-            return None
-        return (sell_result(b["shares"], last, cfg)["net"] - cost) / cost, pos["held"], False
+                b["champ" if kind == "model" else "active"] = best
+                b["champ_since" if kind == "model" else "active_since"] = today
+                b["hist"] = (b["hist"] + [{"date": today, "kind": kind, "from": cur, "to": best, "gain": gain, "n": n}])[-30:]
+                ev.append({"type": kind, "from": cur, "to": best, "gain": gain, "n": n})
+        b["check"] = chk
+        self.brain_dirty = True
+        return ev
 
-    def score_week(self, wk, dates, notional):
-        """把一週的每個交易日都假裝買模型最看好的前 5 支（賺得過成本的才買），照每種策略算到賣出"""
-        cfg = self.cfg()
-        out, unresolved = {}, 0
-        for s in STRATEGIES:
-            n = rest = 0
-            sr = sh = 0.0
-            for D in dates:
-                P = self.prev_trading(D)
-                wkey, model = self.weights_for(D)
-                if P is None or model is None:
-                    continue
-                dec = self.decide(D, P, model=model, cash=notional, h=s["h"], key="wh:" + wkey)
-                if not dec["cands"]:
-                    continue
-                n += 1
-                picks = [x for x in dec["cands"]
-                         if x["pred"] >= (cost_rate(notional, x["price"], cfg) or 1.0) * float(cfg["margin"])][:EVAL_TOP]
-                rs, hs = [], []
-                for x in picks:
-                    r = self.sim_exit(s, x["code"], D, x["price"], notional, cfg, x["raw"].get("risk"))
-                    if r:
-                        rs.append(r[0])
-                        hs.append(r[1])
-                        unresolved += not r[2]
-                if not rs:
-                    rest += 1
-                    continue
-                sr += sum(rs) / len(rs)
-                sh += sum(hs) / len(hs)
-            out[s["key"]] = {"n": n, "rest": rest, "sr": sr, "sh": sh}
-        return out, unresolved
-
-    def evaluate(self, now):
-        """比較每種策略：每週的成績存起來慢慢累積（越近的週越重要）。
-        第一次直接選最好的；之後要每個月多賺 1 個百分點、而且最近幾週大多比較好，才換策略"""
-        st = self.state
-        sd = st["strat"]
-        weeks = sd.setdefault("weeks", {})
-        cached = self.eval_weeks()
-        if not cached:
-            return []
-        notional = max(float(START_CASH), state_value(st))
-        newest = cached[-1]
-        by_wk = {}
-        for d in self.market.dates():
-            by_wk.setdefault(week_id(week_monday(to_date(d))), []).append(d)
-        for i, wk in enumerate(cached):
-            old = weeks.get(wk)
-            if old and old.get("final"):
-                continue
-            scores, unresolved = self.score_week(wk, by_wk.get(wk, []), notional)
-            weeks[wk] = {"s": scores, "final": unresolved == 0 or len(cached) - 1 - i >= 3}
-        for old in sorted(weeks)[:-KEEP_WEEKS]:
-            del weeks[old]
-        res = strategy_results(weeks)
-        today = ymd(now.date())
-        sd["results"] = res
-        sd["eval"] = {"date": today, "weeks": len(weeks), "from": sorted(weeks)[0], "to": newest}
-        if self.locked() or len(weeks) < MIN_EVAL_WEEKS or not res:
-            return []
-        act = sd["active"] if sd["active"] in STRAT else DEFAULT_STRATEGY
-        best = max(STRATEGIES, key=lambda s: (round(res[s["key"]]["month"], 9), s["key"] == act))["key"]
-        gain = res[best]["month"] - res[act]["month"]
-        recent = sorted(weeks)[-EVAL_WEEKS:]
-        won = sum(1 for wk in recent if week_rate(weeks[wk]["s"].get(best)) > week_rate(weeks[wk]["s"].get(act)))
-        first = not sd["chosen"]
-        switch = best != act and (first or (gain >= SWITCH_MARGIN and won >= WIN_SHARE * len(recent)))
-        sd["last_check"] = {"date": today, "best": best, "gain": gain, "won": won, "of": len(recent), "switched": switch}
-        if not first and not switch:
-            return []
-        sd["chosen"] = True
-        if switch:
-            sd["active"], sd["since"] = best, today
-        sd["history"].append({"date": today, "from": act, "to": sd["active"], "gain": gain, "won": won,
-                              "of": len(recent), "first": first})
-        sd["history"] = sd["history"][-30:]
-        return [{"type": "strategy", "first": first, "from": act, "to": sd["active"], "gain": gain, "won": won,
-                 "of": len(recent), "results": res, "eval": dict(sd["eval"])}]
-
-    # ---------- 每週復盤 ----------
     def week_done(self, monday):
         """那一週的交易都做完了（星期五也處理了）"""
         mk, st = self.market, self.state
@@ -2100,20 +2035,12 @@ class HouseFund:
         return bool(self.pending_weeks(now))
 
     def weekly(self, now):
-        st = self.state
-        ev = []
+        st, ev = self.state, []
         pend = self.pending_weeks(now)
-        dates = self.market.dates()
         for i, mon in enumerate(pend):
             wk = week_id(mon)
-            entry = self.review_entry(mon, now, wk)
-            fit = self.fit_at(dates.index(entry["upto"])) if entry else None   # 線索檢討用的資料
-            smp = fit["smp"] if fit else {}
-            sev, mev = [], []
-            if i == len(pend) - 1:
-                mev = self.tournament(now)                  # 每週六決定一次要不要換學法
-                sev = self.evaluate(now)
-            rep = self.make_report(mon, entry, smp, now, sev, mev)
+            sw = self.review(now) if i == len(pend) - 1 else []         # 每週六決定一次要不要換
+            rep = self.make_report(mon, now, sw)
             st["reports"][wk] = rep
             for old in sorted(st["reports"])[:-30]:
                 del st["reports"][old]
@@ -2122,138 +2049,91 @@ class HouseFund:
                 (self.dir / "reports" / f"{wk}.txt").write_text(report_text(rep), encoding="utf-8")
             except OSError as err:
                 print("[買房基金] 寫入復盤報告失敗：", err)
-            ev += mev + sev
-            ev.append({"type": "report", "week": wk})
+            ev += sw + [{"type": "report", "week": wk}]
         return ev
 
-    def realized(self, D, code, price, h=1):
-        """D 買、第 h 個交易日 10:00 賣（估計），漲跌幾 %；還不知道回傳 None"""
-        N = D
-        for _ in range(int(h)):
-            N = self.next_trading(N)
-            if not N:
-                return None
-        sell = est_open_price(self.market.row(N, code))
-        return sell / price - 1 if sell and price else None
-
-    def strategy_lines(self, sev):
-        st = self.state
-        sd = st["strat"]
-        res = sd.get("results") or {}
-        act = self.active()
-        lines = [f"現在用的策略：「{act['name']}」（{'你在設定裡指定的' if self.locked() else '寵物自己選的'}，"
-                 f"{mmdd(sd.get('since') or st['created'])} 開始）：{act['desc']}"]
-        if not res:
-            lines.append("證交所的資料還不夠，下週再比較")
-            return lines
-        e = sd.get("eval") or {}
-        for s in sorted(STRATEGIES, key=lambda x: -res[x["key"]]["month"]):
-            lines.append(result_line(s, res[s["key"]]) + ("　← 現在用的" if s["key"] == act["key"] else ""))
-        lines.append(f"（每天假裝買模型最看好的前 {EVAL_TOP} 支，照每種賣法算到賣出、扣掉手續費和稅；"
-                     f"用最近 {e.get('weeks', 0)} 週的證交所資料，越近的週算越重；價格是估算的）")
-        if sev:
-            x = sev[0]
-            if x["from"] != x["to"]:
-                why = "第一次比較，選成績最好的" if x.get("first") else \
-                    f"每個月多賺約 {x['gain'] * 100:.1f} 個百分點，而且最近 {x['of']} 週有 {x['won']} 週比較好"
-                lines.append(f"這週換策略：從「{STRAT[x['from']]['name']}」換成「{STRAT[x['to']]['name']}」（{why}）")
-            else:
-                lines.append(f"資料夠了，第一次比較：「{STRAT[x['to']]['name']}」就是最好的，繼續用")
-        elif self.locked():
-            lines.append("你在設定裡指定了策略，寵物只比較、不會自己換（house_strategy 改成 auto 就會自己選）")
-        elif e.get("weeks", 0) < MIN_EVAL_WEEKS:
-            lines.append(f"成績只有 {e.get('weeks', 0)} 週，至少要 {MIN_EVAL_WEEKS} 週才會換策略")
-        else:
-            lc = sd.get("last_check") or {}
-            best = lc.get("best")
-            if best and best != act["key"] and best in STRAT:
-                lines.append(f"「{STRAT[best]['name']}」比較好（每個月多約 {lc.get('gain', 0) * 100:.1f} 個百分點，"
-                             f"最近 {lc.get('of', 0)} 週贏 {lc.get('won', 0)} 週），還沒超過門檻"
-                             f"（每個月多 {SWITCH_MARGIN * 100:.0f} 個百分點、而且 6 成以上的週比較好），先不換，避免只是運氣好")
-            else:
-                lines.append("現在用的策略就是成績最好的，繼續用")
-        return lines
-
-    def tour_lines(self, mev):
-        """模型比較（學法錦標賽）的白話說明"""
-        tour = self.state.get("tour") or {}
-        res = tour.get("results") or {}
-        ch = self.champ()
-        act = self.active()
-        hk = str(act["h"])
-        lines = [f"現在用的學法：「{MODEL[ch]['name']}」（{mmdd(tour.get('since') or self.state['created'])} 開始）："
-                 f"{MODEL[ch]['desc']}"]
-        if not res:
-            lines.append("資料還不夠，下週再比較")
-            return lines
-        e = tour.get("eval") or {}
-        for m in sorted(MODELS, key=lambda x: -res.get(x["key"], {}).get("ic", -9)):
-            r = res.get(m["key"])
-            if not r:
+    def strategy_lines(self, sw):
+        """賣法比較的白話說明"""
+        b, act, ev = self.brain, self.active(), evidence()
+        t = strategy_table(b)
+        n = live_days(b)
+        lines = [f"現在用的賣法：「{act['name']}」（{'你在設定裡指定的' if self.locked() else '寵物自己選的'}）：{act['desc']}"]
+        for s in sorted(STRATEGIES, key=lambda s: -(t[s["key"]].get("all") or -9)):
+            x = t[s["key"]]
+            if x.get("month") is None:
                 continue
-            top = (r.get("top") or {}).get(hk)
-            line = f"{m['name']}：預測準度 {r['ic'] * 100:+.1f} 分（{r['hit'] * 100:.0f}% 的日子比亂猜準）"
-            if top is not None:
-                line += f"，每天前 {EVAL_TOP} 名{horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
-            lines.append(line + ("　← 現在用的" if m["key"] == ch else ""))
-        cal = (tour.get("cal") or {}).get(hk)
-        if cal:
-            lines.append("預估校正：" + cal_text(cal, act["h"]))
-        lines.append(f"（用最近 {len(ic_series(tour)['days']) or e.get('days', 0)} 個交易日、每天全部夠活躍的上市股票比較，"
-                     "右鍵 → 寵物買房基金 → 模型比較 有每天的準度小圖；每一天都只用前一個交易日以前的資料學到的比重，"
-                     "不偷看。預測準度 = 預測的排名跟真正漲跌的排名有多像，0 分跟亂猜一樣；"
-                     "研究和開源量化工具裡，好的模型大約 3～5 分）")
-        if mev:
-            x = mev[0]
-            lines.append(f"這週換學法：從「{MODEL[x['from']]['name']}」換成「{MODEL[x['to']]['name']}」"
-                         f"（最近 {x['n']} 天平均多 {x['gain'] * 100:.1f} 分，可靠程度 {x['t']:.1f}，超過門檻 {TOUR_T}）")
-        else:
-            lc = tour.get("last_check") or {}
-            b = lc.get("best")
-            if b and b in MODEL and lc.get("gain", 0) > 0:
-                lines.append(f"「{MODEL[b]['name']}」比較準一點（多 {lc['gain'] * 100:.1f} 分、可靠程度 {lc.get('t', 0):.1f}、"
-                             f"{lc.get('n', 0)} 天），還沒超過門檻（多 {TOUR_GAIN * 100:.0f} 分、可靠程度 {TOUR_T}、"
-                             f"至少 {TOUR_MIN} 天），先不換，避免只是運氣好")
-            else:
-                lines.append("現在用的學法就是最準的，繼續用")
+            lines.append(strategy_line(s, x, n) + ("　← 現在用的" if s["key"] == act["key"] else ""))
+        if ev.get("index") is not None:
+            lines.append(f"（{ev['first']}～{ev['last']} 年每個交易日都假裝買前 {EVAL_TOP} 名、扣掉成本；同一段時間，大盤不算股息每個月 {ev['index'] * 100:+.1f}%、"
+                         f"隨便選 {ev['random'] * 100:+.1f}%。這是用過去的股價模擬的，以後不一定一樣）")
+        x = next((e for e in sw if e["type"] == "strategy"), None)
+        c = (b.get("check") or {}).get("strategy") or {}
+        if x:
+            lines.append(f"這週換賣法：從「{STRAT[x['from']]['name']}」換成「{STRAT[x['to']]['name']}」"
+                         f"（歷史＋上線後合起來，每個月多 {x['gain'] * 100:.2f} 個百分點）")
+        elif self.locked():
+            lines.append("你在設定裡指定了賣法，寵物只比較、不會自己換（house_strategy 改成 auto 就會自己選）")
+        elif c and c["best"] != c["cur"]:
+            lines.append(f"「{STRAT[c['best']]['name']}」每個月多 {c['gain'] * 100:.2f} 個百分點，還沒超過門檻"
+                         f"（{SWITCH_MARGIN * 100:.1f} 個百分點、上線滿 {LIVE_MIN} 個交易日），先不換，避免只是運氣好")
+        elif c:
+            lines.append("現在用的賣法就是成績最好的，繼續用")
         return lines
 
-    def make_report(self, mon, entry, smp, now, sev=None, mev=None):
-        st, mk, cfg = self.state, self.market, self.cfg()
+    def model_lines(self, sw):
+        """學法比較的白話說明"""
+        b, ch = self.brain, self.champ()
+        t = model_table(b)
+        lines = [f"現在用的學法：「{MODEL[ch]['name']}」：{MODEL[ch]['desc']}"]
+        for m in sorted(MODELS, key=lambda m: -(t[m["key"]]["all"] or -9)):
+            if t[m["key"]]["hist"] is not None:
+                lines.append(model_line(m, t[m["key"]]) + ("　← 現在用的" if m["key"] == ch else ""))
+        lines.append("（準度 = 預測的排名跟真正漲跌的排名有多像：0 分跟亂猜一樣、100 分全對；好的選股模型大約 3～10 分。"
+                     "右鍵 → 寵物買房基金 → 模型比較 有每天的準度小圖）")
+        x = next((e for e in sw if e["type"] == "model"), None)
+        c = (b.get("check") or {}).get("model") or {}
+        if x:
+            lines.append(f"這週換學法：從「{MODEL[x['from']]['name']}」換成「{MODEL[x['to']]['name']}」"
+                         f"（歷史＋上線後合起來，準度多 {x['gain'] * 100:.1f} 分）")
+        elif c and c["best"] != c["cur"]:
+            lines.append(f"「{MODEL[c['best']]['name']}」多 {c['gain'] * 100:.1f} 分，還沒超過門檻（{TOUR_GAIN * 100:.1f} 分、"
+                         f"上線滿 {LIVE_MIN} 個交易日），先不換。用十年歷史試過：只看最近幾個月就換，準度反而會少 1～2 分")
+        elif c:
+            lines.append("現在用的學法就是最準的，繼續用")
+        return lines
+
+    def make_report(self, mon, now, sw=()):
+        st, mk, b = self.state, self.market, self.brain
         act = self.active()
-        hk = str(act["h"])
         wdates = [ymd(mon + datetime.timedelta(days=i)) for i in range(5)]
         fri = wdates[-1]
+        week = lambda D: wdates[0] <= (D or "") <= fri
         decs = [(d, st["days"][d]) for d in wdates if d in st["days"]]
-        trades = [t for t in st["trades"] if wdates[0] <= t["sell_date"] <= fri]
+        trades = [t for t in st["trades"] if week(t["sell_date"])]
         pnl = sum(t["pnl"] for t in trades)
-        fees = sum(t["fee"] + t["sell_fee"] for t in trades)
-        taxes = sum(t["tax"] for t in trades)
-        slips = sum(t.get("slip", 0) for t in trades)
-        gross = pnl + fees + taxes + slips
+        fees, taxes = sum(t["fee"] + t["sell_fee"] for t in trades), sum(t["tax"] for t in trades)
+        slips, divs = sum(t.get("slip", 0) for t in trades), sum(t.get("dividend", 0) for t in trades)
         wins = sum(1 for t in trades if t["pnl"] > 0)
-        rests = [(d, r) for d, r in decs if r["kind"] == "rest"]
-        buys = [(d, r) for d, r in decs if r["kind"] == "buy"]
-        holds = [(d, r) for d, r in decs if r["kind"] == "hold"]
-        value = state_value(st)
-        broke = [r for r in st["rounds"] if wdates[0] <= (r.get("end") or "") <= fri]
-        sections = []
+        kinds = {k: [(d, r) for d, r in decs if r["kind"] == k] for k in ("rest", "buy", "hold")}
+        value, pos, sections = state_value(st), st["pos"], []
 
         lines = []
-        if broke:
+        if any(week(r.get("end")) for r in st["rounds"]):
             lines.append(f"這週賠光了一次，第 {st['round']} 輪重新從 1,000 元開始")
         else:
             start = value - pnl
-            pct = pnl / start * 100 if start else 0.0
-            lines.append(f"買房基金：{start:,.0f} → {value:,.0f} 元（{pnl:+,.0f} 元，{pct:+.2f}%）")
-        wd_in = [d for d in wdates if d in mk.days]
-        before = self.prev_trading(wd_in[0]) if wd_in else None
-        if wd_in and before and mk.days[before].get("idx") and mk.days[wd_in[-1]].get("idx"):
-            lines.append(f"大盤（加權指數）：{(mk.days[wd_in[-1]]['idx'] / mk.days[before]['idx'] - 1) * 100:+.2f}%")
-        lines.append(f"賣出 {len(trades)} 筆（賺 {wins}、賠 {len(trades) - wins}），買進 {len(buys)} 天、"
-                     f"續抱 {len(holds)} 天、休息 {len(rests)} 天")
+            lines.append(f"買房基金：{start:,.0f} → {value:,.0f} 元（{pnl:+,.0f} 元，{pnl / start * 100 if start else 0:+.2f}%）")
+        w = self.worth_now()
+        if w:
+            lines.append(f"還沒賣的 {pos['code']} {pos['name']}：照最新收盤價 {w[0] * 100:+.2f}%，現在賣掉（扣成本）會{'賺' if w[1] >= 0 else '賠'} {abs(w[1]):,.0f} 元")
+        inside = [d for d in wdates if d in mk.days]
+        P = self.prev_trading(inside[0]) if inside else None
+        if P and mk.days[P].get("idx") and mk.days[inside[-1]].get("idx"):
+            lines.append(f"大盤（加權指數）：{(mk.days[inside[-1]]['idx'] / mk.days[P]['idx'] - 1) * 100:+.2f}%")
+        lines.append(f"賣出 {len(trades)} 筆（賺 {wins}、賠 {len(trades) - wins}），買進 {len(kinds['buy'])} 天、"
+                     f"續抱 {len(kinds['hold'])} 天、休息 {len(kinds['rest'])} 天")
         if trades:
-            lines.append(f"成本：手續費 {fees} 元、證交稅 {taxes} 元、零股價差約 {slips:.0f} 元")
+            lines.append(f"成本：手續費 {fees} 元、證交稅 {taxes} 元、零股價差約 {slips:.0f} 元" + (f"；領到股息 {divs:,.0f} 元" if divs else ""))
         lines.append(f"房子進度：{STAGES[stage_of(value)][1]}（{value:,.0f} / {GOAL:,} 元）")
         sections.append(("一、本週成績", lines))
 
@@ -2263,162 +2143,108 @@ class HouseFund:
             lines.append(f"{day_label(t['date'])} 買 {t['code']} {t['name']} {t['shares']} 股 @ {t['price']:,.2f} → "
                          f"{mmdd(t['sell_date'])} 賣 @ {t['sell_price']:,.2f}（抱 {t.get('held', 1)} 天）："
                          f"{t['pnl']:+,.0f} 元（{t['pnl_pct'] * 100:+.2f}%）{mark}")
-            lines.append("　為什麼買：" + "、".join(t.get("reasons") or []))
+            lines.append("　為什麼買：" + "、".join(t.get("reasons") or ["（沒有紀錄）"]))
             if t.get("why_text"):
                 lines.append("　為什麼賣：" + t["why_text"])
-        if st["pos"]:
-            p = st["pos"]
-            lines.append(f"還在手上：{p['code']} {p['name']} {p['shares']} 股 @ {p['price']:,.2f}"
-                         f"（{day_label(p['date'])} 買，已經抱 {p.get('held', 0)} 天）")
-            lines.append("　之後怎麼賣：" + plan_text(act["key"], p["date"]))
+        if pos:
+            lines.append(f"還在手上：{pos['code']} {pos['name']} {pos['shares']} 股 @ {pos['price']:,.2f}"
+                         f"（{day_label(pos['date'])} 買，已經抱 {pos.get('held', 0)} 天）")
+            info = next((r.get("info") for _, r in reversed(decs) if r["kind"] == "hold" and r.get("code") == pos["code"]), None)
+            if info:
+                lines.append("　最近的名次：" + rank_text(info))
+            lines.append(f"　之後怎麼賣（賣法「{act['name']}」）：{act['desc']}")
         sections.append(("二、每一筆交易", lines or ["這週沒有賣出的交易"]))
 
-        lines, rest_good, rest_bad = [], 0, 0
-        for d, r in rests:
+        lines = []
+        for d, r in kinds["rest"]:
+            why = {"nodata": "證交所資料還在下載", "money": "錢不夠買 1 股", "noquote": "看好的股票都買不到（漲停或沒有報價）"}.get(r.get("why"), "預估賺不過買賣成本")
             fav = r.get("fav")
-            if not fav:
-                why = {"nodata": "證交所資料還在下載", "money": "錢不夠買候選的 1 股", "noquote": "候選都沒有報價"}
-                lines.append(f"{day_label(d)}：{why.get(r.get('why'), '沒有候選')}，休息")
-                continue
-            h = int(r.get("h", 1))
-            line = (f"{day_label(d)}：最看好 {fav['code']} {fav['name']}（預估{horizon_text(h)} {fav['pred'] * 100:+.2f}%，"
-                    f"成本約 {(r.get('cost') or 0) * 100:.2f}%）")
-            rr = self.realized(d, fav["code"], fav["price"], h)
-            if rr is not None:
-                b = plan_buy(r["cash"], fav["price"], cfg)
-                if b["shares"]:
-                    s = sell_result(b["shares"], fav["price"] * (1 + rr), cfg)
-                    net = s["net"] - b["amount"] - b["fee"]
-                    line += f" → {'隔天' if h == 1 else f'抱 {h} 天'} {rr * 100:+.2f}%，如果買了{'會賺' if net > 0 else '會賠'}約 {abs(net):,.0f} 元"
-                    rest_good += net <= 0
-                    rest_bad += net > 0
-            else:
-                line += " → 結果之後才知道"
-            lines.append(line)
+            lines.append(f"{day_label(d)}：{why}，休息" + (f"。最看好 {fav['code']} {fav['name']}" if fav else ""))
         sections.append(("三、休息的日子", lines or ["這週沒有休息的日子"]))
 
-        lines, ranks = [], []
-        for d, r in decs:
-            cands = r.get("cands") or []
-            if len(cands) < 2 or not r.get("fav"):
+        lines, beats = [], []
+        for D in sorted(b["ic"]):
+            e = b["ic"][D]
+            t = e.get("top")
+            if not t or not week(e.get("on")):
                 continue
-            h = int(r.get("h", 1))
-            real = [(self.realized(d, c, p, h), c) for c, p, _ in cands]
-            real = [(x, c) for x, c in real if x is not None]
-            if not real:
-                continue
-            real.sort(reverse=True)
-            best_r, best_c = real[0]
-            fav = r["fav"]
-            rank = next((i + 1 for i, (_, c) in enumerate(real) if c == fav["code"]), None)
-            if rank:
-                ranks.append((rank, len(real)))
-            fr = next((x for x, c in real if c == fav["code"]), None)
-            who = "挑" if r["kind"] == "buy" else "最看好"
-            line = (f"{day_label(d)}：{len(real)} 支候選裡{'隔天' if h == 1 else f'抱 {h} 天'}最會漲的是 "
-                    f"{best_c} {mk.name(best_c)}（{best_r * 100:+.2f}%）")
-            if rank and fr is not None:
-                line += f"；寵物{who}的 {fav['code']} {fav['name']} 排第 {rank} 名（{fr * 100:+.2f}%）"
-            lines.append(line)
-        sections.append(("四、後見之明", lines or ["之後的價格還沒出來，下週再看"]))
+            beats.append(t["beat"])
+            lines.append(f"{day_label(D)} 看好的前 {len(t['codes'])} 名，抱 20 天平均 {t['avg'] * 100:+.2f}%（全部 {t['n']} 支平均 {t['all'] * 100:+.2f}%）；"
+                         f"第 1 名 {t['codes'][0]} {mk.name(t['codes'][0])} {t['one'] * 100:+.2f}%，贏過 {t['beat'] * 100:.0f}% 的股票")
+        sections.append(("四、後見之明：20 個交易日前看好的股票", lines or ["答案還沒出來：要等模型上線滿 20 個交易日"]))
 
-        lines, ic = [], {}
-        wk_smp = [s for s in (smp or {}).get(hk, []) if wdates[0] <= s[0] <= fri]
-        if len(wk_smp) < 30:                                     # 抱比較久的答案還沒出來 → 看前一週
-            wk_smp = [s for s in (smp or {}).get(hk, []) if s[0] < wdates[0]][-len(wdates) * 400:]
-        if len(wk_smp) >= 30:
-            ys = [s[2] for s in wk_smp]
-            learn = [k for k in KEYS if k not in FIXED]
-            for k in learn:
-                xs = [s[1][k] for s in wk_smp]
-                ic[k] = corr(xs, ys) if len(set(xs)) > 1 else 0.0
-            good = [k for k in learn if ic[k] > 0.02]
-            bad = [k for k in learn if ic[k] < -0.02]
-            flat = [k for k in learn if -0.02 <= ic[k] <= 0.02]
-            when = horizon_text(act["h"])
-            if good:
-                lines.append(f"有用（越強{when}越漲）：" + "、".join(f"{NAMES[k]}（{ic[k]:+.2f}）" for k in good))
-            if bad:
-                lines.append(f"反了（越強{when}越跌）：" + "、".join(f"{NAMES[k]}（{ic[k]:+.2f}）" for k in bad))
-            if flat:
-                lines.append("沒什麼差：" + "、".join(NAMES[k] for k in flat))
-            lines.append(f"（看的是最近 {len(wk_smp)} 筆上市股票資料；括號是相關係數，越接近 ±1 越準）")
+        lines, got = [], [e for e in b["clue"].values() if week(e.get("on"))]
+        if got:
+            c = {k: sum(e["c"][i] for e in got) / len(got) for i, k in enumerate(KEYS)}
+            shape = (model_data() or {}).get("shape") or {}
+            top = sorted(KEYS, key=lambda k: -abs(c[k]))[:6]
+            for k in top:
+                diff = (shape.get(k) or [0.0])[-1] - (shape.get(k) or [0.0])[0]
+                same = "跟老師傅想的一樣" if diff * c[k] > 0 and abs(diff) > 0.05 else "跟老師傅想的相反" if abs(diff) > 0.05 else "老師傅不太看這個"
+                lines.append(f"{NAMES[k]}：越大越{'漲' if c[k] > 0 else '跌'}（相關 {c[k] * 100:+.0f} 分，{same}）")
+            lines.append(f"（這週剛知道答案的 {len(got)} 天、每天大約 {sum(e['n'] for e in got) // len(got)} 支股票，抱 20 天的漲跌；"
+                         "只有幾天的資料很容易是運氣，所以老師傅不會因為這個就改）")
         sections.append(("五、線索檢討", lines or ["資料還不夠，下週再檢討"]))
 
-        lines = []
-        if entry:
-            ww = entry["w"].get(hk) or {}
-            for k in KEYS:
-                o, n = ww["old"][k], ww["new"][k]
-                if abs(n - o) < 0.00005:
+        lines, days = [], [D for D in sorted(b["w"]) if D <= fri]
+        old = [D for D in days if D < wdates[0]]
+        if old and days[-1] >= wdates[0]:
+            for m in MODELS:
+                if m["key"] not in LEARNERS:
                     continue
-                if o >= 0 > n:
-                    how = "改成扣分"
-                elif o < 0 <= n:
-                    how = "改成加分"
-                else:
-                    how = "加重" if abs(n) > abs(o) else "減輕"
-                lines.append(f"{NAMES[k]}：{o * 100:+.3f}% → {n * 100:+.3f}%（{how}）")
-            if not lines:
-                lines.append("比重幾乎不變（這週的結果跟原本想的差不多）")
-            lines.append(f"（每個交易日都用最近 30 個交易日的資料重新學，每種學法都學抱 1／3／5 天三組比重；上面是這週一開始用的 → "
-                         f"{mmdd(entry['upto'])} 學到的（{entry['n']:,} 筆資料），現在用的學法「{MODEL[self.champ()]['name']}」、"
-                         f"現在的策略用的「{horizon_text(act['h'])}」）")
-        sections.append(("六、這週比重的變化", lines or ["資料還不夠，先用研究給的起始比重"]))
+                a, z = b["w"][old[-1]][m["key"]], b["w"][days[-1]][m["key"]]
+                ks = sorted(range(len(KEYS)), key=lambda i: -abs(z[i] - a[i]))[:3]
+                lines.append(f"「{m['name']}」改最多的：" + "、".join(
+                    f"{NAMES[KEYS[i]]} {a[i] * 100:+.2f} → {z[i] * 100:+.2f}" for i in ks if abs(z[i] - a[i]) >= 5e-6))
+            lines = [x for x in lines if not x.endswith("：")]
+            lines.append("（數字 = 這個線索在當天的排名往上一級，抱 20 天預估多漲幾 %；老師傅的樹不會每天變，有新版才會換）")
+        sections.append(("六、每天學的學法改了什麼", lines or ["還沒有新的答案，比重沒有變"]))
 
-        sections.append(("七、策略比較", self.strategy_lines(sev or [])))
-        sections.append(("八、模型比較", self.tour_lines(mev or [])))
+        sections.append(("七、賣法比較", self.strategy_lines(sw)))
+        sections.append(("八、學法比較", self.model_lines(sw)))
 
-        tips = []
+        tips, tab, n = [], model_table(b)[self.champ()], live_days(b)
+        gross = pnl + fees + taxes + slips
         if trades and fees + taxes + slips > max(gross, 0):
             tips.append(f"手續費、稅和零股價差一共約 {fees + taxes + slips:,.0f} 元{'，比賺的還多' if gross > 0 else ''}："
-                        "每次買賣成本大約 0.7%，抱久一點、少換幾次可以把成本攤薄")
-        if rest_bad:
-            tips.append(f"有 {rest_bad} 天休息，其實最看好的股票扣完成本還有賺：模型會自動學，之後會更敢買")
-        elif rest_good:
-            tips.append(f"休息的 {rest_good} 天都躲掉了虧損，休息得對")
-        if ic:
-            old_w = ((entry or {}).get("w", {}).get(hk) or {}).get("old") or prior_for(act["h"])
-            pos_w = [k for k in ic if old_w.get(k, 0) > 0 and ic[k] < -0.02]
-            if pos_w:
-                k = min(pos_w, key=lambda x: ic[x])
-                tips.append(f"「{NAMES[k]}」最近不準（越強反而越跌），比重已經調低")
-            k = max(ic, key=lambda x: abs(ic[x]))
-            if abs(ic[k]) > 0.03:
-                tips.append(f"最近最有參考價值的線索是「{NAMES[k]}」（{'越強越漲' if ic[k] > 0 else '越強越跌'}）")
-        flips = [t for t in trades if t.get("flip") and t["pnl"] < 0]
-        if flips:
-            tips.append("買到前一天漲停爆量的股票被倒貨：之後這種股票會扣更多分")
-        stops = [t for t in trades if t.get("why") == "stop"]
-        if stops:
-            tips.append(f"有 {len(stops)} 筆碰到停損賣掉：停損讓虧損不會變更大，但太常停損代表選股要再改進")
-        est = [t for t in trades if t.get("est") or t.get("sell_est")]
-        if est:
-            tips.append(f"有 {len(est)} 筆是電腦沒開時用估計價格算的：電腦開著的話 10:00、11:00 會用即時價格")
-        if ranks:
-            avg = sum(r for r, _ in ranks) / len(ranks)
-            tot = sum(n for _, n in ranks) / len(ranks)
-            if avg > tot / 2:
-                tips.append(f"寵物看好的股票平均排在候選的第 {avg:.0f} 名（共 {tot:.0f} 支）：選股還有很大的進步空間")
-            elif avg <= tot / 4:
-                tips.append(f"選股排名不錯：寵物看好的股票平均排在第 {avg:.0f} 名（共 {tot:.0f} 支）")
-        if not trades and not buys and not holds and rests:
-            tips.append("整週都在休息：預估都賺不過買賣成本")
-        res = (st.get("tour") or {}).get("results") or {}
-        if "prior" in res and self.champ() in res and res["prior"]["n"] >= TOUR_MIN \
-                and res["prior"]["ic"] > res[self.champ()]["ic"] + 0.005:
-            tips.append("最近「不學、只用研究的起始比重」反而比較準：市場可能在變，學到的東西還沒跟上（寵物會繼續比較）")
-        best_ic = max((r["ic"] for r in res.values()), default=None)
-        if best_ic is not None and best_ic < 0.005 and len(res) == len(MODELS):
-            tips.append("最近每種學法的預測準度都接近 0：這段時間的股價很難預測，休息多一點是正常的")
-        cal = ((st.get("tour") or {}).get("cal") or {}).get(hk)
-        if cal and cal[0] < 0.995:
-            tips.append(f"最近預估會多漲的股票沒有明顯多漲：預估自動打 {cal[0] * 10:.1f} 折、多休息，等成績變好會自己恢復")
+                        "每次買賣成本大約 0.7%，所以新模型抱比較久、少換股")
+        safe = [t for t in trades if t.get("why") == "limdn"]
+        if safe:
+            tips.append(f"有 {len(safe)} 筆是安全規則賣掉的（平常日子只有它自己跌停過）：先保護本金")
+        if beats:
+            x = sum(beats) / len(beats)
+            tips.append(f"20 天前的第 1 名平均贏過 {x * 100:.0f}% 的股票" + ("，選股有用" if x > 0.55 else "，這幾天運氣不好或市場風格不一樣" if x < 0.45 else "，跟一般股票差不多"))
+        if n >= 20 and tab["live"] is not None and tab["hist"] is not None and tab["live"] < tab["hist"] / 3:
+            tips.append(f"上線後準度 {tab['live'] * 100:.1f} 分，比十年平均 {tab['hist'] * 100:.1f} 分低：十年裡有 {100 - tab['hit0'] * 100:.0f}% 的日子比亂猜差，"
+                        "先觀察，不急著換")
+        if any(t.get("est") or t.get("sell_est") for t in trades):
+            tips.append("有交易是電腦沒開時用估計價格算的：電腦開著的話 10:00、11:00 會用即時價格")
+        if trades and wins < len(trades):
+            win = (evidence().get("strategies") or {}).get(act["key"], {}).get("win")
+            if win:
+                tips.append(f"十年歷史裡大約 {win * 100:.0f}% 的買賣會賺、{100 - win * 100:.0f}% 會賠：賠一兩筆很正常，要看長期")
+        if len(kinds["rest"]) >= 3:
+            tips.append("這週休息很多天：大多是資料還沒到齊，或看好的股票買不到")
         sections.append(("九、可以做得更好", tips[:5] or ["這週沒有特別要改的地方，繼續觀察"]))
+        return {"week": week_id(mon), "title": f"買房基金｜{wk_title(mon)}復盤（{mmdd(wdates[0])}～{mmdd(fri)}）", "sections": sections,
+                "created": ymd(now.date()), "pnl": pnl, "value": value, "strategy": act["key"]}
 
-        title = f"買房基金｜{wk_title(mon)}復盤（{mmdd(wdates[0])}～{mmdd(fri)}）"
-        return {"week": week_id(mon), "title": title, "sections": sections, "created": ymd(now.date()),
-                "pnl": pnl, "value": value, "strategy": act["key"]}
+
+def strategy_line(s, x, n):
+    """一種賣法的成績（白話）"""
+    line = (f"{s['name']}：十年歷史每個月 {x['month'] * 100:+.1f}%（平均每筆 {x['er'] * 100:+.1f}%、抱 {x['days']:.0f} 天、"
+            f"{x['win'] * 100:.0f}% 賺錢）")
+    if x.get("live") is not None and n >= LIVE_MIN:
+        line += f"；上線後每個月 {x['live'] * 100:+.1f}%（賣掉 {x['trades']} 筆）"
+    return line
+
+
+def model_line(m, x):
+    """一種學法的成績（白話）"""
+    line = f"{m['name']}：十年歷史準度 {x['hist'] * 100:.1f} 分（{x['hit0'] * 100:.0f}% 的日子比亂猜準），照它選股每個月 {x['month'] * 100:+.1f}%"
+    if x["live"] is not None:
+        line += f"；上線後 {x['live'] * 100:+.1f} 分（{x['n']} 天）"
+    return line
 
 
 def wk_title(mon):

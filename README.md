@@ -93,12 +93,12 @@
 | `us_adr_premium` | 台積電 ADR 換算台股價格和溢價 |
 | `us_big_move_pct` | 美股寶箱任何一個漲跌超過幾 % 寵物就特別反應（預設 3，0 = 關閉） |
 | `us_open_hint` | 美股寶箱掉下來時用台積電 ADR 換算說「今天可能開高／開低」（只是換算，不是投資建議） |
-| `house_enabled` | `true` / `false` 寵物買房基金（模擬股票交易遊戲：手上沒股票時每個交易日 11:00 選股，之後每個交易日 10:00 照策略決定續抱還是賣；遊戲幣，不是投資建議） |
+| `house_enabled` | `true` / `false` 寵物買房基金（模擬股票交易遊戲：手上沒股票時每個交易日 11:00 選股，之後每個交易日 10:00 照賣法決定續抱還是賣；遊戲幣，不是投資建議） |
 | `house_fee_discount` | 手續費折扣，預設 `0.6`（元大 6 折：買 4,750 元收 4 元）；`1` = 不打折 |
 | `house_fee_min` | 零股手續費最低幾元（預設 `1`） |
 | `house_slippage_pct` | 零股價差 %（預設 `0.1`：買的時候多付、賣的時候少拿這麼多） |
-| `house_rest_margin` | 預估漲幅低於「買賣成本 × 這個數字」就休息（預設 `1`；調小會比較常買） |
-| `house_strategy` | 什麼時候賣：`auto`（預設，寵物每週比較 7 種賣法、明顯比較好才換）、`next`（隔天就賣）、`hold3`（抱 3 天）、`hold5`（抱 5 天）、`score`（看好就續抱，最多 10 天）、`guard`（跌 5% 停損、漲 8% 停利，最多 10 天）、`vguard`（停損停利線照股票平常的波動調整，最多 10 天）、`switch`（有明顯更好、值得付換股成本的才換，最多 10 天）；右鍵 → 寵物買房基金 → 使用的策略 也可以選 |
+| `house_rest_margin` | 現在的賣法過去十年平均每筆賺不到「買賣成本 × 這個數字」就休息（預設 `1`；平均賺得比成本多很多，所以平常不會因為這個休息） |
+| `house_strategy` | 什麼時候賣：`auto`（預設，寵物每週比較 7 種賣法、明顯比較好才換；一開始是 `rank30`）、`rank30`（先抱滿 20 天，之後名次掉出前 3 成才賣）、`rank15`（先抱滿 10 天，之後掉出前 15% 就賣）、`check20`（每 20 天檢查一次，還在前 10% 才續抱）、`hold20`／`hold40`／`hold60`（抱滿 20／40／60 天）、`stop15`（前 3 成續抱＋跌 15% 停損）；右鍵 → 寵物買房基金 → 使用的賣法 也可以選。v1.36 以前的 `hold3`、`guard` 等舊名稱會當成 `auto` |
 | `chatter_enabled`、`chatter_minutes` | 是否偶爾冒對話泡泡、大約幾分鐘說一次（預設 20） |
 | `water_enabled`、`water_minutes`、`water_goal` | 喝水提醒、幾分鐘提醒一次（預設 60）、一天目標幾杯（預設 8） |
 | `cpu_sense`、`cpu_busy_percent` | 電腦忙碌感應、CPU 超過幾 % 算很忙（預設 85） |
@@ -217,7 +217,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 ## 會連線的網路服務
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫和天氣代碼，不需要帳號）
-- 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、三大法人買賣超、即時行情，都是證交所的公開資料）
+- 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、除權除息表、即時行情，都是證交所的公開資料）
 - Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 - YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）
@@ -229,9 +229,10 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、選股、手續費、每週復盤、模型學習（每個交易日重新學，6 種學法比預測準度，不準的時候自動多休息）
+house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、算線索和排名、選股、手續費、每週復盤、每天記 6 種學法的準度和 7 種賣法的成績
+house_model.json    買房基金的模型：用 2015～2026 年真實股價訓練好的 150 棵小決策樹，還有十年檢驗的成績
 house_fund/         買房基金的本機資料（帳本、證交所資料快取、每週復盤報告 reports/、歸零前的舊紀錄 archive/），不會 commit
-docs/HOUSE_FUND_RESEARCH.md  買房基金的模型參考了哪些研究（白話＋出處），還有在假資料上驗證的結果
+docs/HOUSE_FUND_RESEARCH.md  買房基金的模型怎麼訓練、十年檢驗的成績、試過沒用的做法、參考了哪些研究（白話＋出處）
 sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作＋日常小動作，meta.json 記錄動作清單、播幾秒、躺下時轉的角度）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt）

@@ -209,9 +209,9 @@ DEFAULT_SETTINGS = {
     "house_slippage_pct": 0.1,
     "_house_slippage_pct 說明": "零股價差（%）：零股常常買得比較貴、賣得比較便宜，買的時候多付、賣的時候少拿這麼多",
     "house_rest_margin": 1.0,
-    "_house_rest_margin 說明": "預估漲幅低於「買賣成本 × 這個數字」就休息一天（1 = 賺不過成本就休息；調小會比較常買）",
+    "_house_rest_margin 說明": "現在的賣法過去十年平均每筆賺不到「買賣成本 × 這個數字」就休息一天（平均賺得比成本多很多，所以平常不會因為這個休息）",
     "house_strategy": "auto",
-    "_house_strategy 說明": "什麼時候賣：auto = 寵物比較 7 種策略自己選最好的；也可以指定 next（隔天就賣）、hold3（抱 3 天）、hold5（抱 5 天）、score（看好就續抱）、guard（停損停利）、vguard（看波動停損停利）、switch（有更好的才換）",
+    "_house_strategy 說明": "什麼時候賣：auto = 寵物比較 7 種賣法自己選最好的；也可以指定 rank30（前 3 成就續抱）、rank15（前 15% 才續抱）、check20（每 20 天檢查）、hold20／hold40／hold60（抱 20／40／60 天）、stop15（前 3 成＋跌 15% 停損）",
     "chatter_enabled": True,
     "chatter_minutes": 20,
     "_chatter 說明": "寵物偶爾在頭上冒對話泡泡，說符合自己個性的話（專注模式中不會吵你）",
@@ -1304,6 +1304,11 @@ def place_center(dlg):
     """放在螢幕正中間；比螢幕還高時縮到螢幕高度，上面的標題和 ✕ 一定看得到"""
     scr = (dlg.screen() or QApplication.primaryScreen()).availableGeometry()
     dlg.adjustSize()
+    lay = dlg.layout()
+    if lay is not None and lay.hasHeightForWidth() and not dlg.findChildren(QScrollArea):
+        need = lay.totalHeightForWidth(dlg.width())             # adjustSize 最高只到螢幕的 2/3：字比較多的卡片會被切掉
+        if need > dlg.height():
+            dlg.resize(dlg.width(), need)
     if dlg.height() > scr.height():
         dlg.resize(dlg.width(), scr.height())
     x = scr.center().x() - dlg.width() // 2
@@ -6554,9 +6559,12 @@ def draw_fallback(p: QPainter, frame: int):
 HOUSE_DIR = APP_DIR / "house_fund"                 # 遊戲存檔（只放本機，不會 commit、更新也不會蓋掉）
 HOUSE_UP, HOUSE_DOWN, HOUSE_FLAT = "#D6303A", "#1E9A4A", "#777777"     # 跟台股一樣：紅漲綠跌
 HOUSE_NOTE = "模擬交易遊戲（遊戲幣），不會真的下單，也不是投資建議｜資料來源：臺灣證券交易所"
-HOUSE_WHY = {"nodata": "證交所的資料還在下載（第一次大約 10 分鐘），今天先休息",
+HOUSE_LOAD = "第一次要下載 4 個月的股價，大約 10 分鐘；證交所忙的話會自己放慢，可能要半小時"
+HOUSE_WHY = {"nodata": "證交所的資料還在下載，今天先休息",
              "money": "錢不夠買任何候選股票的 1 股，今天先休息",
-             "noquote": "候選股票都拿不到報價（可能都漲停買不到），今天先休息"}
+             "noquote": "看好的股票都買不到（漲停或沒有報價），今天先休息",
+             "low": "最看好的股票，平均也賺不過買賣成本，今天先休息"}
+HOUSE_NO_MODEL = "找不到模型檔 house_model.json：請按右鍵 → 設定 → 立即檢查更新，或重新下載程式。模型檔回來以前，買房基金先暫停"
 
 
 def house_cfg():
@@ -6580,6 +6588,19 @@ def discount_text(d):
 
 def house_value(v):
     return v["cash"] + (v["pos"]["cost"] if v.get("pos") else 0)
+
+
+def house_view(pet):
+    """買房基金的畫面資料；還沒有存檔的時候用空白的"""
+    return pet.house.view or house_fund.blank_view(datetime.datetime.now(TW_TZ))
+
+
+def hold_now(v):
+    """「，8/15（四）看是 +3.2%」：手上的股票上次 10:00 看的漲跌（買進當天還沒有）"""
+    lh, pos = v.get("last_hold"), v.get("pos")
+    if not (lh and pos and lh["pos"]["code"] == pos["code"] and lh["pos"]["date"] == pos["date"]):
+        return ""
+    return f"，{house_fund.mmdd(lh['date'])} 看是 <span style='color:{money_color(lh['chg'] * 1000)};'>{lh['chg'] * 100:+.1f}%</span>"
 
 
 def _grid_pm(w, h, draw, scale):
@@ -6914,6 +6935,26 @@ def house_buttons(dlg, lay, pet):
     button_row(lay, more, ok)
 
 
+def gain_text(x):
+    """選股卡：過去十年，模型的第 1 個選擇抱 20 天平均漲多少（不是這一支的預測）"""
+    if x.get("gain") is None:
+        return ""
+    return (f"過去十年，模型每天的第 1 個選擇抱 {house_fund.PRED_H} 天：平均 <b>{x['gain'] * 100:+.1f}%</b>、"
+            f"{x['win'] * 100:.0f}% 的時候賺錢")
+
+
+def why_html(x):
+    """為什麼看好它：名次、加分最多的線索、扣分的地方"""
+    lines = []
+    if x.get("rank"):
+        lines.append(f"模型排第 {x['rank']} 名（今天一共比了 {x.get('n', 0)} 支）")
+    lines += list(x.get("reasons") or [])
+    out = bullet_html(lines)
+    if x.get("minus"):
+        out += f"<br><span style='color:#8A6A5E;'>・扣分的地方：{html.escape(x['minus'])}</span>"
+    return out
+
+
 class PickCard(MovableCard):
     """今日選股卡（或今日休息卡）：股票代號＋名稱、買幾股、手續費、為什麼選它"""
     def __init__(self, pet, ev):
@@ -6925,18 +6966,18 @@ class PickCard(MovableCard):
         title = ("今日休息" if rest else "今日選股") + f"<br><span style='font-size:13px; font-weight:normal;'>{when}</span>"
         lay = dialog_frame(self, title, plane_pixmap(3), 420)
         fav = ev.get("fav")
+        cost = ev.get("cost") or 0
         cfg = house_cfg()
         if rest and fav:
             lay.addWidget(house_label("今天休息，但最看好的是", 13, "#8A6A5E"))
             lay.addWidget(house_label(stock_title(fav["code"], fav["name"])))
-            cost = ev.get("cost") or 0
-            lay.addWidget(house_label(f"11:00 價格 {fav['price']:,.2f} 元；寵物預估{house_fund.horizon_text(ev.get('h', 1))}："
-                                      f"<b>{fav['pred'] * 100:+.2f}%</b>，比買賣成本 {cost * 100:.2f}% 還低 → 今天不買比較划算"
-                                      + cal_note(ev)))
-            lay.addWidget(house_label("<b>看好它的原因</b><br>" + bullet_html(fav.get("reasons") or [])))
-            if len(ev.get("top") or []) > 1:
-                lay.addWidget(house_label("<b>其他候選</b><br>" + bullet_html(
-                    f"{x['code']} {x['name']}（預估 {x['pred'] * 100:+.2f}%）" for x in ev["top"][1:3]), 13))
+            text = f"11:00 價格 {fav['price']:,.2f} 元"
+            if ev.get("exp") is not None:
+                need = "" if cfg["margin"] == 1 else f"（你設定平均要賺到成本的 {cfg['margin']:g} 倍才買）"
+                text += (f"；過去十年用「{strat_name(ev.get('strategy'))}」這個賣法，平均每筆賺 {ev['exp'] * 100:.1f}%，"
+                         f"今天的買賣成本要 {cost * 100:.1f}%{need} → 今天不買比較划算")
+            lay.addWidget(house_label(text))
+            lay.addWidget(house_label("<b>看好它的原因</b><br>" + why_html(fav)))
         elif rest:
             lay.addWidget(house_label(HOUSE_WHY.get(ev.get("why"), "今天沒有合適的股票，先休息"), 15))
         else:
@@ -6950,22 +6991,18 @@ class PickCard(MovableCard):
             lay.addWidget(house_label("<table>" + "".join(
                 f"<tr><td style='padding:2px 14px 2px 0; color:#8A6A5E;'>{a}</td><td>{b}</td></tr>" for a, b in rows)
                 + "</table>"))
-            lay.addWidget(house_label("<b>為什麼選它</b><br>" + bullet_html(pos.get("reasons") or [])))
-            cost = ev.get("cost") or 0
+            lay.addWidget(house_label("<b>為什麼選它</b><br>" + why_html(dict(fav or {}, reasons=pos.get("reasons")))))
             plan = pos.get("plan") or house_fund.plan_text(ev.get("strategy"), pos["date"])
-            lay.addWidget(house_label(f"寵物預估{house_fund.horizon_text(pos.get('h', 1))}：<b>{pos['pred'] * 100:+.2f}%</b>"
-                                      f"（買賣成本約 {cost * 100:.2f}%）{cal_note(ev)}<br>{html.escape(plan)}；賣的時候會跳出結算", 13))
+            gain = gain_text(fav or {})
+            lay.addWidget(house_label((f"{gain}（買賣成本約 {cost * 100:.1f}%）。每一次都可能賠<br>" if gain else "")
+                                      + f"{html.escape(plan)}。賣的時候會跳出結算", 13))
             if pos.get("est"):
                 lay.addWidget(house_label("電腦沒開：用證交所當天的均價估算 11:00 的價格", 12, "#8A6A5E"))
+        others = [x for x in (ev.get("top") or [])[1:3] if fav]
+        if others:
+            lay.addWidget(house_label("<b>其他候選</b>　" + "、".join(
+                f"{x['code']} {html.escape(x['name'])}" + (f"（第 {x['rank']} 名）" if x.get("rank") else "") for x in others), 13))
         house_buttons(self, lay, pet)
-
-
-def cal_note(ev):
-    """選股卡上的小字：最近預估會多漲的股票沒有明顯多漲 → 預估有打折"""
-    b = ev.get("cal")
-    if b is None or b >= 0.995:
-        return ""
-    return f"<br><span style='color:#8A6A5E;'>（最近預估會多漲的股票沒有明顯多漲，預估已經打 {b * 10:.1f} 折）</span>"
 
 
 class SellCard(MovableCard):
@@ -6983,6 +7020,10 @@ class SellCard(MovableCard):
                 ("賣出", f"@ {t['sell_price']:,.2f} 元（抱了 {t.get('held', 1)} 天）"),
                 ("為什麼賣", html.escape(t.get("why_text") or "抱滿 1 天")),
                 ("成本", f"手續費 {t['fee']}＋{t['sell_fee']} 元、證交稅 {t['tax']} 元、零股價差約 {t.get('slip', 0):,.1f} 元")]
+        if t.get("dividend"):
+            rows.append(("領到股息", f"{t['dividend']:,.1f} 元（抱著的時候除權息）"))
+        if abs(t.get("adj", 1.0) - 1) > 0.01:
+            rows.append(("股數換算", f"減資或分割：{t['shares']} 股變成 {t['shares'] * t['adj']:,.2f} 股"))
         lay.addWidget(house_label("<table>" + "".join(
             f"<tr><td style='padding:2px 14px 2px 0; color:#8A6A5E;'>{a}</td><td>{b}</td></tr>" for a, b in rows) + "</table>"))
         c = money_color(t["pnl"])
@@ -7009,7 +7050,7 @@ class CatchupCard(MovableCard):
         self.setWindowTitle("補做的交易")
         lay = dialog_frame(self, f"電腦沒開的時候，{char_name(pet.character)}幫你做了這些交易", plane_pixmap(3), 440)
         lines = []
-        for e in events:
+        for e in self.merge_holds(events):
             if e["type"] == "sell":
                 t = e["trade"]
                 lines.append(f"{house_fund.day_label(t['sell_date'])} 10:00 賣 {t['code']} {html.escape(t['name'])} "
@@ -7024,9 +7065,13 @@ class CatchupCard(MovableCard):
                 lines.append(f"{house_fund.day_label(e['date'])} 休息" +
                              (f"，最看好 {fav['code']} {html.escape(fav['name'])}" if fav else ""))
             elif e["type"] == "hold":
-                p = e["pos"]
-                lines.append(f"{house_fund.day_label(e['date'])} 10:00 續抱 {p['code']} {html.escape(p['name'])}"
-                             f"（第 {e['held']} 天 <span style='color:{money_color(e['chg'] * 1000)};'>{e['chg'] * 100:+.1f}%</span>）")
+                p, first = e["pos"], e["first_day"]
+                day = house_fund.day_label(e["date"])
+                days = f"第 {e['held']} 天"
+                if first["date"] != e["date"]:
+                    day, days = f"{house_fund.day_label(first['date'])}～{day}", f"第 {first['held']}～{e['held']} 天"
+                lines.append(f"{day} 續抱 {p['code']} {html.escape(p['name'])}（{days}，"
+                             f"<span style='color:{money_color(e['chg'] * 1000)};'>{e['chg'] * 100:+.1f}%</span>）")
         body = QWidget()
         bl = QVBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
@@ -7039,6 +7084,19 @@ class CatchupCard(MovableCard):
             lay.addWidget(HouseBar(val))
         lay.addWidget(house_label("電腦沒開時，用證交所公布的開盤價和當天均價估算 10:00、11:00 的價格", 12, "#8A6A5E"))
         house_buttons(self, lay, pet)
+
+    @staticmethod
+    def merge_holds(events):
+        """同一支股票連續好幾天續抱 → 合成一行（新的賣法會抱很多天，一天一行太長）"""
+        out = []
+        for e in events:
+            if e["type"] != "hold":
+                out.append(e)
+            elif out and out[-1]["type"] == "hold" and out[-1]["pos"]["code"] == e["pos"]["code"]:
+                out[-1] = dict(e, first_day=out[-1]["first_day"])
+            else:
+                out.append(dict(e, first_day=e))
+        return out
 
 
 def yuan_text(v):
@@ -7187,32 +7245,29 @@ class HouseDialog(MovableCard):
         super().__init__(None)
         self.setWindowTitle("寵物買房基金")
         self.pet = pet
-        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
+        v = house_view(pet)
         value = house_value(v)
         stage = house_fund.stage_of(value)
         lay = dialog_frame(self, f"{char_name(pet.character)}的買房基金<br><span style='font-size:13px; font-weight:normal;'>"
                                  f"第 {v['round']} 輪｜房子：{house_fund.STAGES[stage][1]}</span>", None, 560)
         pic = QLabel()
-        small = (self.screen() or QApplication.primaryScreen()).availableGeometry().height() < 780
-        pic.setPixmap(house_pixmap(stage, 4 if small else 5))   # 螢幕比較矮（筆電放大 150%）時房子畫小一點，按鈕才不會跑到外面
+        room = (self.screen() or QApplication.primaryScreen()).availableGeometry().height()
+        pic.setPixmap(house_pixmap(stage, 5 if room >= 780 else 4 if room >= 710 else 3))   # 螢幕比較矮（筆電放大 150%）時房子畫小一點，字和按鈕才放得下
         pic.setAlignment(Qt.AlignCenter)
         lay.addWidget(pic)
         lay.addWidget(house_label(f"<span style='font-size:24px; font-weight:bold;'>{value:,.0f}</span> / "
                                   f"{house_fund.GOAL:,} 元（{value / house_fund.GOAL * 100:.2f}%）", 15))
         lay.addWidget(HouseBar(value))
-        info = [f"現金 {v['cash']:,.0f} 元"]
-        active = v.get("_active") or (v.get("strat") or {}).get("active") or house_fund.DEFAULT_STRATEGY
-        pos = v.get("pos")
+        top, best = v["rounds"][-1].get("peak", value), v.get("peak", value)
+        info = [f"現金 {v['cash']:,.0f} 元｜這一輪最高到過 {top:,.0f} 元" + (f"（歷史最高 {best:,.0f} 元）" if best > top + 0.5 else "")]
+        active, pos = house_fund.STRAT[v["_active"]], v.get("pos")
         if pos:
             info.append(f"手上：<b>{pos['code']} {html.escape(pos['name'])}</b> {pos['shares']} 股 @ {pos['price']:,.2f}"
-                        f"（{house_fund.day_label(pos['date'])} 買，已經抱 {pos.get('held', 0)} 天）")
+                        f"（{house_fund.day_label(pos['date'])} 買，已經抱 {pos.get('held', 0)} 天{hold_now(v)}）")
         else:
             info.append("手上沒有股票：下一個交易日 11:00 挑新的")
-        who = "你指定的" if v.get("_locked") else ("寵物自己選的" if (v.get("strat") or {}).get("chosen") else "還在比較，先用這個")
-        info.append(f"策略：「{strat_name(active)}」（{who}）："
-                    f"{html.escape(house_fund.STRAT.get(active, house_fund.STRAT[house_fund.DEFAULT_STRATEGY])['desc'])}")
-        ch = v.get("_champ") or house_fund.DEFAULT_MODEL
-        info.append(f"學法：「{model_name(ch)}」（寵物每週比較 {len(house_fund.MODELS)} 種學法，選預測最準的）")
+        info.append(f"賣法：「{active['name']}」（{'你指定的' if v['_locked'] else '寵物自己選的'}）：{html.escape(active['desc'])}")
+        info.append(f"學法：「{model_name(v['_champ'])}」（{len(house_fund.MODELS)} 種學法每天一起預測，看誰最準）")
         rs = v.get("restart")
         if rs:
             info.append(f"{house_fund.mmdd(rs['date'])} 歸零重新開始（上一局 {rs.get('from', 0):,.0f} 元）")
@@ -7221,9 +7276,10 @@ class HouseDialog(MovableCard):
             wins = sum(1 for t in trades if t["pnl"] > 0)
             info.append(f"交易 {len(trades)} 筆：賺 {wins}、賠 {len(trades) - wins}（勝率 {wins / len(trades) * 100:.0f}%）；"
                         f"累計手續費 {sum(t['fee'] + t['sell_fee'] for t in trades):,} 元、證交稅 {sum(t['tax'] for t in trades):,} 元")
-        info.append(f"這一輪最高 {v['rounds'][-1].get('peak', value):,.0f} 元；歷史最高 {v.get('peak', value):,.0f} 元")
-        if (v.get("_market_days") or 0) < house_fund.HISTORY_NEED + 1:
-            info.append("正在下載證交所的資料（第一次大約 10 分鐘，分幾次在背景抓）…")
+        if not v["_ready"]:
+            info.append(HOUSE_NO_MODEL)
+        elif v["_market_days"] < v["_need_days"]:
+            info.append(f"正在下載證交所的資料：{v['_market_days']} / {house_fund.NEED_DAYS} 天（{HOUSE_LOAD}）…")
         if not S["house_enabled"]:
             info.append("買房基金遊戲目前關著：右鍵 → 寵物買房基金 → 打開遊戲")
         lay.addWidget(house_label("<br>".join(info), 13))
@@ -7250,9 +7306,9 @@ class HouseDialog(MovableCard):
             lay.addLayout(row)
         rep = secondary(QPushButton("復盤報告"))
         rep.clicked.connect(lambda: show_dialog(ReportDialog(pet)))
-        clue = secondary(QPushButton("線索比重"))
+        clue = secondary(QPushButton("線索"))
         clue.clicked.connect(lambda: show_dialog(ClueDialog(pet)))
-        stg = secondary(QPushButton("策略比較"))
+        stg = secondary(QPushButton("賣法比較"))
         stg.clicked.connect(lambda: show_dialog(StrategyDialog(pet)))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
@@ -7308,51 +7364,41 @@ class ReportDialog(MovableCard):
 
 
 class ClueDialog(MovableCard):
-    """寵物挑股票看的線索，跟每週學出來的比重（抱 1／3／5 天各一組）"""
+    """模型看什麼挑股票：30 個線索，每一類佔多少、越大越加分還是越小越加分"""
+    HOW = {"越大越加分": "↑ ", "越小越加分": "↓ "}
+
     def __init__(self, pet):
         super().__init__(None)
-        self.setWindowTitle("線索比重")
-        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
-        model = v["model"]
-        active = house_fund.STRAT.get(v.get("_active") or (v.get("strat") or {}).get("active"),
-                                      house_fund.STRAT[house_fund.DEFAULT_STRATEGY])
-        lay = dialog_frame(self, "寵物挑股票看的線索", plane_pixmap(3), 580)
+        self.setWindowTitle("線索")
+        lay = dialog_frame(self, "模型看什麼挑股票", plane_pixmap(3), 580)
+        fams = house_fund.clue_info()
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(2)
-        hs = list(house_fund.HORIZONS)
-        for i, h in enumerate(hs):
-            text = ("隔天" if h == 1 else f"抱 {h} 天") + ("★" if h == active["h"] else "")
-            grid.addWidget(house_label(text, 12, "#8A6A5E"), 0, 1 + i, Qt.AlignRight)
-        grid.addWidget(house_label("起始（隔天）", 12, "#8A6A5E"), 0, 1 + len(hs), Qt.AlignRight)
-        for i, k in enumerate(house_fund.KEYS):
-            row = 1 + i * 2
-            fixed = k in house_fund.FIXED
-            grid.addWidget(house_label(f"<b>{house_fund.NAMES[k]}</b>" + ("（固定）" if fixed else ""), 14), row, 0)
-            for j, h in enumerate(hs):
-                w = model["m"][str(h)]["w"][k]
-                grid.addWidget(house_label(f"<b>{w * 100:+.3f}%</b>" if h == active["h"] else f"{w * 100:+.3f}%",
-                                           14 if h == active["h"] else 13, money_color(w * 10000)), row, 1 + j, Qt.AlignRight)
-            grid.addWidget(house_label(f"{house_fund.PRIOR[k] * 100:+.2f}%", 13, "#8A6A5E"), row, 1 + len(hs), Qt.AlignRight)
-            grid.addWidget(house_label(html.escape(house_fund.DESC[k]), 12, "#6A4E44"), row + 1, 0, 1, 2 + len(hs))
+        grid.setColumnStretch(0, 1)
+        row = 0
+        for f in fams if house_fund.model_data() else []:
+            grid.addWidget(house_label(f"<b>{f['title']}</b>", 15), row, 0)
+            grid.addWidget(house_label(f"<b>佔 {f['imp'] * 100:.0f}%</b>", 15), row, 1, Qt.AlignRight)
+            row += 1
+            for c in f["rows"]:
+                grid.addWidget(house_label(f"・<b>{c['name']}</b>：{html.escape(c['desc'])}", 12, "#6A4E44"), row, 0)
+                grid.addWidget(house_label(f"{c['imp'] * 100:.1f}%", 12, "#6A4E44"), row, 1, Qt.AlignRight | Qt.AlignTop)
+                how = house_label(self.HOW.get(c["how"], "・") + c["how"], 12, "#6A4E44")
+                how.setMinimumWidth(86)
+                grid.addWidget(how, row, 2, Qt.AlignTop)
+                row += 1
+            grid.setRowMinimumHeight(row, 6)
+            row += 1
         box = QWidget()
         box.setLayout(grid)
-        lay.addWidget(FitScroll(box, 0.5))
-        if model.get("upto"):
-            last = (f"最近一次學習：用到 {house_fund.mmdd(model['upto'])} 的資料（{model.get('n', 0):,} 筆），"
-                    "下一個交易日就用這組比重")
-        else:
-            log = model.get("log") or []
-            last = f"最近一次學習：{house_fund.mmdd(log[-1]['date'])}（{log[-1]['label']}，{log[-1]['n']:,} 筆資料）" if log \
-                else "還沒學過：先用研究給的起始比重"
-        lay.addWidget(house_label(
-            "比重是正的：這個線索越強越加分；負的：越強越扣分。數字代表「這個線索比平常強一級時，預估多漲（跌）幾 %」。<br>"
-            f"抱 1、3、5 天各學一組，現在的策略「{active['name']}」用打★的那一組；"
-            f"上面是現在用的學法「{model_name(v.get('_champ') or house_fund.DEFAULT_MODEL)}」學出來的比重。"
-            f"每個交易日收盤資料出來後，寵物會用最近 30 個交易日全部上市股票的結果，用 {len(house_fund.MODELS)} 種學法各重新學一次，"
-            "研究給的起始比重也會拉著它，不會因為一兩天運氣好壞就整個亂改。<br>" + last
-            + "<br>預估校正：" + html.escape(house_fund.cal_text(((v.get("tour") or {}).get("cal") or {}).get(str(active["h"])),
-                                                              active["h"])), 12))
+        lay.addWidget(FitScroll(box, 0.55))
+        md = house_fund.model_data()
+        lay.addWidget(house_label((
+            f"這是「{model_name('tree')}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票），"
+            f"{len(md['trees'])} 棵小決策樹。佔幾 % = 分股票的時候這個線索用了多少。<br>"
+            "每個線索先換成「當天在所有股票裡排第幾」，樹會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
+            "全部只用證交所的每日收盤行情算，而且只用前一個交易日以前的資料。" if md else HOUSE_NO_MODEL), 12))
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
         mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
@@ -7376,47 +7422,46 @@ class HoldCard(MovableCard):
                 ("現在", f"{ev['price']:,.2f} 元（<span style='color:{money_color(chg * 1000)};'>{chg * 100:+.2f}%</span>）"),
                 ("現在賣的話", f"<span style='color:{money_color(pnl)}; font-weight:bold;'>{pnl:+,.0f} 元</span>（已經扣掉手續費和稅）"),
                 ("已經抱", f"{ev['held']} 天")]
+        if ev.get("info"):
+            rows.append(("今天的名次", house_fund.rank_text(ev["info"])))
         lay.addWidget(house_label("<table>" + "".join(
             f"<tr><td style='padding:2px 14px 2px 0; color:#8A6A5E;'>{a}</td><td>{b}</td></tr>" for a, b in rows) + "</table>"))
         lay.addWidget(house_label("<b>為什麼續抱</b><br>" + html.escape(ev.get("why_text") or ""), 14))
-        st = house_fund.STRAT.get(ev.get("strategy"), house_fund.STRAT[house_fund.DEFAULT_STRATEGY])
-        left = ev.get("left", 0)
-        if left:
+        st, left = house_fund.STRAT.get(ev.get("strategy")), ev.get("left", 0)
+        if st and left:
             more = f"再抱 {left} 天就賣" if st["exit"] == "time" else f"最多再抱 {left} 天"
-            lay.addWidget(house_label(f"策略「{st['name']}」：{more}", 13, "#8A6A5E"))
+            lay.addWidget(house_label(f"賣法「{st['name']}」：{more}", 13, "#8A6A5E"))
+        first = ev.get("first")
+        if first and first["code"] != p["code"]:
+            lay.addWidget(house_label(f"今天的第 1 名是 {first['code']} {html.escape(first['name'])}"
+                                      "（換股要多付一次手續費和稅，所以不會天天換）", 12, "#8A6A5E"))
         if not ev.get("live"):
             lay.addWidget(house_label("電腦沒開：用證交所當天的開盤價和均價估算 10:00 的價格", 12, "#8A6A5E"))
         house_buttons(self, lay, pet)
 
 
+def month_text(x):
+    """「每個月 +1.6%」（紅漲綠跌）"""
+    return "還沒有成績" if x is None else f"每個月 <b style='color:{money_color(x * 10000)};'>{x * 100:+.1f}%</b>"
+
+
 class StrategyCard(MovableCard):
-    """寵物選好策略、或換策略了：為什麼、每種賣法的成績"""
+    """寵物換賣法了：為什麼、每種賣法的成績"""
     def __init__(self, pet, ev):
         super().__init__(None)
-        self.setWindowTitle("買房基金策略")
-        first, changed = ev.get("first"), ev["from"] != ev["to"]
-        lay = dialog_frame(self, "寵物選好策略了" if first else "寵物換策略了", house_pixmap(2, 2), 460)
-        if changed and not first:
-            lay.addWidget(house_label(f"「{strat_name(ev['from'])}」 → <b>「{strat_name(ev['to'])}」</b>", 18))
-            lay.addWidget(house_label(f"每個月大約多賺 {ev.get('gain', 0) * 100:.1f} 個百分點，"
-                                      f"而且最近 {ev.get('of', 0)} 週有 {ev.get('won', 0)} 週比較好", 13))
-        else:
-            lay.addWidget(house_label(f"先用 <b>「{strat_name(ev['to'])}」</b>", 18))
-            lay.addWidget(house_label("用最近幾週的證交所資料比較 5 種賣法，這個的成績最好", 13))
+        self.setWindowTitle("買房基金賣法")
+        lay = dialog_frame(self, "寵物換賣法了", house_pixmap(2, 2), 460)
+        lay.addWidget(house_label(f"「{strat_name(ev['from'])}」 → <b>「{strat_name(ev['to'])}」</b>", 18))
+        lay.addWidget(house_label(f"十年歷史＋上線後 {ev.get('n', 0)} 個交易日的成績合起來，"
+                                  f"每個月多 {ev.get('gain', 0) * 100:.2f} 個百分點", 13))
         lay.addWidget(house_label(html.escape(house_fund.STRAT[ev["to"]]["desc"]), 13))
-        res = ev.get("results") or {}
+        t = house_view(pet)["_strats"]
         lines = []
-        for x in sorted(house_fund.STRATEGIES, key=lambda x: -res.get(x["key"], {}).get("month", -9)):
-            if x["key"] not in res:
-                continue
-            m = res[x["key"]]["month"]
-            mark = "　← 現在用" if x["key"] == ev["to"] else ("　（原本的）" if x["key"] == ev["from"] and changed else "")
-            lines.append(f"{x['name']}：每個月大約 <span style='color:{money_color(m * 10000)};'>{m * 100:+.1f}%</span>{mark}")
-        if lines:
-            lay.addWidget(house_label("<b>每種賣法的成績</b><br>" + "<br>".join("・" + x for x in lines), 13))
-        lay.addWidget(house_label(f"每天假裝買模型最看好的前 {house_fund.EVAL_TOP} 支，照每種賣法算到賣出、扣掉手續費和稅；"
-                                  "之後每週六再比一次，明顯比較好才會換", 11, "#8A6A5E"))
-        more = secondary(QPushButton("策略比較"))
+        for x in sorted(house_fund.STRATEGIES, key=lambda x: -(t[x["key"]]["all"] or -9)):
+            mark = "　← 現在用" if x["key"] == ev["to"] else "　（原本的）" if x["key"] == ev["from"] else ""
+            lines.append(f"・{x['name']}：{month_text(t[x['key']]['all'])}{mark}")
+        lay.addWidget(house_label("<b>每種賣法的成績（合起來）</b><br>" + "<br>".join(lines), 13))
+        more = secondary(QPushButton("賣法比較"))
         more.clicked.connect(lambda: (self.accept(), show_dialog(StrategyDialog(pet))))
         ok = QPushButton("知道了")
         ok.clicked.connect(self.accept)
@@ -7425,47 +7470,44 @@ class StrategyCard(MovableCard):
 
 
 class StrategyDialog(MovableCard):
-    """7 種賣法：規則、成績、現在用哪一個、換過哪些"""
+    """7 種賣法：規則、十年成績、上線後成績、現在用哪一個、換過哪些"""
     def __init__(self, pet):
         super().__init__(None)
-        self.setWindowTitle("策略比較")
-        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
-        sd = v.get("strat") or {}
-        res = sd.get("results") or {}
-        active = v.get("_active") or sd.get("active") or house_fund.DEFAULT_STRATEGY
+        self.setWindowTitle("賣法比較")
+        v = house_view(pet)
+        t, ev, n = v["_strats"], house_fund.evidence(), v["_live"]
         lay = dialog_frame(self, f"寵物的 {len(house_fund.STRATEGIES)} 種賣法", plane_pixmap(3), 540)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(2)
         for i, x in enumerate(house_fund.STRATEGIES):
-            row = i * 2
-            r = res.get(x["key"])
-            grid.addWidget(house_label(f"<b>{x['name']}</b>" + ("　★現在用" if x["key"] == active else ""), 14), row, 0)
-            grid.addWidget(house_label(f"每個月大約 <b>{r['month'] * 100:+.1f}%</b>" if r else "還沒有成績", 13,
-                                       money_color(r["month"] * 10000) if r else "#8A6A5E"), row, 1, Qt.AlignRight)
+            r = t[x["key"]]
+            grid.addWidget(house_label(f"<b>{x['name']}</b>" + ("　★現在用" if x["key"] == v["_active"] else ""), 14), i * 2, 0)
+            grid.addWidget(house_label(month_text(r.get("month")), 13), i * 2, 1, Qt.AlignRight)
             detail = html.escape(x["desc"])
-            if r:
-                detail += f"<br>平均每筆 {r['er'] * 100:+.2f}%、平均抱 {r['eh']:.1f} 天、休息 {r['rest'] * 100:.0f}% 的日子"
-            grid.addWidget(house_label(detail, 12, "#6A4E44"), row + 1, 0, 1, 2)
+            if r.get("month") is not None:
+                detail += (f"<br>十年歷史：平均每筆 {r['er'] * 100:+.1f}%、抱 {r['days']:.0f} 天、{r['win'] * 100:.0f}% 賺錢、"
+                           f"每 20 筆大約有 1 筆賠超過 {-r['bad'] * 100:.0f}%")
+            if r["live"] is not None:
+                detail += f"<br>上線後：{month_text(r['live'])}（賣掉 {r['trades']} 筆" + ("，還太少，先參考）" if n < house_fund.LIVE_MIN else "）")
+            grid.addWidget(house_label(detail, 12, "#6A4E44"), i * 2 + 1, 0, 1, 2)
         box = QWidget()
         box.setLayout(grid)
         lay.addWidget(FitScroll(box, 0.5))
         info = []
-        e = sd.get("eval") or {}
-        if e:
-            info.append(f"最近一次比較：{house_fund.mmdd(e['date'])}，用了 {e.get('weeks', 0)} 週的成績")
-        if v.get("_locked"):
-            info.append("你在設定裡指定了策略（house_strategy），寵物只比較、不會自己換")
+        if ev:
+            info.append(f"十年歷史：{ev['first']}～{ev['last']} 年每個交易日假裝買模型最看好的前 {house_fund.EVAL_TOP} 支、扣掉手續費和稅。"
+                        f"同一段時間大盤每個月 {ev['index'] * 100:+.1f}%（不算股息）、隨便選 {ev['random'] * 100:+.1f}%")
+            info.append("這是用過去的股價模擬的，以後不一定一樣；7 種差很少，主要是「抱久一點」比「一直換」好")
+        if v["_locked"]:
+            info.append("你在設定裡指定了賣法（house_strategy），寵物只比較、不會自己換")
         else:
-            info.append(f"寵物自己選：每週六比一次，別的賣法每個月多賺 {house_fund.SWITCH_MARGIN * 100:.0f} 個百分點、"
-                        f"而且最近 {house_fund.EVAL_WEEKS} 週有 6 成以上的週比較好，才會換")
-        hist = [x for x in sd.get("history") or [] if x["from"] != x["to"]][-5:]
+            info.append(f"寵物自己選：每週六比一次，十年歷史＋上線後合起來，別的賣法每個月多賺 {house_fund.SWITCH_MARGIN * 100:.1f} 個百分點以上、"
+                        f"而且上線滿 {house_fund.LIVE_MIN} 個交易日才會換（現在 {n} 天）")
+        hist = [x for x in v["_hist"] if x["kind"] == "strategy"][-5:]
         if hist:
-            info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {strat_name(x['from'])}→{strat_name(x['to'])}"
-                                            for x in hist))
-        info.append(f"比較方法：每天假裝買模型最看好的前 {house_fund.EVAL_TOP} 支，照每種賣法用證交所的資料算到賣出、"
-                    "扣掉手續費和稅（價格是估算的），越近的週算越重")
-        lay.addWidget(house_label("<br>".join(html.escape(x) for x in info), 12))
+            info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {strat_name(x['from'])}→{strat_name(x['to'])}" for x in hist))
+        lay.addWidget(house_label(bullet_html(info), 12))
         lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
@@ -7477,13 +7519,12 @@ def model_name(key):
 
 
 def model_rule_text():
-    return (f"每週六比一次：別的學法預測準度要多 {house_fund.TOUR_GAIN * 100:.0f} 分以上、而且統計上夠可靠"
-            f"（可靠程度 {house_fund.TOUR_T} 以上、至少 {house_fund.TOUR_MIN} 天的成績）才會換。"
-            "一起比好幾個學法，難免有一個剛好運氣好，所以門檻比一般高")
+    return (f"每週六比一次：十年歷史＋上線後的成績合起來，別的學法準度要多 {house_fund.TOUR_GAIN * 100:.1f} 分以上、"
+            f"而且上線滿 {house_fund.LIVE_MIN} 個交易日才會換。用十年歷史試過，只看最近幾個月誰準就換誰，準度反而會少 1～2 分")
 
 
-IC_NOTE = ("預測準度 = 每天全部股票「預測的排名」跟「真正漲跌的排名」有多像，0 分跟亂猜一樣；"
-           "研究和開源量化工具裡，好的模型大約 3～5 分。每一天都只用前一個交易日以前的資料學到的比重來算，不偷看")
+IC_NOTE = ("預測準度 = 每天全部股票「預測的排名」跟「真正漲跌的排名」有多像（抱 5、10、20 天的平均），0 分跟亂猜一樣；"
+           "好的選股模型大約 3～10 分。每一天都只用前一個交易日以前的資料預測，不偷看")
 
 
 def ic_text(v):
@@ -7636,10 +7677,8 @@ class AccuracyTableDialog(MovableCard):
     def __init__(self, pet):
         super().__init__(None)
         self.setWindowTitle("每天的預測準度")
-        v = pet.house.view or {}
-        tour = v.get("tour") or {}
-        ch = v.get("_champ") or tour.get("champ") or house_fund.DEFAULT_MODEL
-        s, res = house_fund.ic_series(tour), tour.get("results") or {}
+        v = house_view(pet)
+        ch, s, res = v["_champ"], v["_ic"], v["_models"]
         lay = dialog_frame(self, "每天的預測準度（分）", plane_pixmap(3), 560)
 
         def row(first, vals, tag="td"):
@@ -7649,7 +7688,8 @@ class AccuracyTableDialog(MovableCard):
         keys = [m["key"] for m in house_fund.MODELS]
         rows = ["<tr><th align='left' style='padding:2px 10px 2px 0;'>日期</th>" + "".join(
                     f"<th align='right' style='padding:2px 10px;'>{model_name(k)}{'★' if k == ch else ''}</th>" for k in keys) + "</tr>",
-                row("平均", [(res.get(k) or {}).get("ic") for k in keys], "th")]
+                row("十年歷史", [res[k]["hist"] for k in keys], "th"),
+                row("上線後平均", [res[k]["live"] for k in keys], "th")]
         for i in reversed(range(len(s["days"]))):
             rows.append(row(house_fund.day_label(s["days"][i]) + ("" if s["final"][i] else "＊"), [s["v"][k][i] for k in keys]))
         box = QWidget()
@@ -7669,14 +7709,9 @@ class ModelDialog(MovableCard):
     def __init__(self, pet):
         super().__init__(None)
         self.setWindowTitle("模型比較")
-        v = pet.house.view or house_fund.new_state(datetime.datetime.now(TW_TZ))
-        tour = v.get("tour") or {}
-        res = tour.get("results") or {}
-        ch = v.get("_champ") or tour.get("champ") or house_fund.DEFAULT_MODEL
-        act = house_fund.STRAT.get(v.get("_active") or (v.get("strat") or {}).get("active"),
-                                   house_fund.STRAT[house_fund.DEFAULT_STRATEGY])
+        v = house_view(pet)
+        res, ch, series, self.strips = v["_models"], v["_champ"], v["_ic"], []
         lay = dialog_frame(self, f"寵物的 {len(house_fund.MODELS)} 種學法", plane_pixmap(3), 600)
-        series, self.strips = house_fund.ic_series(tour), []
         box = QWidget()                                         # 全部放在同一個可以捲的地方：螢幕小的時候按鈕還是看得到
         col = QVBoxLayout(box)
         col.setContentsMargins(0, 0, 0, 0)
@@ -7685,48 +7720,41 @@ class ModelDialog(MovableCard):
         if series["days"]:
             legend = house_label(accuracy_legend(series), 12)
             col.addWidget(legend)
-        elif not res:
-            col.addWidget(house_label("還沒有成績：證交所的資料下載完（第一次大約 10 分鐘）、學過一次以後，"
-                                      "這裡會畫出每種學法每天的準度小圖", 13))
+        else:
+            col.addWidget(house_label(HOUSE_NO_MODEL if not v["_ready"] else
+                                      "每天的準度小圖：模型上線滿 5 個交易日、知道第一批答案以後，會畫在每種學法的右邊", 13))
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(4)
         grid.setColumnStretch(1, 1)
-        for i, m in enumerate(house_fund.MODELS if res or series["days"] else []):
-            r = res.get(m["key"])
+        for i, m in enumerate(house_fund.MODELS):
+            r = res[m["key"]]
             name = f"<span style='font-size:14px;'><b>{m['name']}</b>{' ★現在用' if m['key'] == ch else ''}</span><br>"
-            name += (f"平均 <b style='color:{money_color(r['ic'] * 10000)};'>{ic_text(r['ic'])}</b> 分<br>"
-                     f"{r['hit'] * 100:.0f}% 的日子比亂猜準" if r else "還沒有成績")
+            name += f"十年歷史 <b style='color:{money_color((r['hist'] or 0) * 10000)};'>{ic_text(r['hist'])}</b> 分<br>"
+            name += f"上線後 {ic_text(r['live'])} 分（{r['n']} 天）" if r["live"] is not None else "上線後：還沒有成績"
             lbl = house_label(name, 12)
-            lbl.setFixedWidth(126)
+            lbl.setFixedWidth(150)
             grid.addWidget(lbl, i, 0, Qt.AlignTop)
             if series["days"]:
                 grid.addWidget(AccuracyStrip(m["key"], series, scale, self.strips, axis=m is house_fund.MODELS[-1]),
                                i, 1, Qt.AlignTop)
+            elif r["hist"] is not None:
+                grid.addWidget(house_label(f"{r['hit0'] * 100:.0f}% 的日子比亂猜準；照它選股，每個月 {r['month'] * 100:+.1f}%（扣掉成本）", 12), i, 1)
         col.addLayout(grid)
         info = []
-        e = tour.get("eval") or {}
-        if e and e.get("days"):
-            info.append(f"最近一次比較：{house_fund.mmdd(e['date'])}，用了 {len(series['days']) or e['days']} 個交易日的成績")
-        cal = (tour.get("cal") or {}).get(str(act["h"]))
-        if cal:
-            info.append("預估校正（現在用的學法）：" + house_fund.cal_text(cal, act["h"]))
-        lc = tour.get("last_check") or {}
-        if lc.get("best") in house_fund.MODEL and lc["best"] != ch and lc.get("gain", 0) > 0 and not lc.get("switched"):
-            info.append(f"「{model_name(lc['best'])}」比較準一點（多 {lc['gain'] * 100:.1f} 分、可靠程度 {lc.get('t', 0):.1f}、"
-                        f"{lc.get('n', 0)} 天），還沒超過門檻，先不換")
-        hist = (tour.get("history") or [])[-5:]
+        c = (v["_check"] or {}).get("model") or {}
+        if c.get("best") in house_fund.MODEL and c["best"] != ch and not c.get("switched"):
+            info.append(f"「{model_name(c['best'])}」合起來多 {c['gain'] * 100:.1f} 分，還沒超過門檻，先不換")
+        hist = [x for x in v["_hist"] if x["kind"] == "model"][-5:]
         if hist:
-            info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {model_name(x['from'])}→{model_name(x['to'])}"
-                                            for x in hist))
+            info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {model_name(x['from'])}→{model_name(x['to'])}" for x in hist))
         if info:
             col.addWidget(house_label("<b>現在的狀況</b><br>" + bullet_html(info), 12))
         how = []
         for m in house_fund.MODELS:
-            top = ((res.get(m["key"]) or {}).get("top") or {}).get(str(act["h"]))
+            r = res[m["key"]]
             how.append(f"{m['name']}{'（★現在用）' if m['key'] == ch else ''}：{m['desc']}" + (
-                f"。每天前 {house_fund.EVAL_TOP} 名{house_fund.horizon_text(act['h'])}平均 {top * 100:+.2f}%（扣成本前）"
-                if top is not None else ""))
+                f"。十年歷史：{r['hit0'] * 100:.0f}% 的日子比亂猜準，照它選股每個月 {r['month'] * 100:+.1f}%" if r["hist"] is not None else ""))
         col.addWidget(house_label("<b>每種學法怎麼學</b><br>" + bullet_html(how), 12))
         col.addWidget(house_label("<b>什麼時候會換、分數怎麼算</b><br>" + bullet_html([model_rule_text(), IC_NOTE]), 12))
         col.addStretch(1)
@@ -7752,19 +7780,15 @@ class ModelCard(MovableCard):
         self.setWindowTitle("買房基金換學法")
         lay = dialog_frame(self, "寵物換學法了", house_pixmap(2, 2), 460)
         lay.addWidget(house_label(f"「{model_name(ev['from'])}」 → <b>「{model_name(ev['to'])}」</b>", 18))
-        lay.addWidget(house_label(f"最近 {ev.get('n', 0)} 天，預測準度平均多 {ev.get('gain', 0) * 100:.1f} 分"
-                                  f"（可靠程度 {ev.get('t', 0):.1f}，門檻 {house_fund.TOUR_T}）", 13))
+        lay.addWidget(house_label(f"十年歷史＋上線後 {ev.get('n', 0)} 個交易日的成績合起來，預測準度多 {ev.get('gain', 0) * 100:.1f} 分", 13))
         lay.addWidget(house_label(html.escape(house_fund.MODEL[ev["to"]]["desc"]), 13))
-        res = ev.get("results") or {}
+        t = house_view(pet)["_models"]
         lines = []
-        for m in sorted(house_fund.MODELS, key=lambda x: -res.get(x["key"], {}).get("ic", -9)):
-            if m["key"] not in res:
-                continue
-            ic = res[m["key"]]["ic"]
-            mark = "　← 現在用" if m["key"] == ev["to"] else ("　（原本的）" if m["key"] == ev["from"] else "")
-            lines.append(f"{m['name']}：預測準度 <span style='color:{money_color(ic * 10000)};'>{ic_text(ic)}</span> 分{mark}")
-        if lines:
-            lay.addWidget(house_label("<b>每種學法的預測準度</b><br>" + "<br>".join("・" + x for x in lines), 13))
+        for m in sorted(house_fund.MODELS, key=lambda x: -(t[x["key"]]["all"] or -9)):
+            ic = t[m["key"]]["all"]
+            mark = "　← 現在用" if m["key"] == ev["to"] else "　（原本的）" if m["key"] == ev["from"] else ""
+            lines.append(f"・{m['name']}：預測準度 <span style='color:{money_color((ic or 0) * 10000)};'>{ic_text(ic)}</span> 分{mark}")
+        lay.addWidget(house_label("<b>每種學法的預測準度（合起來）</b><br>" + "<br>".join(lines), 13))
         lay.addWidget(house_label(IC_NOTE, 11, "#8A6A5E"))
         more = secondary(QPushButton("模型比較"))
         more.clicked.connect(lambda: (self.accept(), show_dialog(ModelDialog(pet))))
@@ -7786,7 +7810,7 @@ class RestartDialog(MovableCard):
         lay.addWidget(house_label(f"現在 {val:,.0f} 元會變回 {house_fund.START_CASH:,} 元、房子回到空地，"
                                   "手上的股票、交易紀錄和復盤報告都重來。<br>"
                                   "舊的紀錄會搬到 house_fund/archive 資料夾（不會刪掉）；"
-                                  "模型學到的線索比重和策略比較都會留著。", 13))
+                                  "模型學到的東西（準度、每天更新的比重、7 種賣法的假帳戶）都會留著。", 13))
         go = QPushButton("歸零重新開始")
         go.clicked.connect(self.do_restart)
         no = secondary(QPushButton("取消"))
@@ -7858,18 +7882,19 @@ def add_house_menu(menu, pet):
     r = QAction("每週復盤報告", hm)
     r.triggered.connect(lambda: show_dialog(ReportDialog(pet)))
     hm.addAction(r)
-    sg = QAction(f"策略比較（{len(house_fund.STRATEGIES)} 種賣法的成績）", hm)
+    sg = QAction(f"賣法比較（{len(house_fund.STRATEGIES)} 種賣法的成績）", hm)
     sg.triggered.connect(lambda: show_dialog(StrategyDialog(pet)))
     hm.addAction(sg)
     mc = QAction(f"模型比較（{len(house_fund.MODELS)} 種學法誰預測最準）", hm)
     mc.triggered.connect(lambda: show_dialog(ModelDialog(pet)))
     hm.addAction(mc)
-    k = QAction("線索比重（模型學到什麼）", hm)
+    k = QAction("線索（模型看什麼挑股票）", hm)
     k.triggered.connect(lambda: show_dialog(ClueDialog(pet)))
     hm.addAction(k)
-    sm = hm.addMenu("使用的策略")
+    sm = hm.addMenu("使用的賣法")
     grp = QActionGroup(sm)
     cur = str(S.get("house_strategy") or "auto")
+    cur = cur if cur in house_fund.STRAT else "auto"            # v1.36 以前的賣法名稱：當成自動
     for key, label in [("auto", "自動（寵物比較之後自己選）")] + [(x["key"], x["name"]) for x in house_fund.STRATEGIES]:
         act = QAction(label, sm, checkable=True)
         act.setChecked(cur == key)
@@ -8552,6 +8577,9 @@ class Pet(QWidget):
                 self.house_push(lambda e=e: self.house_report(e))
             elif t == "closed":
                 self.speak("今天股市休市，買房基金也休息一天～", 8)
+            elif t == "upgrade":
+                self.speak("買房基金換新模型了：用 11 年的真實股價訓練，挑股票更準，抱比較久。錢和手上的股票都留著\n點我看", 20,
+                           on_click=lambda: show_dialog(ModelDialog(self)))
             elif t == "restart":
                 self.speak(("買房基金換成新玩法（寵物自己決定什麼時候賣），進度歸零，從 1,000 元重新開始！"
                             if e.get("why") == "upgrade" else "買房基金歸零了，從 1,000 元重新開始蓋房子！") + "\n點我看",
@@ -8616,7 +8644,7 @@ class Pet(QWidget):
             return
         fav = ev.get("fav")
         if fav and ev.get("why") == "low":
-            text = f"今天空手休息～最看好 {fav['code']} {fav['name']}，但預估賺不過手續費和稅\n點我看"
+            text = f"今天空手休息～最看好 {fav['code']} {fav['name']}，但平均賺不過手續費和稅\n點我看"
         else:
             text = HOUSE_WHY.get(ev.get("why"), "今天買房基金先休息") + "\n點我看"
         self.speak(text, 30, on_click=lambda: show_dialog(PickCard(self, ev)))
@@ -8628,7 +8656,7 @@ class Pet(QWidget):
                 self.house.refresh_view()
             finally:
                 self.house.lock.release()
-        self.speak("買房基金交給寵物自己選策略～" if key == "auto" else f"買房基金改用「{strat_name(key)}」的賣法", 6)
+        self.speak("買房基金交給寵物自己選賣法～" if key == "auto" else f"買房基金改用「{strat_name(key)}」的賣法", 6)
 
     def house_report(self, ev):
         if self.house_busy():
