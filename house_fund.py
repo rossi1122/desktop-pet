@@ -73,6 +73,7 @@ GAP_MAX = 30.0                    # 被擋就放慢，最慢 30 秒一次
 BLOCK_WAIT = 5 * 60               # 被擋先停 5 分鐘再繼續；連續被擋等更久（最多 40 分鐘）
 SPEED_UP_AFTER = 40               # 連續這麼多次都很順，再稍微快一點
 RETRY_SEC = 15 * 60
+EX_TIMEOUT = 60                   # 除權除息表一次查 5 個月，證交所要算一陣子（2026-12-22 量到 19 秒），多等一下
 SELL_START = 10 * 60
 BUY_START, BUY_END = 11 * 60, 13 * 60 + 25
 MARKET_CLOSE = 13 * 60 + 30
@@ -1335,13 +1336,13 @@ class HouseFund:
         tasks = [("ex", ex)] if ex and self.can_try("ex", now) else []
         return tasks + [("mi", s) for s in self.missing(now) if self.can_try("mi:" + s, now)]
 
-    def get_json(self, urls, **kw):
+    def get_json(self, urls, timeout=20, **kw):
         err = None
         for i, u in enumerate(urls):
             if i:
                 SLEEP(REQUEST_GAP)
             try:
-                return HTTP(u.format(**kw))
+                return HTTP(u.format(**kw), timeout=timeout)
             except Exception as e:                       # 新網址失敗 → 試舊網址
                 err = e
                 if too_fast(e):                          # 查太快了：不要換網址再試，先停下來
@@ -1359,7 +1360,7 @@ class HouseFund:
             n += 1
             key = "ex" if kind == "ex" else "mi:" + s
             try:
-                js = self.get_json(EX_URLS, start=s[0], end=s[1]) if kind == "ex" else self.get_json(MI_URLS, date=s)
+                js = self.get_json(EX_URLS, EX_TIMEOUT, start=s[0], end=s[1]) if kind == "ex" else self.get_json(MI_URLS, date=s)
             except Exception as err:
                 if too_fast(err):                        # 先存起來、停一下，等一下從這裡接著抓
                     self.market_dirty = True

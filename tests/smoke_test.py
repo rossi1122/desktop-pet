@@ -3472,7 +3472,11 @@ fake37b.busy, n37c = False, len(fake37b.calls)
 real37c = hf.HTTP
 
 
+asked37 = {}
+
+
 def block37(url, referer=None, timeout=20):
+    asked37["ex" if "TWT49U" in url else "mi"] = timeout
     if len(fake37b.calls) - n37c == 25:
         fake37b.busy = True
     return real37c(url, referer, timeout)
@@ -3481,6 +3485,7 @@ def block37(url, referer=None, timeout=20):
 hf.HTTP = block37
 waits37.clear()
 run37(2027, 5, 3, 9, 0, h=hC)
+check(asked37 == {"ex": hf.EX_TIMEOUT, "mi": 20} and hf.EX_TIMEOUT >= 60, f"除權除息表一次查 5 個月，證交所要算 20 秒左右，要多等一下：{asked37}")
 pc37 = hC.market.d["pace"]
 got37 = len(hC.market.days) + len(hC.market.closed())
 check(len(fake37b.calls) - n37c == 26 and pc37["hits"] == 1 and pc37["gap"] == 7.5 and 290 <= pc37["until"] - clock37["now"].timestamp() <= 302 and got37 == 24
@@ -4196,6 +4201,26 @@ md37 = json.loads((ROOT / "house_model.json").read_text(encoding="utf-8"))
 check(len(md37["trees"]) == tool37.ROUNDS and md37["keys"] == hf.KEYS and md37["evidence"]["first"] == int(tool37.EVAL_FROM[:4]) and hf.LEARN_H in tool37.TARGET_HS, "訓練工具的設定要跟現在的模型檔一樣")
 check(tool37.sample_rows() == x37, "訓練工具印出來的 12 個分數要跟 GOLD37 用同一組線索")
 import contextlib as _cl37
+asks37, naps37 = [], []
+
+
+def list37(url, referer=None, timeout=20):
+    """假的證交所：第 1 次被擋；2016-12-10 放假；每年的股票不一樣（1234 後來下市了）"""
+    asks37.append(url.split("date=")[1][:8])
+    if len(asks37) == 1:
+        raise _ue37.HTTPError(url, 307, "Temporary Redirect", {}, None)
+    if asks37[-1] == "20161210":
+        return {"stat": "很抱歉，沒有符合條件的資料!"}
+    rows = [[c, "測試", "1,000", "1", "50,000", "50", "50", "50", "50", "+", "1"] for c in ("2330", "0050", "1234" if asks37[-1] < "2018" else "6789")]
+    return {"stat": "OK", "tables": [{"fields": MI_F, "data": rows}]}
+
+
+hf.HTTP, hf.SLEEP = list37, naps37.append
+with _cl37.redirect_stdout(_io.StringIO()):
+    codes37 = tool37.stock_codes()
+hf.HTTP, hf.SLEEP = _real_http37, _real_sleep37
+check(codes37 == ["1234", "2330", "6789"] and asks37[:4] == ["20151210", "20151210", "20161210", "20161209"] and naps37[:4] == [5, 10, 5, 5]
+      and len(asks37) == d.datetime.date.today().year - 2015 + 3, f"每年挑一天的股票清單：被擋要等一下再試、放假往前一天、下市的也要有、不要 ETF：{codes37} {asks37[:5]} {naps37[:5]}")
 with _cl37.redirect_stdout(_io.StringIO()) as say37:
     tool37.compare(md37, md37)
 check(all(m["name"] in say37.getvalue() for m in hf.MODELS) and all(s["name"] in say37.getvalue() for s in hf.STRATEGIES), "新舊模型要並排比")

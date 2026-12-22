@@ -60,14 +60,24 @@ def parse_chart(js, index=False):
     return out
 
 
+def twse(url):
+    """查一次證交所；被擋（或沒連上）就等一下，換一條新的連線再試（雲端每次連線的對外位址可能不同，有些會被證交所擋）"""
+    for k in range(8):
+        hf.SLEEP(hf.REQUEST_GAP * (k + 1))
+        try:
+            return hf.HTTP(url)
+        except (OSError, ValueError) as err:
+            log("證交所：", err, "等一下再試")
+    raise SystemExit("證交所一直連不上，晚一點再試")
+
+
 def stock_codes():
     """每年挑一天的證交所收盤行情 → 那時候的上市股票（現在已經下市的也在裡面，雖然 Yahoo 大多沒有它們的資料）"""
     codes, today = set(), datetime.date.today()
     for year in range(FIRST, today.year + 1):
         d = min(datetime.date(year, 12, 10), today - datetime.timedelta(days=1))
         for _ in range(12):                                # 遇到放假就往前找
-            time.sleep(hf.REQUEST_GAP)
-            parsed = hf.parse_mi_index(hf.HTTP(hf.MI_URLS[0].format(date=hf.ymd(d))))
+            parsed = hf.parse_mi_index(twse(hf.MI_URLS[0].format(date=hf.ymd(d))))
             if parsed:
                 codes |= set(parsed["s"])
                 break
