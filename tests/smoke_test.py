@@ -2994,6 +2994,9 @@ g37 = [hf.rank_gain(r) for r in (1, 3, 100, 9999)]
 to37 = ev37["ranks"]["20"]
 check(all(hf.rank_gain(r) == (to37["avg"][i], to37["win"][i]) for i, r in enumerate(to37["to"])) and hf.rank_gain(to37["to"][1] + 1)[1] == to37["win"][2], "名次要對到正確的那一格")
 check(g37[0][0] > g37[2][0] > 0 and 0.5 < g37[0][1] < 0.8 and g37[3] == hf.rank_gain(300) and hf.rank_gain(None) == (None, None), f"名次對應的歷史報酬不對：{g37}")
+new37 = hf.old_exam()                                             # 第二次考試：模型沒學過的 2001～2014 年
+check((new37["first"], new37["last"]) == (2001, 2014) and set(new37["strategies"]) == set(hf.STRAT) and new37["strategies"]["rank30"] < ev37["strategies"]["rank30"]["month"] / 2
+      and hf.rank_gain(1, exam=new37) == (new37["ranks"]["20"]["avg"][0], new37["ranks"]["20"]["win"][0]) != g37[0] and hf.rank_gain(1, exam={}) == (None, None), "沒學過的那次考試的成績不對")
 ci37 = hf.clue_info()
 check(len(ci37) == len(hf.FAMILIES) and sorted(c["key"] for f in ci37 for c in f["rows"]) == sorted(hf.KEYS)
       and [f["imp"] for f in ci37] == sorted((f["imp"] for f in ci37), reverse=True) and abs(sum(f["imp"] for f in ci37) - 1) < 0.01, "線索分類不對")
@@ -3112,7 +3115,8 @@ class FakeTWSE37:
 
 _real_http37, _real_sleep37 = hf.HTTP, hf.SLEEP
 TW37 = lambda *a: d.datetime.datetime(*a, tzinfo=hf.TW_TZ)
-tmp37 = lambda name: Path(_tf37.mkdtemp(prefix=f"house37{name}-"))
+made37 = []
+tmp37 = lambda name: made37.append(Path(_tf37.mkdtemp(prefix=f"house37{name}-"))) or made37[-1]
 fake37 = FakeTWSE37(d.datetime.date(2026, 10, 1), d.datetime.date(2027, 8, 31), holidays=("20270101", "20270405"))
 clock37, waits37, cfg37 = {"now": TW37(2027, 3, 15, 9, 0)}, [], {}
 hf.HTTP, hf.SLEEP = fake37.http(lambda: clock37["now"]), waits37.append
@@ -3149,6 +3153,7 @@ pos37 = h37.state["pos"]
 check(types37(ev37b) == ["buy"] and ev37b[0]["live"] and pos37["code"] == want37[1] and pos37["name"] == f"測試{want37[1]}" and not pos37["est"]
       and len(fake37.calls) == n37 + 1 and fake37.calls[-1].count("tse_") <= 20, f"11:00 要用即時價格買排名最前面、買得到的：{pos37 and pos37['code']} {want37[:3]}")
 fav37 = ev37b[0]["fav"]
+check([(x["gain"], x["gain0"], x["win0"]) for x in ev37b[0]["top"]] == [(hf.rank_gain(k)[0], *hf.rank_gain(k, exam=new37)) for k in (1, 2, 3)], "候選要有十年歷史和沒學過的那次考試的成績")
 check(fav37["rank"] == h37.order(P37).index(want37[1]) + 1 and fav37["n"] == len(h37.order(P37)) and fav37["reasons"] and fav37["gain"] == hf.rank_gain(1)[0]
       and [x["code"] for x in ev37b[0]["top"]] == want37[1:4] and "先抱到大約" in pos37["plan"] and pos37["cost"] <= 1000,
       f"選股卡要有名次、原因、之後怎麼賣、其他候選：{fav37}")
@@ -3723,6 +3728,7 @@ t_, fv = (txt37(pc37[0]) if pc37 else ""), buy37["fav"]
 check(pc37 and buy37["pos"]["code"] in t_ and buy37["pos"]["name"] in t_ and "為什麼選它" in t_ and f"模型排第 {fv['rank']} 名" in t_ and "每一次都可能賠" in t_
       and all(d.html.escape(x) in t_ for x in fv["reasons"]) and buy37["plan"] in t_ and "其他候選" in t_ and buy37["top"][1]["code"] in t_ and "不是投資建議" in t_
       and ("扣分的地方" in t_) == bool(fv["minus"]), f"紙飛機攤開要變成選股卡（代號、名稱、名次、原因、之後怎麼賣、其他候選）：{t_}")
+check(f"模型沒學過的 2001～2014 年只有 {new37['ranks']['20']['avg'][0] * 100:+.1f}%、{new37['ranks']['20']['win'][0] * 100:.0f}%" in t_ and "過去十年" in t_, f"選股卡要老實寫沒學過的年份只有多少：{t_}")
 close37(*pc37)
 check(not pet.house_ui and not pet.house_q, "卡片都關掉後佇列要清空")
 adj37 = dict(sell37, trade=dict(sell37["trade"], adj=0.5, dividend=0))
@@ -3792,11 +3798,19 @@ for cls37 in (d.HouseDialog, d.ReportDialog, d.ClueDialog, d.StrategyDialog, d.M
     check(w37.isVisible() and w37.grab().width() > 300, f"{cls37.__name__} 打不開")
     if cls37 is d.HouseDialog:
         check("賣法：「前 3 成就續抱」" in t_ and "學法：「老師傅」" in t_ and rank37[0] in t_ and "看是" in t_ and "正在下載" not in t_, f"買房基金要顯示賣法、學法、手上的股票：{t_}")
+    if cls37 is d.ModelDialog:
+        check(t_.count("它沒學過的 2001～2014 年：準度 6.1 分") == 1, f"老師傅要寫沒學過的年份準不準：{t_}")
     if cls37 is d.StrategyDialog:
+        check(t_.count("<br>模型沒學過的 2001～2014 年：每個月") == 7 and "十年歷史偏樂觀" in t_ and "每個月只有 +0.5%（十年歷史 +1.6%）" in t_ and "跌掉大約 72%" in t_, f"7 種賣法都要寫沒學過的年份賺多少：{t_}")
         check("★現在用" in t_ and "以後不一定一樣" in t_ and "大盤每個月" in t_ and "不算股息" in t_ and all(html_ in t_ for html_ in ("前 15% 才續抱", "抱 60 天", "賠超過")), "賣法比較要標出現在用哪一個、寫清楚是模擬的")
     if cls37 is d.ClueDialog:
         check(all(f[1] in t_ for f in hf.FEATURES) and all(f[1] in t_ for f in hf.FAMILIES) and "越小越加分" in t_ and "150 棵" in t_, "線索要列出 30 個和每一類佔多少")
     w37.close()
+real37, hf.old_exam = hf.old_exam, lambda: {}                    # 換了新模型、還沒重考：不能寫舊模型的成績，視窗也要打得開
+for w37 in (d.PickCard(pet, buy37), d.StrategyDialog(pet), d.ModelDialog(pet)):
+    check("沒學過" not in txt37(w37) and "十年" in txt37(w37), f"還沒重考就不要寫：{txt37(w37)}")
+    w37.close()
+hf.old_exam = real37
 imgs37 = [d.house_pixmap(i, 1).toImage() for i in range(7)]
 check(all(imgs37[i] != imgs37[i + 1] for i in range(6)), "房子的 7 個階段要長得不一樣")
 bar37 = d.HouseBar(5000)
@@ -4162,7 +4176,7 @@ check(many36.y_ticks() == [1000, 1200] and (rich36.lo, rich36.hi) == (0, 30000) 
       f"金額走勢左邊的數字不能疊在一起：{many36.y_ticks()} {rich36.y_ticks()}")
 pet.house = pet.house_worker.house = hf.HouseFund(d.HOUSE_DIR, d.house_cfg)
 hf.HTTP, hf.SLEEP = _real_http37, _real_sleep37
-for p37 in Path(_tf37.gettempdir()).glob("house37*-*"):
+for p37 in made37:                                               # 只刪自己開的資料夾（可能有別的測試同時在跑）
     _sh37.rmtree(p37, ignore_errors=True)
 
 

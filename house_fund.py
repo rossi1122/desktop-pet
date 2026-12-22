@@ -758,6 +758,11 @@ def evidence():
     return (model_data() or {}).get("evidence") or {}
 
 
+def old_exam():
+    """第二次考試：現在的模型拿去考它沒學過的 2001～2014 年（docs/HOUSE_FUND_RESEARCH.md 第六節）。換了新模型、還沒重考就是 {}"""
+    return evidence().get("old") or {}
+
+
 def tree_score(trees, x):
     """150 棵樹的分數加起來；x = 30 個線索的名次分數。樹 = [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字"""
     s = 0.0
@@ -781,9 +786,9 @@ def tree_why(trees, x):
     return out
 
 
-def rank_gain(r, h=PRED_H):
-    """過去十年，排第 r 名的股票抱 h 天平均漲幾 %、賺錢的機率 → (平均, 機率)；沒有資料回傳 (None, None)"""
-    t = (evidence().get("ranks") or {}).get(str(h))
+def rank_gain(r, h=PRED_H, exam=None):
+    """過去十年（或 exam 那次考試），排第 r 名的股票抱 h 天平均漲幾 %、賺錢的機率 → (平均, 機率)；沒有資料回傳 (None, None)"""
+    t = ((evidence() if exam is None else exam).get("ranks") or {}).get(str(h))
     if not t or not r:
         return None, None
     i = next((i for i, top in enumerate(t["to"]) if r <= top), len(t["to"]) - 1)
@@ -1829,8 +1834,9 @@ class HouseFund:
                 continue
             i, k = self.info(P, c), len(res["top"]) + 1
             gain, win = rank_gain(k)                             # 過去十年：買得到、買得起的第 k 名
+            gain0, win0 = rank_gain(k, exam=old_exam())          # 模型沒學過的 2001～2014 年
             res["top"].append({"code": c, "name": mk.name(c), "price": round(price, 2), "rank": i["rank"], "n": i["n"],
-                               "pct": i["pct"], "gain": gain, "win": win})
+                               "pct": i["pct"], "gain": gain, "win": win, "gain0": gain0, "win0": win0})
             if len(res["top"]) >= 3:
                 break
         if not res["top"]:

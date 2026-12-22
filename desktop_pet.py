@@ -6936,12 +6936,21 @@ def house_buttons(dlg, lay, pet):
     button_row(lay, more, ok)
 
 
+def old_years():
+    """模型沒學過的那次考試是哪幾年；換了新模型、還沒重考就是空的"""
+    o = house_fund.old_exam()
+    return f"{o['first']}～{o['last']} 年" if o else ""
+
+
 def gain_text(x):
-    """選股卡：過去十年，模型的第 1 個選擇抱 20 天平均漲多少（不是這一支的預測）"""
+    """選股卡：過去十年，模型的第 1 個選擇抱 20 天平均漲多少（不是這一支的預測）；模型沒學過的年份也寫出來，比較不會太期待"""
     if x.get("gain") is None:
         return ""
-    return (f"過去十年，模型每天的第 1 個選擇抱 {house_fund.PRED_H} 天：平均 <b>{x['gain'] * 100:+.1f}%</b>、"
+    text = (f"過去十年，模型每天的第 1 個選擇抱 {house_fund.PRED_H} 天：平均 <b>{x['gain'] * 100:+.1f}%</b>、"
             f"{x['win'] * 100:.0f}% 的時候賺錢")
+    if x.get("gain0") is not None and old_years():
+        text += f"；模型沒學過的 {old_years()}只有 {x['gain0'] * 100:+.1f}%、{x['win0'] * 100:.0f}%"
+    return text
 
 
 def why_html(x):
@@ -7478,7 +7487,7 @@ class StrategyDialog(MovableCard):
         super().__init__(None)
         self.setWindowTitle("賣法比較")
         v = house_view(pet)
-        t, ev, n = v["_strats"], house_fund.evidence(), v["_live"]
+        t, ev, n, old = v["_strats"], house_fund.evidence(), v["_live"], house_fund.old_exam()
         lay = dialog_frame(self, f"寵物的 {len(house_fund.STRATEGIES)} 種賣法", plane_pixmap(3), 540)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
@@ -7491,6 +7500,8 @@ class StrategyDialog(MovableCard):
             if r.get("month") is not None:
                 detail += (f"<br>十年歷史：平均每筆 {r['er'] * 100:+.1f}%、抱 {r['days']:.0f} 天、{r['win'] * 100:.0f}% 賺錢、"
                            f"每 20 筆大約有 1 筆賠超過 {-r['bad'] * 100:.0f}%")
+            if x["key"] in (old.get("strategies") or {}):
+                detail += f"<br>模型沒學過的 {old_years()}：{month_text(old['strategies'][x['key']])}"
             if r["live"] is not None:
                 detail += f"<br>上線後：{month_text(r['live'])}（賣掉 {r['trades']} 筆" + ("，還太少，先參考）" if n < house_fund.LIVE_MIN else "）")
             grid.addWidget(house_label(detail, 12, "#6A4E44"), i * 2 + 1, 0, 1, 2)
@@ -7502,6 +7513,10 @@ class StrategyDialog(MovableCard):
             info.append(f"十年歷史：{ev['first']}～{ev['last']} 年每個交易日假裝買模型最看好的前 {house_fund.EVAL_TOP} 支、扣掉手續費和稅。"
                         f"同一段時間大盤每個月 {ev['index'] * 100:+.1f}%（不算股息）、隨便選 {ev['random'] * 100:+.1f}%")
             info.append("這是用過去的股價模擬的，以後不一定一樣；7 種差很少，主要是「抱久一點」比「一直換」好")
+        if old:
+            m0, m1 = old["strategies"][v["_active"]], t[v["_active"]]["month"]
+            info.append(f"十年歷史偏樂觀：同一個模型考它沒學過的 {old_years()}，現在的賣法每個月只有 {m0 * 100:+.1f}%（十年歷史 {m1 * 100:+.1f}%），"
+                        f"大盤 {old['index'] * 100:+.1f}%、隨便選 {old['random'] * 100:+.1f}%；2008 年金融海嘯還從最高點跌掉大約 {old['drop'] * 100:.0f}%")
         if v["_locked"]:
             info.append("你在設定裡指定了賣法（house_strategy），寵物只比較、不會自己換")
         else:
@@ -7753,11 +7768,13 @@ class ModelDialog(MovableCard):
             info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {model_name(x['from'])}→{model_name(x['to'])}" for x in hist))
         if info:
             col.addWidget(house_label("<b>現在的狀況</b><br>" + bullet_html(info), 12))
-        how = []
+        how, old = [], house_fund.old_exam()
         for m in house_fund.MODELS:
             r = res[m["key"]]
             how.append(f"{m['name']}{'（★現在用）' if m['key'] == ch else ''}：{m['desc']}" + (
-                f"。十年歷史：{r['hit0'] * 100:.0f}% 的日子比亂猜準，照它選股每個月 {r['month'] * 100:+.1f}%" if r["hist"] is not None else ""))
+                f"。十年歷史：{r['hit0'] * 100:.0f}% 的日子比亂猜準，照它選股每個月 {r['month'] * 100:+.1f}%" if r["hist"] is not None else "")
+                + (f"。它沒學過的 {old_years()}：準度 {old['ic'] * 100:.1f} 分、{old['hit'] * 100:.0f}% 的日子比亂猜準"
+                   if old and m["key"] == house_fund.DEFAULT_MODEL else ""))
         col.addWidget(house_label("<b>每種學法怎麼學</b><br>" + bullet_html(how), 12))
         col.addWidget(house_label("<b>什麼時候會換、分數怎麼算</b><br>" + bullet_html([model_rule_text(), IC_NOTE]), 12))
         col.addStretch(1)
