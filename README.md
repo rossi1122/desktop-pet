@@ -102,6 +102,7 @@
 | `house_slippage_pct` | 零股價差 %（預設 `0.1`：買的時候多付、賣的時候少拿這麼多） |
 | `house_rest_margin` | 現在的賣法過去十年平均每筆賺不到「買賣成本 × 這個數字」就休息（預設 `1`；平均賺得比成本多很多，所以平常不會因為這個休息） |
 | `house_strategy` | 什麼時候賣：`auto`（預設，寵物每週比較 7 種賣法、明顯比較好才換；一開始是 `rank30`）、`rank30`（先抱滿 20 天，之後名次掉出前 3 成才賣）、`rank15`（先抱滿 10 天，之後掉出前 15% 就賣）、`check20`（每 20 天檢查一次，還在前 10% 才續抱）、`hold20`／`hold40`／`hold60`（抱滿 20／40／60 天）、`stop15`（前 3 成續抱＋跌 15% 停損）；右鍵 → 寵物買房基金 → 使用的賣法 也可以選。v1.36 以前的 `hold3`、`guard` 等舊名稱會當成 `auto` |
+| `house_us_insurance` | 美股保險（預設 `false`）：S&P 500 低於最近 200 天的平均時，先不買新的股票，手上的照原本的賣法。右鍵 → 寵物買房基金 → 美股保險 可以打開，也看得到用以前的股價模擬的好處和壞處 |
 | `phone_notify` | 買房基金買進、賣出時傳通知到 iPhone（預設 `false`；設定方法看「手機通知（iPhone）」） |
 | `phone_weekly` | 手機通知打開時，每週六早上多傳一則小報告（預設 `true`） |
 | `chatter_enabled`、`chatter_minutes` | 是否偶爾冒對話泡泡、大約幾分鐘說一次（預設 20） |
@@ -263,7 +264,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫和天氣代碼，不需要帳號）
 - 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、除權除息表、即時行情，都是證交所的公開資料）
-- Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率）
+- Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率；打開買房基金的美股保險之後，另外讀 S&P 500 的收盤價）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 - YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）
 - Bark（只有在你設定手機通知之後：api.day.app，內容先加密）

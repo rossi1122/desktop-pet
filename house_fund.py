@@ -22,8 +22,10 @@
   - 換學法、換賣法：十年歷史＋上線以後的成績一起算，明顯比較好才換。
     只看最近幾個月的成績就換，十年檢驗下來反而比較差（v1.32～v1.36 的做法）
   - 安全規則：平常日子只有它自己跌停過的股票不買，手上的也賣掉
+  - 美股保險（v1.41，使用者選的，預設不開）：S&P 500 低於最近 200 天的平均，就先不買新的；手上的照原本的賣法
 
-資料只用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表、減資和變更面額的參考價）、mis.twse.com.tw（即時行情）。
+資料用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表、減資和變更面額的參考價）、mis.twse.com.tw（即時行情）。
+打開美股保險才會另外查 Yahoo Finance（query1／query2.finance.yahoo.com）的 S&P 500 收盤價。
 這是遊戲：不連券商、不會真的下單，也不是投資建議。
 """
 import copy
@@ -52,13 +54,14 @@ PAR_URLS = ("https://www.twse.com.tw/rwd/zh/change/TWTB8U?startDate={start}&endD
 TABLE_URLS = {"ex": EX_URLS, "old_ex": EX_URLS, "cut": CUT_URLS, "par": PAR_URLS}       # 一次查一段日期的表
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ch}&json=1&delay=0"
 MIS_REFERER = "https://mis.twse.com.tw/stock/index.jsp"
+US_URLS = tuple(f"https://{h}.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=2y&interval=1d" for h in ("query1", "query2"))      # S&P 500 最近兩年每天的收盤價（打開美股保險才查）
 
 START_CASH = 1000
 GOAL = 100000
 BROKE_BELOW = 100                 # 剩不到 100 元就算賠光 → 下一輪
 FEE_RATE = 0.001425               # 手續費（打折前）
 TAX_RATE = 0.003                  # 證券交易稅（賣出時收；不是當沖，所以是 0.3%）
-DEFAULT_CFG = {"discount": 0.6, "fee_min": 1, "slip": 0.001, "margin": 1.0, "strategy": "auto"}
+DEFAULT_CFG = {"discount": 0.6, "fee_min": 1, "slip": 0.001, "margin": 1.0, "strategy": "auto", "us": False}
 STATE_V = 2                       # 遊戲存檔（v1.29 的舊存檔會封存，歸零重新開始）
 MODEL_V = 6                       # 模型的版本：house_model.json 和 brain.json（5 = v1.37，沒有「過去一年的走勢」）
 
@@ -106,6 +109,10 @@ RANK_KEEP = 25                    # 每天的名次留 25 天（等抱 20 天的
 LEARN_SCALE = 0.04 * math.sqrt(LEARN_H)      # 每天學的學法：排名差一個標準差 ≈ 抱 20 天多漲 18%（只是單位，不影響排名）
 OLD_KEEP = 0.30                   # 舊模型挑的股票，新模型排在前 3 成才留著
 GONE_DAYS = 20                    # 手上的股票連續 20 個交易日都沒有成交（可能下市）→ 用最後的價格結算
+US_AVG = 200                      # 美股保險：S&P 500 跟最近 200 天的平均比
+US_KEEP = 10                      # 查不到新的，最多沿用 10 天前的 S&P 500；再舊就當作不知道
+US_READY = 8 * 60                 # 每個平日早上 8 點以後查一次（美股台北時間清晨 4 點收盤，冬天 5 點）
+US_CLOSE = datetime.time(5, 10)   # 台北時間隔天 5:10 以後，那天的美股一定收盤了
 SAFE_SHARE = 0.20                 # 跌停過的股票佔兩成以上 = 大盤一起崩；不到兩成 = 平常日子（只有它自己有問題）
 
 STAGES = [(1000, "空地"), (2000, "打地基"), (5000, "蓋牆壁"), (10000, "蓋屋頂"),
@@ -444,6 +451,33 @@ def parse_cut(js):
 
 
 # ---------------- 全市場資料（存在電腦裡）----------------
+def morning_of(D):
+    """D 那天台北時間清晨 5:10：前一天晚上的美股已經收盤"""
+    return datetime.datetime.combine(to_date(D), US_CLOSE, TW_TZ)
+
+
+def parse_sp500(js, now):
+    """Yahoo Finance 的日線 → {美國日期: S&P 500 收盤價}（還沒收盤的那一天不算）；看不懂回傳 {}"""
+    res = (((js or {}).get("chart") or {}).get("result") or [{}])[0]
+    off = int((res.get("meta") or {}).get("gmtoffset", -5 * 3600))
+    px = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    out = {}
+    for t, c in zip(res.get("timestamp") or [], px):
+        day = (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=t + off)).date()
+        if c and now >= morning_of(ymd(day + datetime.timedelta(days=1))):
+            out[ymd(day)] = round(float(c), 2)
+    return out
+
+
+def us_text(us):
+    """美股保險現在看到什麼（白話）；us = us_known() 的結果，{} = 查不到"""
+    if not us:
+        return "查不到 S&P 500，照平常買"
+    gap = us["close"] / us["avg"] - 1
+    return (f"S&P 500 {mmdd(us['date'])} 收 {us['close']:,.0f}，比最近 {US_AVG} 天的平均 {us['avg']:,.0f} "
+            f"{'低' if us['below'] else '高'} {abs(gap) * 100:.1f}%，{'先不買新的' if us['below'] else '可以買'}")
+
+
 class Market:
     def __init__(self, data=None):
         d = data if isinstance(data, dict) and data.get("v") == 1 else {}
@@ -453,6 +487,7 @@ class Market:
                   "cut": d.get("cut") or {}, "cut_from": d.get("cut_from") or "", "cut_upto": d.get("cut_upto") or "",      # 減資
                   "par": d.get("par") or {}, "par_from": d.get("par_from") or "", "par_upto": d.get("par_upto") or "",      # 變更面額
                   "months": d.get("months") or {},                                                                 # 以前的月底 {年月: [日期, {代號: 收盤價}]}
+                  "us": d.get("us") or {"close": {}, "at": 0},                                                     # 美股保險：{美國日期: S&P 500 收盤價}、什麼時候查的
                   "pace": d.get("pace") or {"gap": REQUEST_GAP, "until": 0, "hits": 0, "ok": 0}}
         for x in self.d["days"].values():
             x.pop("i", None)                              # v1.36 以前存的三大法人：新模型不用了
@@ -885,6 +920,11 @@ def evidence():
 def old_exam():
     """第二次考試：現在的模型拿去考它沒學過的 2001～2014 年（docs/HOUSE_FUND_RESEARCH.md 第六節）。換了新模型、還沒重考就是 {}"""
     return evidence().get("old") or {}
+
+
+def us_exam():
+    """美股保險用以前的股價模擬的成績（docs/HOUSE_FUND_RESEARCH.md 第七節）。換了新模型、還沒重算就是 {}"""
+    return evidence().get("us") or {}
 
 
 def tree_score(trees, x):
@@ -1378,18 +1418,18 @@ class HouseFund:
         now = now or now_tw()
         if self.state is None:
             return True
-        return bool(self.plan_fetch(now)) or self.study_due(now) or self.trade_due(now) or self.report_due(now)
+        return bool(self.plan_fetch(now)) or self.us_due(now) or self.study_due(now) or self.trade_due(now) or self.report_due(now)
 
     def trade_due(self, now):
         st, mk = self.state, self.market
         today, mins = ymd(now.date()), now.hour * 60 + now.minute
         later = [d for d in mk.dates() if d > st["last_day"]]
+        pos = st["pos"]
         if later:
-            return self.ready(later[0], now)[1] != "wait"
+            return self.ready(later[0], now)[1] != "wait" and bool(pos and pos["date"] < later[0] or not self.us_wait(later[0]))
         if now.weekday() >= 5 or today <= st["last_day"] or today in mk.closed():
             return False
-        pos = st["pos"]
-        if not (pos and pos["date"] < today and SELL_START <= mins < MARKET_CLOSE) and not BUY_START <= mins <= BUY_END:
+        if not (pos and pos["date"] < today and SELL_START <= mins < MARKET_CLOSE) and (not BUY_START <= mins <= BUY_END or self.us_wait(today)):
             return False
         return self.ready(today, now)[1] != "wait"
 
@@ -1407,6 +1447,7 @@ class HouseFund:
                 ev.append(dict(r, type="restart"))
             if st.pop("notice", None):
                 ev.append({"type": "upgrade", "made": (model_data() or {}).get("made", "")})
+            self.fetch_us(now)
             got = self.fetch_market(now, budget=60)        # 第一次要抓很多天的資料（分幾次抓，每次大約 5 分鐘），之後每天 4 次
             self.study(now)                               # 有新的一天的收盤資料 → 學習、排名、對答案、假帳戶
             ev += self.advance(now)
@@ -1569,6 +1610,60 @@ class HouseFund:
             mk.trim()
             self.memo = {}
         return n
+
+    # ---------- 美股保險（使用者打開才有）：S&P 500 低於最近 200 天的平均，就先不買新的 ----------
+    def us_on(self):
+        return bool(self.cfg().get("us"))
+
+    def us_due(self, now):
+        """每個平日早上 8 點以後查一次；失敗的話 15 分鐘後再試"""
+        d = now.date()
+        if d.weekday() >= 5 or now.hour * 60 + now.minute < US_READY:
+            d = prev_weekday(d)
+        at = self.market.d["us"]["at"]
+        return self.us_on() and not morning_of(ymd(d)).timestamp() <= at <= now.timestamp() + 60 and self.can_try("us", now)
+
+    def fetch_us(self, now):
+        if not self.us_due(now):
+            return
+        for u in US_URLS:
+            try:
+                close = parse_sp500(HTTP(u), now)
+            except Exception as err:                     # query1 連不到就換 query2
+                print("[買房基金] S&P 500 讀取失敗：", err)
+                continue
+            if len(close) >= US_AVG:
+                self.market.d["us"] = {"close": close, "at": now.timestamp()}
+                self.market.d["tries"].pop("us", None)
+                self.market_dirty = True
+                return
+        self.note_try("us", now)
+
+    def us_known(self, D):
+        """D 那天早上知道的 S&P 500 → {"date" 最新收盤是哪一天, "close" 收盤價, "avg" 最近 200 天平均, "below" 有沒有低於平均}；
+        只用美國日期在 D 以前的（D 當天晚上的美股還沒開盤，不能偷看）。資料不夠、或最新的已經太舊 = {}"""
+        close = self.market.d["us"]["close"]
+        days = [x for x in sorted(close) if x < D][-US_AVG:]
+        if len(days) < US_AVG or (to_date(D) - to_date(days[-1])).days > US_KEEP:
+            return {}
+        avg = sum(close[x] for x in days) / US_AVG
+        return {"date": days[-1], "close": close[days[-1]], "avg": round(avg, 2), "below": close[days[-1]] < avg}
+
+    def us_wait(self, D):
+        """美股保險打開、D 那天早上的 S&P 500 還沒查到 → 11:00 先等一下；試了 3 次都查不到就不等了"""
+        return self.us_on() and self.market.d["us"]["at"] < morning_of(D).timestamp() and not self.gave_up("us")
+
+    def us_now(self, now=None):
+        """美股保險現在的狀態（畫面用）：沒打開 = None、還沒查到 = {}"""
+        return self.us_known(ymd((now or now_tw()).date() + datetime.timedelta(days=1))) if self.us_on() else None
+
+    def insure(self, dec):
+        """11:00 挑好股票以後：美股保險打開、而且 S&P 500 低於平均 → 改成休息（還是會說最看好哪一支）"""
+        if self.us_on():
+            dec["us"] = self.us_known(dec["date"])
+            if dec["us"].get("below"):
+                dec["rest"], dec["why"] = True, "us"
+        return dec
 
     def quotes(self, codes):
         """即時行情（一次最多 20 支）；失敗回傳 None"""
@@ -1950,6 +2045,8 @@ class HouseFund:
             if st["pos"]:
                 st["last_day"] = D
                 continue
+            if self.us_wait(D):                                  # 美股保險打開：先等昨晚的 S&P 500
+                break
             if cached:                                           # ---- 11:00 挑股票 ----
                 dec = self.decide(D, P)
             elif BUY_START <= mins <= BUY_END:
@@ -1964,7 +2061,7 @@ class HouseFund:
                 dec = self.decide(D, P, q)
             else:
                 break                    # 還沒 11:00，或電腦 13:25 以後才開 → 等收盤資料出來再估算
-            ev.append(self.apply_decision(dec, now, s))
+            ev.append(self.apply_decision(self.insure(dec), now, s))
             st["last_day"] = D
         return ev
 
@@ -2065,6 +2162,8 @@ class HouseFund:
         rec = {"live": live, "cash": round(st["cash"], 2), "cost": dec["cost"], "strategy": s["key"]}
         ev = {"date": D, "live": live, "cost": dec["cost"], "exp": dec["exp"], "top": dec["top"], "time": now.strftime("%H:%M") if live else "11:00",
               "round": st["round"], "strategy": s["key"], "model": self.champ()}
+        if "us" in dec:                                          # 美股保險打開的時候才有
+            rec["us"] = ev["us"] = dec["us"]
         if best:
             good, minus = self.reasons(dec["P"], best["code"])
             rec["fav"] = ev["fav"] = dict(best, reasons=good, minus=minus)
@@ -2315,6 +2414,8 @@ class HouseFund:
                      f"續抱 {len(kinds['hold'])} 天、休息 {len(kinds['rest'])} 天")
         if trades:
             lines.append(f"成本：手續費 {fees} 元、證交稅 {taxes} 元、零股價差約 {slips:.0f} 元" + (f"；領到股息 {divs:,.0f} 元" if divs else ""))
+        if self.us_on():
+            lines.append("美股保險開著：" + us_text(self.us_now(now)))
         lines.append(f"房子進度：{STAGES[stage_of(value)][1]}（{value:,.0f} / {GOAL:,} 元）")
         sections.append(("一、本週成績", lines))
 
@@ -2338,7 +2439,8 @@ class HouseFund:
 
         lines = []
         for d, r in kinds["rest"]:
-            why = {"nodata": "證交所資料還在下載", "money": "錢不夠買 1 股", "noquote": "看好的股票都買不到（漲停或沒有報價）"}.get(r.get("why"), "預估賺不過買賣成本")
+            why = {"nodata": "證交所資料還在下載", "money": "錢不夠買 1 股", "noquote": "看好的股票都買不到（漲停或沒有報價）",
+                   "us": f"美股保險（S&P 500 低於最近 {US_AVG} 天的平均，先不買新的）"}.get(r.get("why"), "預估賺不過買賣成本")
             fav = r.get("fav")
             lines.append(f"{day_label(d)}：{why}，休息" + (f"。最看好 {fav['code']} {fav['name']}" if fav else ""))
         sections.append(("三、休息的日子", lines or ["這週沒有休息的日子"]))
@@ -2404,11 +2506,14 @@ class HouseFund:
             win = (evidence().get("strategies") or {}).get(act["key"], {}).get("win")
             if win:
                 tips.append(f"十年歷史裡大約 {win * 100:.0f}% 的買賣會賺、{100 - win * 100:.0f}% 會賠：賠一兩筆很正常，要看長期")
-        if len(kinds["rest"]) >= 3:
+        saved = sum(r.get("why") == "us" for _, r in kinds["rest"])
+        if saved:
+            tips.append(f"這週有 {saved} 天是美股保險先不買：S&P 500 回到最近 {US_AVG} 天的平均以上就會再買（右鍵 → 寵物買房基金 → 美股保險 可以關掉）")
+        elif len(kinds["rest"]) >= 3:
             tips.append("這週休息很多天：大多是資料還沒到齊，或看好的股票買不到")
         sections.append(("九、可以做得更好", tips[:5] or ["這週沒有特別要改的地方，繼續觀察"]))
         return {"week": week_id(mon), "title": f"買房基金｜{wk_title(mon)}復盤（{mmdd(wdates[0])}～{mmdd(fri)}）", "sections": sections,
-                "created": ymd(now.date()), "pnl": pnl, "value": value, "strategy": act["key"]}
+                "created": ymd(now.date()), "pnl": pnl, "value": value, "strategy": act["key"], "us": self.us_on()}
 
 
 def strategy_line(s, x, n):
@@ -2438,5 +2543,5 @@ def report_text(rep):
         out.append(title)
         out.extend(f"  - {x}" for x in lines)
         out.append("")
-    out.append("模擬交易遊戲（遊戲幣），不是投資建議。資料來源：臺灣證券交易所")
+    out.append("模擬交易遊戲（遊戲幣），不是投資建議。資料來源：臺灣證券交易所" + ("、Yahoo Finance（S&P 500）" if rep.get("us") else ""))
     return "\n".join(out)

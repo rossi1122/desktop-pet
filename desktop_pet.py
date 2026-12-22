@@ -208,7 +208,7 @@ DEFAULT_SETTINGS = {
     "us_open_hint": True,
     "_us_open_hint 說明": "美股寶箱掉下來時，用台積電 ADR 換算說一句「台積電今天可能開高／開低」（只是換算，不是投資建議）",
     "house_enabled": True,
-    "_house 說明": "寵物買房基金（模擬股票交易遊戲）：本金 1,000 元遊戲幣，手上沒股票時每個交易日 11:00 挑一支上市股票買零股，之後每個交易日 10:00 照策略決定續抱還是賣，目標存到 10 萬元蓋房子。只用證交所的公開資料，不連券商、不會真的下單，不是投資建議",
+    "_house 說明": "寵物買房基金（模擬股票交易遊戲）：本金 1,000 元遊戲幣，手上沒股票時每個交易日 11:00 挑一支上市股票買零股，之後每個交易日 10:00 照策略決定續抱還是賣，目標存到 10 萬元蓋房子。用證交所的公開資料（打開美股保險才另外查 Yahoo Finance），不連券商、不會真的下單，不是投資建議",
     "house_fee_discount": 0.6,
     "_house_fee_discount 說明": "券商手續費折扣：0.6 = 6 折（元大電子下單：買 4,750 元收 4 元 ≈ 6 折）、1 = 不打折",
     "house_fee_min": 1,
@@ -219,6 +219,8 @@ DEFAULT_SETTINGS = {
     "_house_rest_margin 說明": "現在的賣法過去十年平均每筆賺不到「買賣成本 × 這個數字」就休息一天（平均賺得比成本多很多，所以平常不會因為這個休息）",
     "house_strategy": "auto",
     "_house_strategy 說明": "什麼時候賣：auto = 寵物比較 7 種賣法自己選最好的；也可以指定 rank30（前 3 成就續抱）、rank15（前 15% 才續抱）、check20（每 20 天檢查）、hold20／hold40／hold60（抱 20／40／60 天）、stop15（前 3 成＋跌 15% 停損）",
+    "house_us_insurance": False,
+    "_house_us_insurance 說明": "美股保險：true = S&P 500 低於最近 200 天的平均時，先不買新的股票（手上的照原本的賣法）；預設關閉。右鍵 → 寵物買房基金 → 美股保險 可以打開，也看得到用以前的股價模擬的好處和壞處",
     "phone_notify": False,
     "phone_weekly": True,
     "_phone_notify 說明": "買房基金買進、賣出時傳通知到 iPhone（右鍵 → 寵物買房基金 → 手機通知，照步驟設定）。內容先加密，經過 Bark 的伺服器（api.day.app）送到手機；phone_weekly = 每週六多傳一則小報告",
@@ -6590,14 +6592,20 @@ HOUSE_LOAD = "第一次大約 10 分鐘；證交所忙的話會自己放慢，�
 HOUSE_WHY = {"nodata": "證交所的資料還在下載，今天先休息",
              "money": "錢不夠買任何候選股票的 1 股，今天先休息",
              "noquote": "看好的股票都買不到（漲停或沒有報價），今天先休息",
-             "low": "最看好的股票，平均也賺不過買賣成本，今天先休息"}
+             "low": "最看好的股票，平均也賺不過買賣成本，今天先休息",
+             "us": f"美股保險：S&P 500 低於最近 {house_fund.US_AVG} 天的平均，今天先不買新的"}
 HOUSE_NO_MODEL = "找不到模型檔 house_model.json：請按右鍵 → 設定 → 立即檢查更新，或重新下載程式。模型檔回來以前，買房基金先暫停"
 
 
 def house_cfg():
     return {"discount": float(S["house_fee_discount"]), "fee_min": int(S["house_fee_min"]),
             "slip": float(S["house_slippage_pct"]) / 100, "margin": float(S["house_rest_margin"]),
-            "strategy": str(S.get("house_strategy") or "auto")}
+            "strategy": str(S.get("house_strategy") or "auto"), "us": bool(S.get("house_us_insurance"))}
+
+
+def house_note():
+    """卡片最下面的小字；打開美股保險才會用到 Yahoo Finance"""
+    return HOUSE_NOTE + ("、Yahoo Finance（S&P 500）" if S["house_us_insurance"] else "")
 
 
 def strat_name(key):
@@ -6619,8 +6627,8 @@ def house_value(v):
 
 def house_view(pet):
     """買房基金的畫面資料；還沒有存檔的時候用空白的。下載進度是即時的（第一次下載要好幾分鐘，中間不會存檔）"""
-    now = datetime.datetime.now(TW_TZ)
-    return dict(pet.house.view or house_fund.blank_view(now), _fetched=pet.house.fetched(now))
+    now = house_fund.now_tw()
+    return dict(pet.house.view or house_fund.blank_view(now), _fetched=pet.house.fetched(now), _us=pet.house.us_now(now))
 
 
 def hold_now(v):
@@ -6958,7 +6966,7 @@ def house_buttons(dlg, lay, pet):
     more.clicked.connect(lambda: (dlg.accept(), show_dialog(HouseDialog(pet))))
     ok = QPushButton("知道了")
     ok.clicked.connect(dlg.accept)
-    note = house_label(HOUSE_NOTE, 11, "#A08878")
+    note = house_label(house_note(), 11, "#A08878")
     lay.addWidget(note)
     button_row(lay, more, ok)
 
@@ -7009,7 +7017,9 @@ class PickCard(MovableCard):
             lay.addWidget(house_label("今天休息，但最看好的是", 13, "#8A6A5E"))
             lay.addWidget(house_label(stock_title(fav["code"], fav["name"])))
             text = f"11:00 價格 {fav['price']:,.2f} 元"
-            if ev.get("exp") is not None:
+            if ev.get("why") == "us":
+                text += f"<br><b>為什麼不買</b>：你打開了美股保險。{html.escape(house_fund.us_text(ev.get('us')))}"
+            elif ev.get("exp") is not None:
                 need = "" if cfg["margin"] == 1 else f"（你設定平均要賺到成本的 {cfg['margin']:g} 倍才買）"
                 text += (f"；過去十年用「{strat_name(ev.get('strategy'))}」這個賣法，平均每筆賺 {ev['exp'] * 100:.1f}%，"
                          f"今天的買賣成本要 {cost * 100:.1f}%{need} → 今天不買比較划算")
@@ -7033,6 +7043,8 @@ class PickCard(MovableCard):
             gain = gain_text(fav or {})
             lay.addWidget(house_label((f"{gain}（買賣成本約 {cost * 100:.1f}%）。每一次都可能賠<br>" if gain else "")
                                       + f"{html.escape(plan)}。賣的時候會跳出結算", 13))
+            if ev.get("us") is not None:
+                lay.addWidget(house_label("美股保險：" + html.escape(house_fund.us_text(ev["us"])), 12, "#8A6A5E"))
             if pos.get("est"):
                 lay.addWidget(house_label("電腦沒開：用證交所當天的均價估算 11:00 的價格", 12, "#8A6A5E"))
         others = [x for x in (ev.get("top") or [])[1:3] if fav]
@@ -7099,7 +7111,7 @@ class CatchupCard(MovableCard):
                              f"{p['shares']} 股 @ {p['price']:,.2f}")
             elif e["type"] == "rest":
                 fav = e.get("fav")
-                lines.append(f"{house_fund.day_label(e['date'])} 休息" +
+                lines.append(f"{house_fund.day_label(e['date'])} 休息" + ("（美股保險）" if e.get("why") == "us" else "") +
                              (f"，最看好 {fav['code']} {html.escape(fav['name'])}" if fav else ""))
             elif e["type"] == "hold":
                 p, first = e["pos"], e["first_day"]
@@ -7302,7 +7314,9 @@ class HouseDialog(MovableCard):
             info.append(f"手上：<b>{pos['code']} {html.escape(pos['name'])}</b> {pos['shares']} 股 @ {pos['price']:,.2f}"
                         f"（{house_fund.day_label(pos['date'])} 買，已經抱 {pos.get('held', 0)} 天{hold_now(v)}）")
         else:
-            info.append("手上沒有股票：下一個交易日 11:00 挑新的")
+            info.append("手上沒有股票：" + ("美股保險先擋著，S&P 500 回到平均以上才買新的" if (v["_us"] or {}).get("below") else "下一個交易日 11:00 挑新的"))
+        if v["_us"] is not None:
+            info.append("美股保險開著：" + html.escape(house_fund.us_text(v["_us"])))
         info.append(f"賣法：「{active['name']}」（{'你指定的' if v['_locked'] else '寵物自己選的'}）：{html.escape(active['desc'])}")
         info.append(f"學法：「{model_name(v['_champ'])}」（{len(house_fund.MODELS)} 種學法每天一起預測，看誰最準）")
         rs = v.get("restart")
@@ -7351,7 +7365,7 @@ class HouseDialog(MovableCard):
         stg.clicked.connect(lambda: show_dialog(StrategyDialog(pet)))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         button_row(lay, rep, stg, clue, ok)
 
 
@@ -7391,7 +7405,7 @@ class ReportDialog(MovableCard):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(self.body)
         lay.addWidget(FitScroll(box, 0.6))
-        lay.addWidget(house_label(f"報告也存在電腦裡：{HOUSE_DIR / 'reports'}｜" + HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(f"報告也存在電腦裡：{HOUSE_DIR / 'reports'}｜" + house_note(), 11, "#A08878"))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
@@ -7438,7 +7452,7 @@ class ClueDialog(MovableCard):
             f"{len(md['trees'])} 棵小決策樹。佔幾 % = 分股票的時候這個線索用了多少。<br>"
             "每個線索先換成「當天在所有股票裡排第幾」，樹會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
             "全部只用證交所的資料算（股價、除權息、減資），而且只用前一個交易日以前的。" if md else HOUSE_NO_MODEL), 12))
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
         mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
         ok = QPushButton("關閉")
@@ -7504,7 +7518,7 @@ class StrategyCard(MovableCard):
         more.clicked.connect(lambda: (self.accept(), show_dialog(StrategyDialog(pet))))
         ok = QPushButton("知道了")
         ok.clicked.connect(self.accept)
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         button_row(lay, more, ok)
 
 
@@ -7553,7 +7567,7 @@ class StrategyDialog(MovableCard):
         if hist:
             info.append("換過：" + "、".join(f"{house_fund.mmdd(x['date'])} {strat_name(x['from'])}→{strat_name(x['to'])}" for x in hist))
         lay.addWidget(house_label(bullet_html(info), 12))
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
@@ -7743,7 +7757,7 @@ class AccuracyTableDialog(MovableCard):
         bl.addWidget(house_label("<table width='100%'>" + "".join(rows) + "</table>", 12))
         lay.addWidget(FitScroll(box, 0.6))
         lay.addWidget(house_label("★ 現在用的學法｜＊ 那天的答案還沒全部出來，之後會再變<br>" + IC_NOTE, 12))
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
@@ -7811,7 +7825,7 @@ class ModelDialog(MovableCard):
             charts = legend.heightForWidth(540) + col.spacing() + grid.sizeHint().height()
             scroll.setMinimumHeight(min(charts, scroll.max_height()))
         lay.addWidget(scroll)
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         nums = secondary(QPushButton("看每天的數字"))
         nums.setEnabled(bool(series["days"]))
         nums.clicked.connect(lambda: show_dialog(AccuracyTableDialog(pet)))
@@ -7841,7 +7855,7 @@ class ModelCard(MovableCard):
         more.clicked.connect(lambda: (self.accept(), show_dialog(ModelDialog(pet))))
         ok = QPushButton("知道了")
         ok.clicked.connect(self.accept)
-        lay.addWidget(house_label(HOUSE_NOTE, 11, "#A08878"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
         button_row(lay, more, ok)
 
 
@@ -7871,6 +7885,62 @@ class RestartDialog(MovableCard):
             self.pet.speak("買房基金歸零了，從 1,000 元重新開始蓋房子！", 8)
         else:
             self.pet.speak("寵物正在下載證交所的資料，等一下再按一次重新開始～", 8)
+
+
+class InsureDialog(MovableCard):
+    """美股保險：規則、開關、現在的 S&P 500、用以前的股價模擬的好處和壞處"""
+    def __init__(self, pet):
+        super().__init__(None)
+        self.setWindowTitle("美股保險")
+        self.pet = pet
+        lay = dialog_frame(self, "美股保險<br><span style='font-size:13px; font-weight:normal;'>美股轉弱的時候，先不買新的股票</span>", house_pixmap(3, 2), 500)
+        n = house_fund.US_AVG
+        lay.addWidget(house_label(f"<b>規則</b>：S&P 500（美國 500 家大公司的指數）收盤低於最近 {n} 天的平均，就先不買新的；回到平均以上再買。"
+                                  "手上的股票照原本的賣法，不會因為這個賣掉。"))
+        self.on = QCheckBox("打開美股保險")
+        self.on.setStyleSheet("QCheckBox { font-size: 15px; font-weight: bold; }")
+        self.on.setChecked(bool(S["house_us_insurance"]))
+        self.on.clicked.connect(self.turn)
+        lay.addWidget(self.on)
+        self.status = house_label("", 13, "#5A3A2E")
+        lay.addWidget(self.status)
+        ex = house_fund.us_exam()
+        if ex:
+            cell = lambda x: f"<b>{x['x']:.2f} 倍</b>，{x['lose'] * 100:.0f}% 會賠錢"
+            rows = "".join(f"<tr><td style='padding:2px 14px 2px 0;'>{r['first']}～{r['last']} 年</td><td style='padding:2px 14px 2px 0;'>{cell(r['off'])}</td><td>{cell(r['on'])}</td></tr>" for r in ex["rows"])
+            lay.addWidget(house_label(f"<b>用以前的股價模擬</b>：1,000 元玩 {ex['years']} 年，中間的成績和賠錢的機率<table><tr style='color:#8A6A5E;'><td></td><td>不開</td><td>打開</td></tr>{rows}</table>", 13))
+            a, b = ex["good"], ex["bad"]
+            lay.addWidget(house_label(f"・好處幾乎都來自 {a['year']} 年那次大跌：那一年從 {a['off'] * 100:+.0f}% 變成 {a['on'] * 100:+.0f}%<br>"
+                                      f"・壞處是會錯過反彈：{b['year']} 年從 {b['off'] * 100:+.0f}% 變成 {b['on'] * 100:+.0f}%<br>"
+                                      "・這麼大的空頭只有一次，看不出是不是剛好；它沒有通過事先寫好的標準，所以預設不開", 13))
+        lay.addWidget(house_label("打開才會查 Yahoo Finance：每個平日早上查一次 S&P 500 的收盤價，不會傳你的資料。查不到的時候照平常買，卡片上會寫。", 12, "#8A6A5E"))
+        lay.addWidget(house_label(house_note(), 11, "#A08878"))
+        ok = QPushButton("關閉")
+        ok.clicked.connect(self.accept)
+        button_row(lay, ok)
+        self.timer = QTimer(self)                                # 打開以後在背景查，查到了這裡自己更新
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(1000)
+        self.refresh()
+
+    def status_text(self):
+        us = self.pet.house.us_now()
+        if us is None:
+            return "現在：關著"
+        if not S["house_enabled"]:
+            return "已經打開，但是買房基金遊戲關著（右鍵 → 寵物買房基金 → 打開遊戲）"
+        if us:
+            return "現在：" + html.escape(house_fund.us_text(us))
+        return "現在：正在查 S&P 500…" if "us" not in self.pet.house.market.d["tries"] else "現在：連不到 Yahoo Finance，15 分鐘後會再試。查不到的時候照平常買"
+
+    def refresh(self):
+        text = self.status_text()
+        if text != self.status.text():
+            card_say(self, self.status, text)
+
+    def turn(self, on):
+        self.pet.set_house_insurance(bool(on))
+        self.refresh()
 
 
 class HouseWorker(QObject):
@@ -7945,6 +8015,16 @@ class PhoneWorker(QObject):
         return True
 
 
+def card_say(dlg, label, text):
+    """換掉卡片上的一段字，再重新算卡片高度（adjustSize 最高只給螢幕的 2/3，小螢幕會切到字）"""
+    label.setText(text)
+    card = label.parentWidget()
+    card.layout().activate()
+    card.updateGeometry()
+    dlg.layout().activate()
+    dlg.resize(dlg.width(), dlg.layout().totalHeightForWidth(dlg.width()))
+
+
 class PhoneDialog(MovableCard):
     """一步步把買房基金的買賣通知連到 iPhone（Bark）"""
     KEY_HELP = {"format": "看不出代碼在哪裡：請在 Bark 首頁選「复制Key」再貼一次",
@@ -8005,12 +8085,7 @@ class PhoneDialog(MovableCard):
         self.refresh()
 
     def say(self, text):
-        self.status.setText(text)
-        card = self.status.parentWidget()                        # 重新算高度（adjustSize 最高只給螢幕的 2/3，小螢幕會切到字）
-        card.layout().activate()
-        card.updateGeometry()
-        self.layout().activate()
-        self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
+        card_say(self, self.status, text)
 
     def refresh(self):
         key, pw = self.phone.d["key"], self.phone.password()
@@ -8118,6 +8193,10 @@ def add_house_menu(menu, pet):
     ph = QAction(f"手機通知（iPhone）：{'傳不出去' if on and pet.phone.d['fail'] else '開著' if on else '關著'}", hm)
     ph.triggered.connect(lambda: show_dialog(PhoneDialog(pet)))
     hm.addAction(ph)
+    us = pet.house.us_now()
+    ins = QAction("美股保險：" + ("關著" if us is None else "開著" + ("（現在先不買新的）" if us.get("below") else "")), hm)
+    ins.triggered.connect(lambda: show_dialog(InsureDialog(pet)))
+    hm.addAction(ins)
     sm = hm.addMenu("使用的賣法")
     grp = QActionGroup(sm)
     cur = str(S.get("house_strategy") or "auto")
@@ -9439,6 +9518,8 @@ class Pet(QWidget):
         fav = ev.get("fav")
         if fav and ev.get("why") == "low":
             text = f"今天空手休息～最看好 {fav['code']} {fav['name']}，但平均賺不過手續費和稅\n點我看"
+        elif fav and ev.get("why") == "us":
+            text = f"美股轉弱，美股保險說今天先不買～最看好的是 {fav['code']} {fav['name']}\n點我看"
         else:
             text = HOUSE_WHY.get(ev.get("why"), "今天買房基金先休息") + "\n點我看"
         self.speak(text, 30, on_click=lambda: show_dialog(PickCard(self, ev)))
@@ -9451,6 +9532,12 @@ class Pet(QWidget):
             finally:
                 self.house.lock.release()
         self.speak("買房基金交給寵物自己選賣法～" if key == "auto" else f"買房基金改用「{strat_name(key)}」的賣法", 6)
+
+    def set_house_insurance(self, on):
+        save_setting("house_us_insurance", on)
+        if on:
+            self.house_worker.check()                          # 馬上在背景查 S&P 500
+        self.speak("美股保險打開了：S&P 500 低於平均的時候先不買新的" if on else "美股保險關掉了，照平常買", 6)
 
     def house_report(self, ev):
         if self.house_busy():

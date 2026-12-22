@@ -5647,6 +5647,233 @@ if st_bk40 is None:
 else:
     st_file.write_text(st_bk40, encoding="utf-8")
 
+# ======================= v1.41.0 美股保險（使用者選的，預設不開）：S&P 500 低於最近 200 天的平均，就先不買新的 =======================
+check(d.DEFAULT_SETTINGS["house_us_insurance"] is False and hf.DEFAULT_CFG["us"] is False and d.house_cfg()["us"] is False, "美股保險預設要關著")
+
+
+class FakeSP41:
+    """假的 Yahoo Finance：S&P 500 每個平日的收盤價。跟真的一樣，正在交易的那一天也會給一根（盤中的價格）"""
+    def __init__(self):
+        self.close, self.calls, self.fail, self.short = {}, [], set(), False
+        dd = d.datetime.date(2026, 3, 2)
+        while dd <= d.datetime.date(2027, 8, 31):
+            if dd.weekday() < 5:
+                self.close[hf.ymd(dd)] = 6000.0
+            dd += d.datetime.timedelta(days=1)
+
+    def get(self, base):
+        def http(url, referer=None, timeout=20):
+            if "yahoo" not in url:
+                return base(url, referer, timeout)
+            self.calls.append(url)
+            if any(f in url for f in self.fail):
+                raise OSError("假的連線失敗")
+            rows = [(int(d.datetime.datetime(int(D[:4]), int(D[4:6]), int(D[6:]), 13, 30, tzinfo=d.datetime.timezone.utc).timestamp()), c)
+                    for D, c in sorted(self.close.items())]
+            rows = [x for x in rows if x[0] <= clock37["now"].timestamp()][-150 if self.short else 0:]
+            return {"chart": {"result": [{"meta": {"symbol": "^GSPC", "gmtoffset": -14400}, "timestamp": [t for t, _ in rows],
+                                          "indicators": {"quote": [{"close": [c for _, c in rows]}]}}]}}
+        return http
+
+
+sp41, dirs41, cfg41 = FakeSP41(), [], {"us": False, "strategy": "hold20"}
+sp41.close.update({"20270630": 5900.0, "20270701": 5900.0, "20270702": 5900.0, "20270705": 6100.0, "20270706": 5900.0, "20270707": 5900.0, "20270708": 5900.0,
+                   "20270709": 5900.0, "20270712": 6100.0, "20270713": 6100.0})
+hf.HTTP, hf.SLEEP = sp41.get(fake37.http(lambda: clock37["now"])), lambda s: None
+fake37.fail, fake37.busy = set(), False
+
+
+def house41(cfg=cfg41):
+    """從 2027/7/1（四）早上開始的買房基金（證交所資料和學到的東西用前面測試玩出來的）"""
+    dirs41.append(Path(_tf37.mkdtemp(prefix="house41-")))
+    h = hf.HouseFund(dirs41[-1], lambda: dict(hf.DEFAULT_CFG, **cfg))
+    h.market, h.brain = hf.Market(_cp37.deepcopy(h37.market.d)), _cp37.deepcopy(h37.brain)
+    h.ensure_state(TW37(2027, 7, 1, 8, 0))
+    return h
+
+
+# 解析：還沒收盤的那一天不算（台北時間隔天 5:10 以後才算收盤）、沒有數字的跳過、看不懂不能當掉
+got41 = []
+for t in ((2027, 7, 1, 22, 45), (2027, 7, 2, 5, 9), (2027, 7, 2, 5, 10)):
+    clock37["now"] = TW37(*t)
+    got41.append(max(hf.parse_sp500(hf.HTTP(hf.US_URLS[0]), clock37["now"])))
+check(got41 == ["20270630", "20270630", "20270701"], f"盤中的 S&P 500 不能當收盤價：{got41}")
+one41 = lambda day, h, off, px: {"chart": {"result": [{"meta": {"gmtoffset": off}, "timestamp": [int(d.datetime.datetime(2027, 1, day, h, 30, tzinfo=d.datetime.timezone.utc).timestamp())],
+                                                      "indicators": {"quote": [{"close": [px]}]}}]}}
+check([hf.parse_sp500(x, TW37(2027, 7, 1, 9, 0)) for x in (one41(5, 14, -18000, 5900.126), one41(6, 1, -18000, 5901.0), one41(5, 14, -18000, None), {}, None, {"chart": {"result": None, "error": "x"}})]
+      == [{"20270105": 5900.13}, {"20270105": 5901.0}, {}, {}, {}, {}], "S&P 500 的日期要照紐約時間、看不懂要回傳空的")
+check({_up37.urlparse(u).hostname for u in hf.US_URLS} == {"query1.finance.yahoo.com", "query2.finance.yahoo.com"} and len(hf.US_URLS) == 2, "只能連已經同意的 Yahoo Finance")
+
+# 沒打開：完全不連 Yahoo，照平常買
+sp41.calls.clear()
+hO41 = house41({"us": False, "strategy": "hold20"})
+evO41 = [run37(2027, 7, 1, 8, 5, h=hO41), run37(2027, 7, 1, 11, 1, h=hO41)]
+check(types37(evO41[1]) == ["buy"] and "us" not in evO41[1][0] and not sp41.calls and hO41.us_now() is None and not hO41.us_due(TW37(2027, 7, 1, 9, 0)), f"沒打開不能查 Yahoo，買賣跟以前一樣：{evO41} {sp41.calls}")
+
+# 打開：每個平日早上 8 點以後查一次；低於平均 → 11:00 休息，還是要說最看好哪一支
+cfg41["us"] = True
+h41 = house41()
+check(run37(2027, 7, 1, 8, 5, h=h41) == [] and sp41.calls == [hf.US_URLS[0]] and h41.us_known("20270701") == {"date": "20270630", "close": 5900.0, "avg": 5999.5, "below": True}
+      and "us" in json.loads((h41.dir / "market.json").read_text(encoding="utf-8")), f"打開以後要查 S&P 500：{sp41.calls} {h41.us_known('20270701')}")
+check([h41.us_due(TW37(*t)) for t in ((2027, 7, 1, 23, 0), (2027, 7, 2, 7, 59), (2027, 7, 2, 8, 0))] == [False, False, True], "一天只查一次，平日早上 8 點以後才查")
+ev41 = run37(2027, 7, 1, 11, 1, h=h41)
+rest41 = ev41[0]
+check(types37(ev41) == ["rest"] and rest41["why"] == "us" and rest41["live"] and rest41["us"]["below"] and rest41["fav"]["code"] == evO41[1][0]["pos"]["code"] and rest41["fav"]["reasons"]
+      and h41.state["cash"] == 1000 and h41.state["pos"] is None and h41.state["days"]["20270701"]["why"] == "us" and len(sp41.calls) == 1, f"S&P 500 低於平均要休息，但是要說最看好哪一支：{ev41}")
+check(run37(2027, 7, 1, 11, 30, h=h41) == [], "同一天只決定一次")
+check([h41.us_known(D) for D in ("20270710", "20270711")] == [dict(h41.us_known("20270701")), {}], "S&P 500 最多沿用 10 天前的，再舊就當作不知道")
+flat41, keep41 = house41(), h41.market.d["us"]
+flat41.market.d["us"] = {"close": {D: 6000.0 for D in list(keep41["close"])[-200:]}, "at": 0}
+same41 = flat41.us_known("20270701")
+flat41.market.d["us"]["close"].popitem()
+check(same41["below"] is False and same41["avg"] == 6000 and flat41.us_known("20270701") == {}, "剛好等於平均不算低於；不到 200 天算不出平均")
+seq41 = []                                                       # 天天開：7/2、7/5 還是低於平均 → 休息；7/5 收盤漲回來 → 7/6 買
+for D in ("20270702", "20270705", "20270706", "20270707", "20270708"):
+    for hh, mm in ((8, 5), (10, 1), (11, 1), (15, 0)):
+        seq41 += run37(int(D[:4]), int(D[4:6]), int(D[6:]), hh, mm, h=h41)
+brief41 = lambda ev: [(e["type"], e["date"], e.get("why") if e["type"] == "rest" else "", (e.get("us") or {}).get("date")) for e in ev if e["type"] in ("buy", "rest", "hold")]
+want41 = [("rest", "20270701", "us", "20270630"), ("rest", "20270702", "us", "20270701"), ("rest", "20270705", "us", "20270702"), ("buy", "20270706", "", "20270705"),
+          ("hold", "20270707", "", None), ("hold", "20270708", "", None)]
+check(brief41(ev41 + seq41) == want41 and len(sp41.calls) == 6 and h41.state["pos"]["held"] == 2 and h41.us_now(TW37(2027, 7, 8, 15, 0))["below"],
+      f"漲回平均以上才買；買了以後又低於平均，手上的照樣續抱：{brief41(ev41 + seq41)} {len(sp41.calls)}")
+hC41 = house41()                                                 # 電腦關了一個多星期才開：每一天只能用那天早上知道的 S&P 500，跟天天開一樣
+evC41 = [e for m in (5, 11) for e in run37(2027, 7, 9, 8, m, h=hC41)]
+check(brief41(evC41) == want41 and [e["fav"]["code"] for e in evC41 if e["type"] == "rest"] == [e["fav"]["code"] for e in ev41 + seq41 if e["type"] == "rest"]
+      and h41.us_known("20270702")["below"] and hC41.us_known("20270702") == h41.us_known("20270702"), f"補做的日子不能偷看後來的 S&P 500：{brief41(evC41)}")
+
+# 賣掉以後 S&P 500 還低於平均 → 當天 11:00 不買新的
+run37(2027, 7, 9, 8, 5, h=h41)
+pos41 = h41.state["pos"]
+pos41["held"] = pos41["k"] = 19                                  # 假裝已經抱了 19 天，而且今天不是第 1 名
+h41.brain["ranks"]["20270708"]["o"]["tree"] = "".join([c for c in h41.order("20270708") if c != pos41["code"]] + [pos41["code"]])
+h41.memo = {}
+ev41 = run37(2027, 7, 9, 10, 1, h=h41) + run37(2027, 7, 9, 11, 1, h=h41)
+check(types37(ev41) == ["sell", "rest"] and ev41[1]["why"] == "us" and h41.state["pos"] is None, f"賣掉以後還低於平均就先不買：{[(e['type'], e.get('why')) for e in ev41]}")
+
+# Yahoo 連不到：query1 不行換 query2；都不行就每 15 分鐘再試，11:00 先等一下；3 次都不行就用前幾天的；完全沒有資料才照平常買
+sp41.calls.clear()
+sp41.fail = {"query1"}
+run37(2027, 7, 12, 8, 5, h=h41)
+check([u.split(".")[0][-6:] for u in sp41.calls] == ["query1", "query2"] and h41.us_known("20270712")["date"] == "20270709" and "us" not in h41.market.d["tries"], f"query1 連不到要換 query2：{sp41.calls}")
+check(run37(2027, 7, 12, 11, 1, h=h41)[0]["why"] == "us", "7/9 還低於平均")
+sp41.calls.clear()
+sp41.fail = {"yahoo"}
+hN41 = house41()                                                 # 第一次打開就連不到：完全沒有資料
+hN41.state["last_day"] = "20270712"
+for h in (h41, hN41):
+    run37(2027, 7, 13, 8, 5, h=h)
+    run37(2027, 7, 13, 10, 50, h=h)
+    check(h.market.d["tries"]["us"][1] == 2 and not h.due(TW37(2027, 7, 13, 11, 1)) and h.us_wait("20270713") and h.advance(TW37(2027, 7, 13, 11, 1)) == [], f"11:00 要先等 S&P 500：{h.market.d['tries']}")
+ev41 = [run37(2027, 7, 13, 11, 6, h=h) for h in (h41, hN41)]
+check([types37(e) for e in ev41] == [["rest"], ["buy"]] and ev41[0][0]["us"]["date"] == "20270709" and ev41[1][0]["us"] == {} and len(sp41.calls) == 12,
+      f"試了 3 次都連不到：有前幾天的就用前幾天的，完全沒有就照平常買：{ev41} {len(sp41.calls)}")
+none41 = ev41[1][0]
+hW41 = house41()                                                 # 補做交易的時候連不到 Yahoo：15 分鐘後再試，中間不能每分鐘白忙一次；手上有股票的話 10:00 那步照做
+check(run37(2027, 7, 14, 15, 0, h=hW41) == [] and hW41.state["last_day"] == "20270630" and not hW41.due(TW37(2027, 7, 14, 15, 1)), "補做也要等 S&P 500，等的時候不用做事")
+hW41.state["pos"] = dict(pos41, date="20270630")
+check(hW41.trade_due(TW37(2027, 7, 14, 15, 1)), "手上有股票：10:00 要不要賣不用等 S&P 500")
+sp41.fail, sp41.short = set(), True
+run37(2027, 7, 13, 11, 22, h=h41)
+check(h41.market.d["tries"]["us"][1] == 4 and h41.us_known("20270714")["date"] == "20270709", "給的資料不到 200 天要當作沒查到")
+sp41.short = False
+run37(2027, 7, 13, 11, 38, h=h41)
+check("us" not in h41.market.d["tries"] and h41.us_known("20270714") == {"date": "20270712", "close": 6100.0, "avg": h41.us_known("20270714")["avg"], "below": False}, "連得到了要用新的")
+h41.market.d["us"]["at"] = TW37(2030, 1, 1, 0, 0).timestamp()    # 電腦時間曾經亂跳到未來：不能從此都不查
+check(h41.us_due(TW37(2027, 7, 13, 14, 0)), "上次查的時間在未來，要重新查")
+run37(2027, 7, 13, 14, 0, h=h41)
+ev41 = run37(2027, 7, 14, 8, 5, h=h41) + run37(2027, 7, 14, 11, 1, h=h41)
+buy41 = ev41[0]
+check(types37(ev41) == ["buy"] and buy41["us"]["date"] == "20270713" and not buy41["us"]["below"], f"漲回平均以上要恢復買：{ev41}")
+
+# 每週復盤、手機小報告要說清楚為什麼沒買
+hR41 = house41()
+for t in ((2027, 7, 1, 8, 5), (2027, 7, 1, 11, 1), (2027, 7, 2, 8, 5), (2027, 7, 2, 11, 1), (2027, 7, 2, 15, 0)):
+    run37(*t, h=hR41)
+check(types37(run37(2027, 7, 3, 9, 0, h=hR41)) == ["report"], "星期六要有復盤報告")
+rep41 = hR41.state["reports"]["2027-W26"]
+body41 = {t: " ".join(x) for t, x in rep41["sections"]}
+check("美股保險開著：S&P 500 7/1 收 5,900，比最近 200 天的平均 5,999 低 1.7%，先不買新的" in body41["一、本週成績"] and body41["三、休息的日子"].count("美股保險") == 2
+      and rest41["fav"]["code"] in body41["三、休息的日子"] and "這週有 2 天是美股保險先不買" in body41["九、可以做得更好"], f"復盤報告要說是美股保險：{body41}")
+check("Yahoo Finance" in hf.report_text(rep41) and "Yahoo" not in text37, "用到 Yahoo 的資料才寫 Yahoo")
+check("手上沒有股票（美股保險：S&P 500 轉弱，先不買新的）" in pp.week_message(hR41.view, "2027-W26")["body"]
+      and "美股保險" not in pp.week_message(dict(hR41.view, last_pick=dict(rest41, why="noquote")), "2027-W26")["body"], "手機的每週小報告要說為什麼沒有股票")
+
+# 畫面：選單 → 視窗（規則、開關、好處壞處）→ 打開以後馬上查 → 卡片、小泡泡
+house41_, S41 = pet.house, d.S["house_us_insurance"]
+pet.house = pet.house_worker.house = h41
+clock37["now"] = TW37(2027, 7, 13, 11, 30)
+h41.cfg_func, clock41 = d.house_cfg, hf.now_tw
+hf.now_tw = lambda: clock37["now"]
+h41.market.d["us"] = {"close": {}, "at": 0}
+
+
+def item41():
+    global menu41                                                # 選單要有人留著，不然會被 Python 回收
+    menu41 = d.build_menu(pet)
+    hm = next(a.menu() for a in menu41.actions() if a.text() == "寵物買房基金（模擬股票）")
+    return next(a for a in hm.actions() if a.text().startswith("美股保險"))
+
+
+act41 = item41()
+check(act41.text() == "美股保險：關著", f"選單要看得到美股保險：{act41.text()}")
+act41.trigger(); app.processEvents()
+dg41 = next(w for w in d._OPEN_WINDOWS if isinstance(w, d.InsureDialog))
+ex41, t_ = hf.us_exam(), txt37(dg41)
+check(all(x in t_ for x in ("規則", "最近 200 天的平均", "手上的股票照原本的賣法", "1.53 倍", "25% 會賠錢", "1.83 倍", "3.34 倍", "2.58 倍", "2008 年", "-44% 變成 +3%", "2020 年", "+33% 變成 -9%",
+                              "沒有通過事先寫好的標準", "不是投資建議")) and not dg41.on.isChecked() and dg41.status.text() == "現在：關著" and "Yahoo Finance（S&P 500）" not in t_,
+      f"美股保險的視窗要老實寫好處和壞處：{t_}")
+chk41 = []
+pet.house_worker.check = lambda force=False: chk41.append(1)
+dg41.on.click()
+check(d.S["house_us_insurance"] is True and json.loads(sf.read_text(encoding="utf-8"))["house_us_insurance"] is True and chk41 and h41.us_on() and "正在查" in dg41.status.text() and "打開了" in pet.bubble.text,
+      f"打開以後要存起來、馬上去查：{d.S['house_us_insurance']} {dg41.status.text()} {pet.bubble.text}")
+h41.market.d["tries"]["us"] = [clock37["now"].timestamp(), 1]
+dg41.refresh()
+check("連不到 Yahoo Finance" in dg41.status.text(), "連不到要說清楚")
+h41.market.d["tries"].pop("us")
+said41 = []
+for px, D in ((6100.0, "可以買"), (5900.0, "先不買新的")):
+    h41.market.d["us"] = {"close": dict({k: 6000.0 for k in keep41["close"]}, **{"20270712": px}), "at": clock37["now"].timestamp()}
+    dg41.timer.timeout.emit()
+    said41.append(D in dg41.status.text() and f"7/12 收 {px:,.0f}" in dg41.status.text())
+    said41.append(item41().text() == ("美股保險：開著" if px > 6000 else "美股保險：開著（現在先不買新的）"))
+check(all(said41), f"查到以後視窗要自己更新、選單要看得出現在買不買：{said41} {dg41.status.text()}")
+check(all(x.height() >= x.heightForWidth(x.width()) for x in dg41.findChildren(d.QLabel) if x.wordWrap()) and "Yahoo Finance（S&P 500）" in d.house_note(), "視窗的字不能被切掉")
+d.S["house_enabled"] = False
+dg41.refresh()
+check("遊戲關著" in dg41.status.text(), "遊戲關著的時候要說")
+d.S["house_enabled"] = True
+real41, hf.us_exam = hf.us_exam, lambda: {}                      # 換了新模型、還沒重算：不能寫舊的數字，視窗也要打得開
+w41 = d.InsureDialog(pet)
+check("倍" not in txt37(w41) and "規則" in txt37(w41), "還沒重算就不要寫模擬的數字")
+w41.close(); hf.us_exam = real41
+h41.state["pos"] = None
+h41.refresh_view()
+w41 = d.HouseDialog(pet)
+check("美股保險先擋著" in txt37(w41) and "美股保險開著：S&amp;P 500 7/12 收 5,900" in txt37(w41), f"買房基金要說是美股保險擋著：{txt37(w41)}")
+w41.close()
+pet.on_house_events([rest41])
+check("美股轉弱" in pet.bubble.text and f"{rest41['fav']['code']} {rest41['fav']['name']}" in pet.bubble.text, f"小泡泡要說為什麼不買、最看好哪一支：{pet.bubble.text}")
+for ev, yes, no in ((rest41, ("今日休息", "為什麼不買", "你打開了美股保險", "6/30 收 5,900", rest41["fav"]["code"], "看好它的原因"), ("比較划算",)), (dict(rest41, fav=None, top=[]), ("今日休息", "美股保險"), ("最看好",)),
+                    (buy41, ("今日選股", "美股保險：S&amp;P 500 7/13", "可以買"), ("先不買",)), (none41, ("今日選股", "查不到 S&amp;P 500，照平常買"), ()), (evO41[1][0], ("今日選股",), ("美股保險",))):
+    w41 = d.PickCard(pet, ev)
+    t_ = txt37(w41)
+    check(all(x in t_ for x in yes) and not any(x in t_ for x in no), f"選股卡要說清楚美股保險：{yes} {t_}")
+    w41.close()
+w41 = d.CatchupCard(pet, [dict(e, live=False) for e in evC41 if e["type"] == "rest"])
+check(txt37(w41).count("休息（美股保險）") == 3, f"補做的休息日要寫是美股保險：{txt37(w41)}")
+w41.close()
+dg41.on.click()
+check(d.S["house_us_insurance"] is False and dg41.status.text() == "現在：關著" and "關掉了" in pet.bubble.text and h41.us_now() is None and len(chk41) == 1 and "Yahoo" not in d.house_note(), "關掉要恢復平常的樣子、不再查")
+dg41.close()
+del pet.house_worker.check
+hf.now_tw, hf.HTTP, hf.SLEEP = clock41, _real_http37, _real_sleep37
+pet.house = pet.house_worker.house = house41_
+d.save_setting("house_us_insurance", S41)
+pet.bubble.hide(); app.processEvents()
+for p41 in dirs41:
+    _sh37.rmtree(p41, ignore_errors=True)
+
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
     sf.unlink(missing_ok=True)

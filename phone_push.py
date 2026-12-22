@@ -241,7 +241,8 @@ def week_message(view, week):
             hold += f"（{house_fund.mmdd(lh['date'])} 看是 {lh['chg'] * 100:+.1f}%）"
         lines.append(hold)
     else:
-        lines.append("手上沒有股票")
+        lp = view.get("last_pick") or {}
+        lines.append("手上沒有股票" + ("（美股保險：S&P 500 轉弱，先不買新的）" if lp.get("type") == "rest" and lp.get("why") == "us" else ""))
     return {"title": f"每週小報告：基金 {house_fund.state_value(view):,.0f} 元", "body": "\n".join(lines + [NOTE]),
             "level": "active", "tag": "week " + week, "week": week}
 
