@@ -1827,7 +1827,8 @@ check(ch21.column_at(pr21.x() + col21 * wd21 + 2) == wd21 and ch21.column_at(pr2
       and ch21.column_at(pr21.right() + 5) is None, "長條圖滑鼠位置對不到那一天")
 check(f"{today21.month}/{today21.day}：摸頭 4 次" in ch21.tip_text(wd21), f"長條圖提示文字不對 {ch21.tip_text(wd21)}")
 rects21 = ch21.bar_rects()
-check(abs(rects21[wd21].height() - pr21.height()) < 0.01 and all(rects21[i].height() == 0 for i in range(7) if ch21.values[i] == 0)
+top21 = max(range(7), key=lambda i: ch21.values[i])      # 最高的那一根要頂到上面（不一定是今天：星期二以後昨天也在這週）
+check(abs(rects21[top21].height() - pr21.height()) < 0.01 and all(rects21[i].height() == 0 for i in range(7) if ch21.values[i] == 0)
       and all(r.width() <= 22 and abs(r.bottom() - pr21.bottom()) < 0.01 for r in rects21), "長條圖長條的大小不對")
 check(not dia21.grab().toImage().isNull(), "日記視窗畫不出來")
 dia21.prev_btn.click(); app.processEvents()
@@ -2491,11 +2492,14 @@ ground26 = pet.ground_y()
 goal26 = pet.climb["goal"]
 check(ground26 - goal26 <= 0.45 * geo26.height() + 1 and ground26 - goal26 >= 0.25 * geo26.height() - 1, "爬的高度不對")
 ys26 = []
+map26 = d.S["map_enabled"]
+d.S["map_enabled"] = False                         # 爬的時候不要剛好點亮地圖新地點（那個泡泡會蓋掉爬上去說的話）
 for _ in range(1200):
     pet.tick()
     ys26.append(pet.y())
     if pet.climb is None:
         break
+d.S["map_enabled"] = map26
 check(min(ys26) <= goal26 + 1 and pet.x() == geo26.left(), f"小咪沒有爬上去 {min(ys26)} {goal26}")
 check(any(t in pet.bubble.text for t in ("好高", "窗簾", "爬上來")), f"爬上去沒有說話 {pet.bubble.text}")
 check(pet.climb is None and pet.state == "fall" and not pet.gliding, "爬完沒有跳下來")
@@ -2939,7 +2943,8 @@ fake29 = FakeTWSE29(d.datetime.date(2026, 10, 1), d.datetime.date(2027, 1, 15), 
 clock29 = {"now": TW29(2026, 12, 14, 9, 0)}
 hf.HTTP, hf.SLEEP = fake29.http(lambda: clock29["now"]), (lambda s: None)
 dir29 = Path(_tf29.mkdtemp(prefix="house29-"))
-h29 = hf.HouseFund(dir29, lambda: dict(hf.DEFAULT_CFG))
+CFG29 = lambda **k: dict(hf.DEFAULT_CFG, strategy="next", **k)          # v1.29 的情境：固定「隔天就賣」
+h29 = hf.HouseFund(dir29, CFG29)
 
 
 def run29(*a):
@@ -2947,7 +2952,9 @@ def run29(*a):
     return h29.run(clock29["now"]) if h29.due(clock29["now"]) else []
 
 
-ev29 = run29(2026, 12, 14, 9, 0)                                         # 星期一早上第一次打開：下載 45 天的資料、先學一次
+ev29 = []
+for m29 in range(6):                                                      # 星期一早上第一次打開：分幾次下載 90 天的資料、先學一次
+    ev29 += run29(2026, 12, 14, 9, m29)
 check(not ev29 and len(h29.market.days) >= 40 and h29.state["model"]["warm"], "第一次打開要下載資料並先學一次")
 check(all(_up29.urlparse(u).hostname in ("www.twse.com.tw", "mis.twse.com.tw") for u in fake29.calls), "連到證交所以外的網站")
 check((dir29 / "state.json").exists() and (dir29 / "market.json").exists(), "沒有存檔")
@@ -2957,10 +2964,10 @@ ev29 = run29(2026, 12, 14, 11, 1)
 check(len(ev29) == 1 and ev29[0]["type"] in ("buy", "rest") and ev29[0]["live"] and ev29[0].get("fav", {}).get("code"),
       f"11:00 要挑出一支股票（有代號）：{ev29}")
 if ev29 and ev29[0]["type"] == "rest":                                    # 預估都賺不過成本 → 休息；為了測買賣，下一天改成一定會買
-    h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+    h29.cfg_func = lambda: CFG29(margin=-100)
 check(run29(2026, 12, 14, 11, 30) == [], "同一天不能挑兩次")
 for day29 in (15, 16):
-    h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+    h29.cfg_func = lambda: CFG29(margin=-100)
     ev29 = run29(2026, 12, day29, 10, 1) + run29(2026, 12, day29, 11, 1)
 pos29 = h29.state["pos"]
 check(pos29 and pos29["date"] == "20261216" and not pos29["est"] and pos29["shares"] >= 1 and pos29["code"].isdigit(),
@@ -2978,12 +2985,13 @@ rep_ev29 = run29(2026, 12, 19, 9, 0)                                     # 星�
 check([e["type"] for e in rep_ev29] == ["report"] and "2026-W51" in h29.state["reports"], f"星期六要產生這週的復盤報告：{rep_ev29}")
 rep29 = h29.state["reports"].get("2026-W51", {})
 check([t for t, _ in rep29.get("sections", [])] == ["一、本週成績", "二、每一筆交易", "三、休息的日子", "四、後見之明",
-                                                   "五、線索檢討", "六、下週調整", "七、可以做得更好"], "復盤報告的段落不齊")
+                                                   "五、線索檢討", "六、下週調整", "七、策略比較", "八、可以做得更好"], "復盤報告的段落不齊")
 check((dir29 / "reports" / "2026-W51.txt").exists() and "不是投資建議" in (dir29 / "reports" / "2026-W51.txt").read_text(encoding="utf-8"),
       "復盤報告要存成文字檔，而且寫明不是投資建議")
 check(len(h29.state["model"]["log"]) == 2 and h29.state["model"]["log"][-1]["label"] == "2026-W51", "每週要重新學一次")
 lg29 = h29.state["model"]["log"][-1]
-check(any(abs(lg29["new"][k] - lg29["old"][k]) > 1e-9 for k in hf.KEYS), "重新學之後比重應該要變")
+check(all(any(abs(lg29["w"][hk]["new"][k] - lg29["w"][hk]["old"][k]) > 1e-9 for k in hf.KEYS) for hk in ("1", "3", "5")),
+      "重新學之後比重應該要變（抱 1／3／5 天三組都要學）")
 check(run29(2026, 12, 20, 9, 0) == [], "同一週的報告不能出兩次")
 # 電腦關了 3 天（12/21 一、22 二、23 三）：12/24 早上打開 → 用估算價格依序補做
 ev29 = run29(2026, 12, 24, 9, 30)
@@ -3009,13 +3017,13 @@ check(any("估計價格" in x for _, lines in rep52.get("sections", []) for x in
 ev29 = run29(2026, 12, 28, 10, 1)
 check([e["type"] for e in ev29] == ["sell"], "休市後下一個交易日 10:00 賣")
 # 休息日：預估賺不過成本 → 不買，但報告最看好的標的（代號＋名稱）
-h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=1000)
+h29.cfg_func = lambda: CFG29(margin=1000)
 ev29 = run29(2026, 12, 28, 11, 1)
 check(len(ev29) == 1 and ev29[0]["type"] == "rest" and ev29[0]["why"] == "low" and ev29[0]["fav"]["code"]
       and ev29[0]["fav"]["name"] and ev29[0]["fav"]["reasons"] and h29.state["pos"] is None,
       f"休息日要報告最看好的標的：{ev29}")
 # 即時行情失敗：不交易，下一分鐘再試
-h29.cfg_func = lambda: dict(hf.DEFAULT_CFG, margin=-100)
+h29.cfg_func = lambda: CFG29(margin=-100)
 fake29.fail = {"getStockInfo"}
 check(run29(2026, 12, 29, 11, 1) == [] and h29.state["last_day"] == "20261228", "即時行情失敗時要等一下再試")
 fake29.fail = set()
@@ -3026,12 +3034,12 @@ st29 = h29.state
 val29 = st29["cash"] + (st29["pos"]["cost"] if st29["pos"] else 0)
 check(abs(val29 - (1000 + sum(t["pnl"] for t in st29["trades"] if t["round"] == st29["round"]))) < 1e-6, "買房基金的錢帳算不對")
 # 賠光 → 直接下一輪，模型學到的東西留著
-w_before29 = dict(st29["model"]["w"])
+w_before29 = json.dumps(st29["model"]["m"], sort_keys=True)
 st29["cash"] = 20.0
 st29["pos"]["cost"], st29["pos"]["shares"] = 900.0, 0
 ev29 = run29(2026, 12, 30, 10, 1)
 check(ev29 and ev29[0]["type"] == "sell" and ev29[0]["broke"] == 2 and st29["round"] == 2 and st29["cash"] == 1000
-      and st29["model"]["w"] == w_before29 and st29["rounds"][0]["end"] == "20261230", "賠光要直接開始下一輪，比重不能重來")
+      and json.dumps(st29["model"]["m"], sort_keys=True) == w_before29 and st29["rounds"][0]["end"] == "20261230", "賠光要直接開始下一輪，比重不能重來")
 # 房子進度：照翻倍分段
 check(hf.stage_of(999) == 0 and hf.stage_of(2000) == 1 and hf.stage_of(100000) == 6 and abs(hf.progress(10000) - 0.5) < 1e-9,
       "房子階段或進度條位置算錯")
@@ -3165,6 +3173,252 @@ if pet.house_fx is not None:
     pet.house_fx.close()
 hf.HTTP, hf.SLEEP = _real_http29, _real_sleep29
 _sh29.rmtree(dir29, ignore_errors=True)
+
+# v1.30.0 買房基金：模型自己決定什麼時候賣（每天 10:00 續抱或賣）、5 種策略、每天假裝買前 5 支來比較策略、換策略的門檻、
+# 早盤走勢不偷看下午、v1.29 存檔升級時封存並歸零、手動重新開始、畫面（續抱泡泡、策略卡、策略比較、重新開始）
+import copy as _cp30, threading as _th30
+check(set(hf.STRAT) == {"next", "hold3", "hold5", "score", "guard"} and hf.DEFAULT_CFG["strategy"] == "auto"
+      and d.DEFAULT_SETTINGS.get("house_strategy") == "auto", "要有 5 種賣法，預設讓寵物自己選")
+h30u = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house30u-")))
+h30u.ensure_state(TW29(2026, 12, 14, 9, 0))
+pos30 = {"code": "1101", "price": 100.0, "held": 1, "date": "20261214"}
+
+
+def ex30(key, price, held, sc=None):
+    h30u.score_one = lambda *a, **k: sc
+    return h30u.exit_check(hf.STRAT[key], dict(pos30, held=held), "20261215", "20261214", price, h30u.state["model"], "t")[:2]
+
+
+check(ex30("next", 90, 1) == (True, "time"), "隔天就賣：第 1 天就要賣")
+check(ex30("hold3", 100, 2) == (False, "wait") and ex30("hold3", 100, 3) == (True, "time"), "抱 3 天：第 3 天才賣")
+check(ex30("guard", 94.9, 1) == (True, "stop") and ex30("guard", 108.1, 1) == (True, "take")
+      and ex30("guard", 103, 4) == (False, "guard_ok") and ex30("guard", 103, 10) == (True, "max"), "停損停利的規則不對")
+check(ex30("score", 100, 2, -0.001) == (True, "score") and ex30("score", 100, 2, 0.002) == (False, "score_ok")
+      and ex30("score", 100, 10, 0.01) == (True, "max") and ex30("score", 100, 2, None) == (False, "score_ok"),
+      "看好就續抱：不看好就賣、最多抱 10 天、打不出分數先續抱")
+check("12/17" in hf.plan_text("hold3", "20261214") and "最多抱 10 天" in hf.plan_text("score", "20261214")
+      and "停損" in hf.plan_text("guard", "20261214") and hf.add_weekdays("20261218", 3) == "20261223", "買進時要說明之後怎麼賣")
+check(abs(hf.week_rate({"n": 5, "rest": 0, "sr": 0.05, "sh": 5.0}) - 0.01) < 1e-12
+      and abs(hf.week_rate({"n": 4, "rest": 2, "sr": 0.02, "sh": 6.0}) - 0.0025) < 1e-12
+      and hf.week_rate({"n": 3, "rest": 3, "sr": 0, "sh": 0}) == 0.0, "策略成績（每天平均賺幾 %）算錯：要考慮抱幾天、休息幾天")
+
+# 實際跑：指定「抱 3 天」→ 買進後 10:00 續抱兩次、第 3 天賣；續抱的那天 11:00 不能再買
+fake30 = FakeTWSE29(d.datetime.date(2026, 10, 1), d.datetime.date(2027, 1, 15), holidays=("20261225", "20270101"), seed=30)
+clock30 = {"now": TW29(2026, 12, 14, 9, 0)}
+hf.HTTP, hf.SLEEP = fake30.http(lambda: clock30["now"]), (lambda s: None)
+dir30 = Path(_tf29.mkdtemp(prefix="house30-"))
+h30 = hf.HouseFund(dir30, lambda: dict(hf.DEFAULT_CFG, strategy="hold3", margin=-100))
+
+
+def run30(*a, h=None):
+    h = h or h30
+    clock30["now"] = TW29(*a)
+    return h.run(clock30["now"]) if h.due(clock30["now"]) else []
+
+
+for m30 in range(6):
+    run30(2026, 12, 14, 9, m30)
+check(h30.active()["key"] == "hold3" and h30.locked(), "設定指定的策略要照用")
+ev30 = run30(2026, 12, 14, 11, 1)
+check([e["type"] for e in ev30] == ["buy"] and ev30[0]["strategy"] == "hold3" and ev30[0]["h"] == 3
+      and "12/17" in ev30[0]["plan"], f"11:00 要照「抱 3 天」買進：{ev30}")
+ev30 = run30(2026, 12, 15, 10, 1)
+check([e["type"] for e in ev30] == ["hold"] and ev30[0]["live"] and ev30[0]["held"] == 1 and ev30[0]["left"] == 2
+      and h30.state["last_day"] == "20261215" and "還沒抱滿" in ev30[0]["why_text"], f"10:00 要決定續抱：{ev30}")
+hold_ev30 = ev30[0] if ev30 else None
+check(run30(2026, 12, 15, 11, 1) == [] and h30.state["pos"]["date"] == "20261214", "續抱的那天 11:00 不能再買")
+run30(2026, 12, 16, 10, 1)
+ev30 = run30(2026, 12, 17, 10, 1)
+check([e["type"] for e in ev30] == ["sell"] and ev30[0]["trade"]["held"] == 3 and ev30[0]["trade"]["why"] == "time"
+      and "抱滿 3 天" in ev30[0]["trade"]["why_text"], f"第 3 個交易日 10:00 要賣：{ev30}")
+sell_ev30 = ev30[0] if ev30 else None
+check([e["type"] for e in run30(2026, 12, 17, 11, 1)] == ["buy"], "賣掉後 11:00 要挑新的")
+# 電腦關了 12/18～12/22：12/23 早上打開 → 估算價格依序補做（續抱、續抱、賣、買）
+ev30 = run30(2026, 12, 23, 9, 30)
+k30 = [(e["type"], e.get("date") or e["trade"]["sell_date"]) for e in ev30 if e["type"] in ("buy", "sell", "hold")]
+check(k30 == [("hold", "20261218"), ("hold", "20261221"), ("sell", "20261222"), ("buy", "20261222")]
+      and all(not e["live"] for e in ev30 if e["type"] in ("buy", "sell", "hold")), f"電腦沒開時續抱也要用估算價格補做：{k30}")
+est30 = [e for e in ev30 if e["type"] in ("buy", "sell", "hold")]
+rep30 = h30.state["reports"].get("2026-W51", {})
+check([t for t, _ in rep30.get("sections", [])][6:7] == ["七、策略比較"]
+      and any("抱 3 天" in x for _, lines in rep30.get("sections", []) for x in lines), "復盤報告要有策略比較")
+st30 = h30.state
+check(abs(hf.state_value(st30) - (1000 + sum(t["pnl"] for t in st30["trades"]))) < 1e-6, "抱好幾天以後錢帳還是要對")
+# 早盤走勢：歷史資料估算不出來 → 不學、比重固定；估算的日子不算分
+check(all(st30["model"]["m"][hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for hk in ("1", "3", "5"))
+      and all(e["m"][hk]["w"]["am"] == hf.prior_for(int(hk))["am"] for e in st30["wh"].values() for hk in e["m"]),
+      "早盤走勢的比重要固定（不能從估算的價格學，會偷看到下午）")
+h30.memo = {}
+dd30 = next((x for x in (h30.day_data(i) for i in range(len(h30.market.dates()) - 2, 0, -1)) if x), None)
+check(dd30 and dd30[1] and all(r["am"] == 0.0 for r in dd30[1]), "學習資料裡的早盤走勢要是 0（歷史資料估算不出來）")
+h30.memo = {}
+dec30 = h30.decide("20261222", "20261221", h=3)
+check(dec30["cands"] and all(x["raw"]["am"] == 0.0 for x in dec30["cands"]), "估算的日子早盤走勢不能算分")
+# 不偷看：只用那天以前的資料學，跟把之後的資料刪掉學出來的一樣
+h30.memo = {}
+last30 = 40
+full30 = h30.fit_at(last30)
+cut30 = hf.HouseFund(Path(_tf29.mkdtemp(prefix="house30c-")))
+cut30.market = hf.Market(_cp30.deepcopy(h30.market.d))
+for dd30 in cut30.market.dates()[last30 + 1:]:
+    del cut30.market.days[dd30]
+cut30.ensure_state(TW29(2026, 12, 14, 9, 0))
+part30 = cut30.fit_at(last30)
+check(full30 and part30 and full30["m"] == part30["m"] and full30["scales"] == part30["scales"],
+      "學習只能用那天以前的資料（不能偷看之後的價格）")
+
+# 寵物自己選策略：資料夠 4 週就第一次選，之後要明顯比較好才換
+dir30a = Path(_tf29.mkdtemp(prefix="house30a-"))
+h30a = hf.HouseFund(dir30a, lambda: dict(hf.DEFAULT_CFG))
+ev30a = []
+for m30 in range(6):
+    ev30a += run30(2026, 12, 14, 9, m30, h=h30a)
+sev30 = [e for e in ev30a if e["type"] == "strategy"]
+sd30 = h30a.state["strat"]
+check(len(sev30) == 1 and sev30[0]["first"] and sd30["chosen"] and sd30["active"] == sev30[0]["to"]
+      and set(sev30[0]["results"]) == set(hf.STRAT) and len(sd30["weeks"]) >= hf.MIN_EVAL_WEEKS,
+      f"資料夠了要第一次選策略：{[(e['type'], e.get('to')) for e in ev30a]}")
+check(all({"month", "er", "eh", "rest"} <= set(r) for r in sd30["results"].values()), "策略成績欄位不齊")
+real_sw30 = h30a.score_week
+
+
+def fake_scores30(rate_of):
+    def f(wk, dates, notional):
+        return {k: {"n": 5, "rest": 0, "sr": 5 * rate_of(k, wk), "sh": 5.0} for k in hf.STRAT}, 0
+    return f
+
+
+def eval30(rate_of, active="hold3", chosen=True, cfg=None):
+    sd30["weeks"], sd30["active"], sd30["chosen"] = {}, active, chosen
+    h30a.score_week = fake_scores30(rate_of)
+    if cfg:
+        h30a.cfg_func = cfg
+    out = h30a.evaluate(TW29(2026, 12, 19, 9, 0))
+    h30a.cfg_func = lambda: dict(hf.DEFAULT_CFG)
+    return out
+
+
+nwk30 = len(h30a.eval_weeks())
+e30 = eval30(lambda k, wk: 0.002 if k == "hold5" else 0.0)
+check(e30 and e30[0]["to"] == "hold5" and not e30[0]["first"] and e30[0]["won"] == nwk30 and sd30["active"] == "hold5",
+      f"別的策略每週都比較好、每個月多 4 個百分點 → 要換：{e30}")
+check(eval30(lambda k, wk: 0.0002 if k == "hold5" else 0.0) == [] and sd30["active"] == "hold3"
+      and sd30["last_check"]["best"] == "hold5" and not sd30["last_check"]["switched"], "只多一點點（每個月 0.4 個百分點）不能換")
+lucky30 = sorted(h30a.eval_weeks())[-1]
+check(eval30(lambda k, wk: (0.05 if wk == lucky30 else -0.0005) if k == "hold5" else 0.0) == []
+      and sd30["active"] == "hold3", "只有一週運氣特別好不能換（要 6 成以上的週都比較好）")
+check(eval30(lambda k, wk: 0.002 if k == "hold5" else 0.0, cfg=lambda: dict(hf.DEFAULT_CFG, strategy="next")) == []
+      and sd30["active"] == "hold3", "使用者指定策略時寵物不能自己換")
+e30 = eval30(lambda k, wk: 0.0001 if k == "guard" else 0.0, chosen=False)
+check(e30 and e30[0]["first"] and e30[0]["to"] == "guard", "第一次選策略：直接選成績最好的")
+h30a.score_week = real_sw30
+lines30 = h30a.strategy_lines([])
+check(len(lines30) >= 7 and "停損停利" in "".join(lines30) and "每個月大約" in "".join(lines30), f"策略比較的說明不對：{lines30}")
+
+# v1.29 的舊存檔：封存起來，歸零重新開始（只說一次）
+dir30m = Path(_tf29.mkdtemp(prefix="house30m-"))
+(dir30m / "reports").mkdir()
+(dir30m / "reports" / "2026-W51.txt").write_text("舊的復盤報告", encoding="utf-8")
+(dir30m / "state.json").write_text(json.dumps({"v": 1, "round": 2, "cash": 1500.0, "pos": {"cost": 300.0}}), encoding="utf-8")
+hm30 = hf.HouseFund(dir30m)
+check(hm30.state is None and (dir30m / "archive" / "state-v1.29.json").exists() and not (dir30m / "reports").exists()
+      and (dir30m / "archive" / "reports-v1.29" / "2026-W51.txt").exists(), "v1.29 的舊存檔和報告要搬到 archive（不能刪掉）")
+hm30.fetch_market = lambda *a, **k: 0
+evm30 = hm30.run(TW29(2026, 12, 23, 9, 0))
+check(evm30[:1] and evm30[0]["type"] == "restart" and evm30[0]["why"] == "upgrade" and evm30[0]["from"] == 1800
+      and hm30.state["cash"] == 1000 and hm30.state["round"] == 1 and hm30.state["v"] == 2, f"升級要歸零重新開始：{evm30[:1]}")
+check(not any(e["type"] == "restart" for e in hm30.run(TW29(2026, 12, 23, 9, 5))), "歸零的通知只能跳一次")
+check(hf.HouseFund(dir30m).state["v"] == 2 and not (dir30m / "archive" / "state-v1.29-2.json").exists(), "重開以後不能再歸零一次")
+# 手動重新開始：錢、紀錄重來，模型和策略比較留著；背景正在做事時不能按
+m30 = json.dumps(h30.state["model"]["m"], sort_keys=True)
+check(h30.restart(TW29(2026, 12, 23, 15, 0)) and h30.state["cash"] == 1000 and not h30.state["trades"] and h30.state["pos"] is None
+      and h30.state["round"] == 1 and json.dumps(h30.state["model"]["m"], sort_keys=True) == m30 and h30.state["wh"]
+      and h30.state["restart"]["why"] == "manual" and h30.state["last_day"] == "20261223" and not h30.state["reports"]
+      and list((dir30 / "archive").glob("state-restart-*.json")), "手動重新開始不對")
+got30, rel30 = _th30.Event(), _th30.Event()
+
+
+def _hold30():
+    with h30.lock:
+        got30.set()
+        rel30.wait(5)
+
+
+t30 = _th30.Thread(target=_hold30)
+t30.start()
+got30.wait(5)
+check(h30.restart() is False, "背景正在做事時不能重新開始（要等一下）")
+rel30.set()
+t30.join()
+
+# 畫面：續抱用小泡泡（點了打開續抱卡）、休息用小泡泡、換策略跳卡片、策略比較、線索比重、重新開始
+pet.house = pet.house_worker.house = h30a
+h30a.cfg_func = d.house_cfg                         # 跟真的寵物一樣讀設定（選單改策略才會生效）
+h30a.refresh_view()
+_OPEN30 = list(d._OPEN_WINDOWS)
+pet.house_q, pet.house_ui = [], False
+if hold_ev30:
+    pet.bubble.hide()
+    pet.on_house_events([hold_ev30])
+    check("續抱" in pet.bubble.text and hold_ev30["pos"]["code"] in pet.bubble.text and pet.bubble.on_click
+          and not pet.house_ui, "續抱只要小泡泡（點了才打開卡片）")
+    pet.bubble.on_click()
+    hc30 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.HoldCard)]
+    txt30 = " ".join(l.text() for w in hc30 for l in w.findChildren(d.QLabel))
+    check(hc30 and hold_ev30["pos"]["code"] in txt30 and hold_ev30["pos"]["name"] in txt30 and "現在賣的話" in txt30
+          and "為什麼續抱" in txt30, "點續抱泡泡要打開續抱卡（代號、名稱、現在賣的話、為什麼續抱）")
+rest30 = {"type": "rest", "live": True, "date": "20261228", "time": "11:01", "why": "low", "cost": 0.006, "h": 3,
+          "fav": {"code": "2330", "name": "台積電", "price": 1000.0, "pred": 0.001, "reasons": ["測試"]}, "top": []}
+pet.on_house_events([rest30])
+check("最看好 2330 台積電" in pet.bubble.text and pet.bubble.on_click, "休息日用小泡泡報告最看好的標的（代號＋名稱）")
+pet.bubble.on_click()
+pk30 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.PickCard)]
+check(pk30 and "抱 3 天" in " ".join(l.text() for w in pk30 for l in w.findChildren(d.QLabel)), "休息卡要寫預估抱幾天")
+pet.on_house_events([sev30[0]] if sev30 else [])
+sc30 = [w for w in d._OPEN_WINDOWS if isinstance(w, d.StrategyCard)]
+check(sc30 and all(x["name"] in " ".join(l.text() for w in sc30 for l in w.findChildren(d.QLabel)) for x in hf.STRATEGIES),
+      "選好策略要跳卡片，列出 5 種賣法的成績")
+if sell_ev30:
+    sl30 = d.SellCard(pet, sell_ev30)
+    txt30 = " ".join(l.text() for l in sl30.findChildren(d.QLabel))
+    check("抱了 3 天" in txt30 and "為什麼賣" in txt30, "賣出結算要寫抱了幾天、為什麼賣")
+    sl30.close()
+cc30 = d.CatchupCard(pet, est30)
+check("續抱" in " ".join(l.text() for l in cc30.findChildren(d.QLabel)), "補做的交易卡要列出續抱的日子")
+cc30.close()
+for cls30 in (d.StrategyDialog, d.ClueDialog, d.HouseDialog, d.RestartDialog):
+    w30 = cls30(pet)
+    w30.show(); app.processEvents()
+    check(w30.isVisible() and w30.grab().width() > 300, f"{cls30.__name__} 打不開")
+    if cls30 is d.StrategyDialog:
+        check("★現在用" in " ".join(l.text() for l in w30.findChildren(d.QLabel)), "策略比較要標出現在用哪一個")
+    if cls30 is d.HouseDialog:
+        check("策略" in " ".join(l.text() for l in w30.findChildren(d.QLabel)), "買房基金要顯示現在的策略")
+    w30.close()
+menu30 = d.build_menu(pet)
+hm30m = next((a.menu() for a in menu30.actions() if a.text() == "寵物買房基金（模擬股票）"), None)
+t30m = [a.text() for a in hm30m.actions()] if hm30m else []
+sub30 = next((a.menu() for a in hm30m.actions() if a.text() == "使用的策略"), None) if hm30m else None
+check(any("策略比較" in t for t in t30m) and any("重新開始" in t for t in t30m) and sub30 and len(sub30.actions()) == 6,
+      f"右鍵選單缺少策略比較、使用的策略、重新開始：{t30m}")
+next(a for a in sub30.actions() if a.text() == "抱 5 天").trigger()
+check(d.S["house_strategy"] == "hold5" and h30a.active()["key"] == "hold5" and "抱 5 天" in pet.bubble.text, "選單選策略沒有作用")
+next(a for a in sub30.actions() if a.text().startswith("自動")).trigger()
+check(d.S["house_strategy"] == "auto" and not h30a.locked(), "改回自動選策略沒有作用")
+rd30 = d.RestartDialog(pet)
+rd30.do_restart()
+check(h30a.state["cash"] == 1000 and h30a.state["restart"]["why"] == "manual" and "歸零" in pet.bubble.text,
+      "按「歸零重新開始」要真的歸零並說一聲")
+pet.on_house_events([{"type": "restart", "why": "upgrade", "from": 1800, "date": "20261223"}])
+check("歸零" in pet.bubble.text and pet.bubble.on_click, "升級歸零要說一聲（點了打開買房基金）")
+for w in list(d._OPEN_WINDOWS):
+    if w not in _OPEN30:
+        w.close()
+pet.house_q, pet.house_ui = [], False
+pet.bubble.hide()
+hf.HTTP, hf.SLEEP = _real_http29, _real_sleep29
+for p30 in (dir30, dir30a, dir30m):
+    _sh29.rmtree(p30, ignore_errors=True)
 
 # v1.14.0 美股收盤寶箱：美東夏令時間、最新已收盤交易日、Yahoo 日線（盤中那根不算）、FRED 備援、ADR 溢價、寶箱掉在左邊
 st_us = st_file.read_text(encoding="utf-8") if st_file.exists() else None

@@ -90,11 +90,12 @@
 | `us_stocks` | 美股寶箱要看的代號（Yahoo Finance 代號，指數前面加 ^），預設 `[["TSM", "台積電 ADR"], ["^SOX", "費城半導體指數"]]` |
 | `us_stock_drop_time` | 美股收盤後早上幾點掉寶箱（預設 `"07:30"`） |
 | `us_adr_premium` | 台積電 ADR 換算台股價格和溢價 |
-| `house_enabled` | `true` / `false` 寵物買房基金（模擬股票交易遊戲：每個交易日 11:00 選股、隔天 10:00 賣，遊戲幣，不是投資建議） |
+| `house_enabled` | `true` / `false` 寵物買房基金（模擬股票交易遊戲：手上沒股票時每個交易日 11:00 選股，之後每個交易日 10:00 照策略決定續抱還是賣；遊戲幣，不是投資建議） |
 | `house_fee_discount` | 手續費折扣，預設 `0.6`（元大 6 折：買 4,750 元收 4 元）；`1` = 不打折 |
 | `house_fee_min` | 零股手續費最低幾元（預設 `1`） |
 | `house_slippage_pct` | 零股價差 %（預設 `0.1`：買的時候多付、賣的時候少拿這麼多） |
 | `house_rest_margin` | 預估漲幅低於「買賣成本 × 這個數字」就休息（預設 `1`；調小會比較常買） |
+| `house_strategy` | 什麼時候賣：`auto`（預設，寵物每週比較 5 種賣法、明顯比較好才換）、`next`（隔天就賣）、`hold3`（抱 3 天）、`hold5`（抱 5 天）、`score`（看好就續抱，最多 10 天）、`guard`（跌 5% 停損、漲 8% 停利，最多 10 天）；右鍵 → 寵物買房基金 → 使用的策略 也可以選 |
 | `chatter_enabled`、`chatter_minutes` | 是否偶爾冒對話泡泡、大約幾分鐘說一次（預設 20） |
 | `water_enabled`、`water_minutes`、`water_goal` | 喝水提醒、幾分鐘提醒一次（預設 60）、一天目標幾杯（預設 8） |
 | `cpu_sense`、`cpu_busy_percent` | 電腦忙碌感應、CPU 超過幾 % 算很忙（預設 85） |
@@ -223,7 +224,7 @@ desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
 house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、選股、手續費、每週復盤、模型學習
-house_fund/         買房基金的本機資料（帳本、證交所資料快取、每週復盤報告 reports/），不會 commit
+house_fund/         買房基金的本機資料（帳本、證交所資料快取、每週復盤報告 reports/、歸零前的舊紀錄 archive/），不會 commit
 sprites/            角色圖片：gecko/、cat/、tooth/（配件 base/overear/wired × 衣服 無/_short/_long，每個資料夾有基本動作＋招牌動作＋日常小動作，meta.json 記錄動作清單、播幾秒、躺下時轉的角度）、items/（寶箱、蛋、禮物盒、單字扭蛋）
 tools/make_sprites.py  產生角色圖片的程式
 tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt）
