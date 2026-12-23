@@ -1963,13 +1963,14 @@ check(pet.check_holiday(at22(2026, 12, 25), idle=0) == "xmas" and gems22() == g2
       and "聖誕節快樂" in pet.bubble.text and f"晶石 +{d.XMAS_GEMS}" in pet.bubble.text, "聖誕節沒有送晶石")
 pet.bubble.hide(); pet.fan = None; pet.state = "idle"
 check(pet.refresh_holiday(D22(2026, 12, 25)) == "santa_hat" and pet.worn().get("head") == "santa_hat", "聖誕週沒有自動戴聖誕帽")
-pet.equip("straw_hat"); pet.state = "idle"
-check(pet.worn().get("head") == "straw_hat", "自己戴了帽子就不該換成聖誕帽")
-pet.unequip("head")
 if pet.weather_on():
     pet.sky = "sun"
     check(pet.worn().get("head") == "santa_hat", "聖誕週大太陽也要戴聖誕帽")
     pet.sky = ""
+pet.equip("straw_hat"); pet.state = "idle"
+check(pet.worn().get("head") == "straw_hat", "自己戴了帽子就不該換成聖誕帽")
+pet.unequip("head")
+check(pet.worn().get("head") is None, "聖誕週自己脫掉帽子，聖誕帽不能自己戴回去")          # v1.41.1
 for _ in range(12):
     pet.tick()
 pet.repaint()
@@ -5873,6 +5874,111 @@ d.save_setting("house_us_insurance", S41)
 pet.bubble.hide(); app.processEvents()
 for p41 in dirs41:
     _sh37.rmtree(p41, ignore_errors=True)
+
+# ======================= v1.41.1 頭飾換不了：自己在背包選的永遠優先，天氣和節日只補空著的位置 =======================
+st411 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+keep411 = {k: d.S[k] for k in ("weather_react", "holiday_enabled")}, pet.sky, pet.holiday_item, pet.character
+d.S["weather_react"] = d.S["holiday_enabled"] = True
+check(pet.weather_on(), "這一段要在天氣反應打開的時候測")
+heads411 = [a for a, it in pet.acc_items.items() if it["slot"] == "head"]
+plain411, xmas411 = d.datetime.date(2026, 11, 3), d.datetime.date(2026, 12, 23)
+
+
+def reset411(char, sky, day):
+    """全新的背包：配件都有、什麼都還沒選過"""
+    d.save_json(st_file, {"inventory": list(pet.acc_items), "equipped": {}})
+    pet.finish_switch(char)
+    pet.sky, pet.hand_mine, pet.umbrella_until = sky, "", 0.0
+    pet.refresh_holiday(day)
+    return d.BackpackDialog(pet)
+
+
+def look411():
+    """寵物現在畫出來的樣子"""
+    pet.frame, pet.state, pet.direction, pet.action = 0, "idle", 1, None
+    pet.bubble.hide()
+    return bytes(pet.grab().toImage().constBits())
+
+
+lit411 = lambda dg, ids: [a for a in ids if dg.buttons[a].isChecked()]
+wrong411 = []
+for char in ("gecko", "cat", "tooth"):
+    for day in (plain411, xmas411):
+        for sky in ("", "sun", "rain", "storm"):
+            dg411 = reset411(char, sky, day)
+            for a in heads411:                                   # 一個一個按：身上、背包亮的都要是剛剛按的那一個
+                dg411.buttons[a].click()
+                if pet.worn().get("head") != a or lit411(dg411, heads411) != [a]:
+                    wrong411.append((char, day.month, sky, a, pet.worn().get("head")))
+            dg411.buttons[heads411[-1]].click()                  # 再按一次 = 脫掉，要真的空著
+            if pet.worn().get("head") or lit411(dg411, heads411):
+                wrong411.append((char, day.month, sky, "脫掉", pet.worn().get("head")))
+            dg411.close()
+check(len(heads411) >= 17 and not wrong411, f"在背包選哪個頭飾就要戴哪個，脫掉就要空著（不管天氣和節日）：{len(wrong411)} {wrong411[:4]}")
+dg411, seen411 = reset411("gecko", "sun", plain411), []
+for a in heads411:
+    dg411.buttons[a].click()
+    seen411.append(look411())
+dg411.buttons[heads411[-1]].click()
+check(len(set(seen411 + [look411()])) == len(heads411) + 1, "大太陽的時候，每個頭飾畫出來要不一樣")
+dg411.close()
+# 從來沒選過：照樣自動戴，而且背包看得到、按一下就能脫掉，不會自己戴回去；別的角色不受影響
+dg411 = reset411("gecko", "sun", plain411)
+check(pet.worn().get("head") == "explorer_hat" and lit411(dg411, heads411) == ["explorer_hat"], "沒選過的話，大太陽還是要自動戴探險帽，背包要亮起來")
+pet.bubble.hide()
+dg411.buttons["explorer_hat"].click()
+said411 = pet.bubble.text
+for sky in ("", "sun"):
+    pet.on_sky(sky)
+check(pet.worn().get("head") is None and "不會自己戴上「皮革探險帽」" in said411 and "背包按一下" in said411, f"親手脫掉的探險帽不能自己戴回去，要說一聲：{pet.worn()} {said411}")
+pet.finish_switch("cat")
+check(pet.worn().get("head") == "explorer_hat", "大蛇丸脫掉的，小咪還是照樣自動戴")
+pet.finish_switch("gecko")
+dg411.buttons["explorer_hat"].click()
+check(pet.worn().get("head") == "explorer_hat" and not d.load_json(st_file, {})["auto_off"]["gecko"], "自己戴回來以後，就恢復可以自動戴")
+pet.on_sky("")
+dg411.buttons["explorer_hat"].click()
+pet.on_sky("sun")
+check(pet.worn().get("head") == "explorer_hat", "不是大太陽的時候脫掉，下次大太陽還是會自動戴")
+dg411.close()
+dg411 = reset411("gecko", "sun", xmas411)                         # 聖誕週又是大太陽：一次就要脫乾淨，隔天也不會自己戴回去
+check(pet.worn().get("head") == "santa_hat", "沒選過的話，聖誕週要自動戴聖誕帽")
+dg411.clear()
+check(pet.worn() == {} and lit411(dg411, heads411) == [] and pet.refresh_holiday(d.datetime.date(2026, 12, 24)) == "santa_hat" and pet.worn() == {}, f"全部卸下就要全部空著：{pet.worn()}")
+dg411.close()
+# 大太陽說的話要跟頭上戴的一樣
+dg411 = reset411("gecko", "", plain411)
+pet.on_sky("sun")
+check("戴上探險帽" in pet.bubble.text, f"自動戴探險帽的時候才說戴上探險帽：{pet.bubble.text}")
+pet.on_sky("")
+pet.equip(heads411[0])
+pet.on_sky("sun")
+check("大太陽" in pet.bubble.text and "探險帽" not in pet.bubble.text, f"戴著別的帽子就不要說戴上探險帽：{pet.bubble.text}")
+dg411.close()
+# 手上的東西：下雨先撐芋頭葉；下雨時自己又換了別的就聽你的（變成雷雨也一樣），下一場雨再撐
+hold411 = next(a for a, it in pet.acc_items.items() if it["slot"] == "hand" and a not in ("taro_leaf", "rain_torch"))
+hands411 = [a for a, it in pet.acc_items.items() if it["slot"] == "hand"]
+dg411 = reset411("gecko", "", plain411)
+dg411.buttons[hold411].click()
+got411 = [pet.worn().get("hand")]
+pet.on_sky("rain")
+dg411.refresh()
+got411 += [pet.worn().get("hand"), lit411(dg411, hands411)]
+dg411.buttons[hold411].click()
+got411 += [pet.worn().get("hand"), lit411(dg411, hands411)]
+for sky in ("storm", "", "rain"):
+    pet.on_sky(sky)
+    got411.append(pet.worn().get("hand"))
+check(got411 == [hold411, "taro_leaf", ["taro_leaf"], hold411, [hold411], hold411, hold411, "taro_leaf"], f"下雨撐傘、自己換過就聽你的：{got411}")
+dg411.close()
+d.S.update(keep411[0])
+if st411 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st411, encoding="utf-8")
+pet.finish_switch(keep411[3])
+pet.sky, pet.holiday_item, pet.hand_mine, pet.state = keep411[1], keep411[2], "", "idle"
+pet.bubble.hide(); app.processEvents()
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:

@@ -143,7 +143,7 @@ DEFAULT_SETTINGS = {
     "campfire_enabled": True,
     "_campfire 說明": "晚上 9 點到早上 5 點寵物睡覺時，旁邊會升起營火（點營火可以煮東西）",
     "weather_react": True,
-    "_weather_react 說明": "冒險風的天氣反應：下雨自動撐芋頭葉雨傘＋雨滴、打雷時縮起來發抖、大太陽戴探險帽（用 Open-Meteo 的天氣代碼，只看你設定的城市）",
+    "_weather_react 說明": "冒險風的天氣反應：下雨自動撐芋頭葉雨傘＋雨滴、打雷時縮起來發抖、大太陽戴探險帽（自己選了帽子就不會換；用 Open-Meteo 的天氣代碼，只看你設定的城市）",
     "map_enabled": True,
     "_map 說明": "桌面地圖：螢幕分成 15 區，寵物走過、被你拖過去或滑翔經過的地方會點亮；每天早上重新起霧，全部點亮有獎勵",
     "fishing_enabled": True,
@@ -2938,19 +2938,19 @@ class BackpackDialog(MovableCard):
         button_row(lay, off, close)
 
     def refresh(self):
-        worn = set(self.pet.equipped().values())
+        worn = set(self.pet.worn().values())             # 真的戴在身上的（天氣、節日自動戴的也算），看到什麼就亮什麼
         for aid, b in self.buttons.items():
             b.setChecked(aid in worn)
 
     def toggle(self, aid):
-        if aid in self.pet.equipped().values():
+        if aid in self.pet.worn().values():
             self.pet.unequip(self.pet.acc_items[aid]["slot"])
         else:
             self.pet.equip(aid)
         self.refresh()
 
     def clear(self):
-        for slot in list(self.pet.equipped()):
+        for slot in list(self.pet.worn()):
             self.pet.unequip(slot)
         self.refresh()
 
@@ -8825,6 +8825,7 @@ class Pet(QWidget):
         self.offline, self.net_bad = False, 0
         self.refresh_holiday()
         self.umbrella_until = 0.0
+        self.hand_mine = ""                                # 下雨時自己換過手上東西的角色（雨停了就清掉）
         self.munch = None                                   # 正在吃點心或料理（吃東西動畫）
         self.gaze_cache = {}                                # 眼睛往左／右看的圖（用到才做）
         self.away_since = None                              # 人離開電腦的時間（只放記憶體）
@@ -9237,8 +9238,9 @@ class Pet(QWidget):
         inv = load_json(STATE_FILE, {}).get("inventory", [])
         return [i for i in inv if i in self.acc_items]
 
-    def equipped(self, char=None):
-        eq = load_json(STATE_FILE, {}).get("equipped", {}).get(char or self.character, {})
+    def equipped(self, char=None, st=None):
+        """背包裡自己選的（實際戴在身上的看 worn）"""
+        eq = (load_json(STATE_FILE, {}) if st is None else st).get("equipped", {}).get(char or self.character, {})
         return {slot: aid for slot, aid in eq.items() if aid in self.acc_items}
 
     def equip(self, aid):
@@ -9247,17 +9249,43 @@ class Pet(QWidget):
         st = load_json(STATE_FILE, {})
         eq = st.setdefault("equipped", {}).setdefault(self.character, {})
         eq[self.acc_items[aid]["slot"]] = aid
+        off = st.get("auto_off", {}).get(self.character, [])
+        if aid in off:                                    # 以前脫掉的，現在自己戴回來 → 以後可以再自動戴
+            off.remove(aid)
         save_json(STATE_FILE, st)
+        self.hand_changed(self.acc_items[aid]["slot"])
         self.set_state("happy", 1.2)
         self.update()
         bump_daily("dress")
         self.check_quests()
 
     def unequip(self, slot):
+        """脫下來。這個位置本來會自動戴的（大太陽的探險帽、聖誕帽、紅包）也一起收起來，不然脫掉馬上又自己戴回去"""
         st = load_json(STATE_FILE, {})
         st.setdefault("equipped", {}).setdefault(self.character, {}).pop(slot, None)
         save_json(STATE_FILE, st)
+        self.hand_changed(slot)
+        off = st.setdefault("auto_off", {}).setdefault(self.character, [])
+        away = []
+        for _ in range(3):                                # 聖誕週又是大太陽：聖誕帽脫掉還有探險帽
+            aid = self.worn().get(slot)
+            if not aid:
+                break
+            off.append(aid)
+            away.append(aid)
+            save_json(STATE_FILE, st)
+        if away:
+            mine = set(self.inventory())
+            self.speak("好，以後不會自己戴上" + "、".join(f"「{self.acc_items[a]['name']}」" for a in away)
+                       + ("\n（想戴的話，在背包按一下就好）" if mine.issuperset(away) else ""), 6)
         self.update()
+
+    def hand_changed(self, slot):
+        """下雨的時候自己換了手上的東西 → 這場雨就不要再換成芋頭葉雨傘"""
+        if slot == "hand":
+            self.umbrella_until = 0.0
+            if self.sky in ("rain", "storm"):
+                self.hand_mine = self.character
 
     def locked_items(self):
         """還沒拿到、可以從禮物盒或商店拿到的配件（合成台做的配件不算）"""
@@ -12362,12 +12390,14 @@ class Pet(QWidget):
 
     def on_sky(self, sky):
         old, self.sky = self.sky, sky or ""
+        if self.sky not in ("rain", "storm"):
+            self.hand_mine = ""                             # 雨停了：下一場雨再撐芋頭葉
         st = load_json(STATE_FILE, {})
         st["last_sky"] = self.sky
         save_json(STATE_FILE, st)
         if self.sky != old and self.weather_on() and self.sky in SKY_NAMES and not self.focusing() and not self.hatch:
             line = {"rain": "下雨了！拿芋頭葉當雨傘～", "storm": "外面在打雷…先撐著芋頭葉躲一下",
-                    "sun": "大太陽！戴上探險帽出發～"}[self.sky]
+                    "sun": "大太陽！戴上探險帽出發～" if self.worn().get("head") == "explorer_hat" else "大太陽！今天很適合出去冒險～"}[self.sky]
             if self.state not in ("drag", "fall", "faint"):
                 self.set_state("happy", 1.2)
             self.speak(line, 4)
@@ -12376,18 +12406,23 @@ class Pet(QWidget):
         self.update()
 
     def worn(self, char=None):
-        """實際戴在身上的配件：背包裡戴的，再加上天氣自動換的（下雨撐芋頭葉、大太陽戴探險帽）"""
-        eq = dict(self.equipped(char))
+        """實際戴在身上的配件：自己在背包選的優先；空著的位置才照節日、天氣自動戴，親手脫掉的不會自己戴回去。
+        只有下雨會先把手上的東西換成芋頭葉雨傘（下雨時自己又換了別的，就聽你的）"""
+        char, st = char or self.character, load_json(STATE_FILE, {})
+        eq, off = self.equipped(char, st), st.get("auto_off", {}).get(char, [])
+
+        def auto(aid):                                              # 可不可以自動戴
+            return aid in self.acc_items and aid not in off and self.acc_items[aid]["slot"] not in eq
+
         hi = self.holiday_item if S["holiday_enabled"] else None
-        if hi and self.acc_items[hi]["slot"] not in eq:             # 節日：那個位置空著就戴上聖誕帽／拿紅包
+        if hi and auto(hi):                                         # 節日：聖誕帽／紅包
             eq[self.acc_items[hi]["slot"]] = hi
         if self.umbrella_until > time.time() and "taro_leaf" in self.acc_items and eq.get("hand") in (None, "red_envelope"):
             eq["hand"] = "taro_leaf"                                # 帶傘提醒：撐芋頭葉示範一下
         if self.weather_on():
-            if self.sky in ("rain", "storm") and "taro_leaf" in self.acc_items and eq.get("hand") != "rain_torch":
+            if self.sky in ("rain", "storm") and "taro_leaf" in self.acc_items and eq.get("hand") != "rain_torch" and self.hand_mine != char:
                 eq["hand"] = "taro_leaf"
-            elif (self.sky == "sun" and "explorer_hat" in self.acc_items
-                  and eq.get("head") not in ("sunflower_hat", "santa_hat")):
+            elif self.sky == "sun" and auto("explorer_hat"):
                 eq["head"] = "explorer_hat"
         return eq
 

@@ -47,7 +47,7 @@
 | `forage_enabled`、`forage_minutes` | 散步時撿食材、大約幾分鐘一個（預設 25） |
 | `seeds_enabled`、`seed_minutes` | 桌面上的「迷路的光芽」、大約幾分鐘冒一顆（預設 40，一天最多 6 顆） |
 | `campfire_enabled` | 晚上 9 點到早上 5 點睡覺時升營火 |
-| `weather_react` | 冒險風的天氣反應：下雨撐芋頭葉、打雷縮起來發抖、大太陽戴探險帽 |
+| `weather_react` | 冒險風的天氣反應：下雨撐芋頭葉、打雷縮起來發抖、大太陽戴探險帽（你自己選了頭飾、或自己脫掉的話，就照你的） |
 | `map_enabled` | 桌面地圖（走過的地方揭開迷霧，每天重新起霧） |
 | `fishing_enabled`、`fish_per_day` | 釣魚小水池、每天最多釣幾條（預設 10） |
 | `horn_tunes`、`horn_volume` | 戴角笛時吹原創小曲、音量 0～1（預設 0.4） |
