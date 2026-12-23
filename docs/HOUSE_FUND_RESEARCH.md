@@ -647,6 +647,33 @@
 | 最多抱幾天（現在 120 天）改成 60、90、180、250 天、不限 | 換手和成本 | +0.08%（四張有兩張變差）、+0.03%、-0.10%、-0.11%、-0.15% | 沒過，120 天在最好的附近 |
 | 市場起伏大的時候只放一半 | Volatility-Managed Portfolios（Moreira & Muir） | 26 個國家的指數**全部**變差，平均每個月 -0.16%：起伏大的日子平均反而漲比較多（+1.3% 對 +0.5%） | 沒過 |
 
+下面這些是換成兩種老師合議（v1.44）以後考的，基準是新模型：
+
+| 做法 | 從哪裡看到的 | 結果 | 判斷 |
+|---|---|---|---|
+| 把上櫃股票也加進候選名單 | 候選越多，最好的越好（fundamental law） | 上市 2017～2026：前 5 名 +0.06%，但是整局 **-0.16%**、最大跌幅 30% → 35%。候選裡有 28% 是上櫃，前 2 名裡只有 5% 是上櫃 | 沒過，所以不用連櫃買中心 |
+| 只買「兩位老師都看好」的 | 避開不確定的預測 | **-0.29%**（t 值 -3.7）；扣掉「意見不同」的部分 -0.10%；「有一位很看好就好」+0.04% | 變差：直接平均最好 |
+| 神經網路也拿別的市場來學 | 新興市場的規律很像 | 加上櫃：2001～2014 年 +0.08%、2017～2026 年 -0.09%；再加韓國：+0.18%、-0.10% | 沒過 |
+| 神經網路直接學「前幾名賺多少」 | Deep Parametric Portfolio Policies | 韓國練習卷 -0.4%～-0.9%：會被少數大漲的股票帶著跑 | 變差 |
+| 每兩年一段各學一次，每一段都看好的才算 | Era Splitting | 韓國練習卷 -0.04%～-0.10% | 沒過 |
+| 規定線索只能「越小越好」或「越大越好」 | 單調的機器學習 | 韓國練習卷 -0.05% | 沒過 |
+| 12 個趨勢因子線索（3～60 天的均價、均量） | Trend Factor in China（散戶多的市場） | 排名準 0.3 分，前幾名 +0.02% | 沒過：股價和成交量裡看得出來的，現在的 35 個線索大概都看到了 |
+| 神經網路換練法（學習速度慢慢變小、比重平均、大一點、隨機關掉幾格） | 深度學習的常見做法 | 最好的也只多 0.03%，大一點的網路反而差很多 | 沒過 |
+| 換賣法：先抱 5～60 天 × 掉出前 20%～50% 才賣，一共 21 種 | 換手和成本 | **現在的「先抱 20 天、掉出前 3 成才賣」是 21 種裡最好的**；先抱 40、60 天每個月少 0.2%～0.3% | 不用改 |
+| 抱 1、3、4 支（現在 2 支） | 分散 | -0.05%、-0.04%、-0.10%；3 支的最大跌幅只小 0～2 個百分點 | 2 支還是最好 |
+| 兩段式：先挑前 10～40 名，再照「平均會賺多少」重排 | 學排名不在意贏多少 | 2017～2026 年、上櫃 +0.2%，但是 2001～2014 年 **-0.5%** | 沒過：學「賺多少」只在多頭有用（跟第二輪一樣） |
+| 加本益比、殖利率、股價淨值比 | 台灣的價值因子 | 殖利率單獨看就有 8～11 分；加進去準度 13.5 → 14.2 分、14.5 → 15.4 分，但是前 2 名 **-0.09%** | 沒過 |
+| 再加每月營收，或再加季報、法人（一共 18 個公司資料的線索） | 機器學習給越多線索越好 | 準度大幅變好（13.5 → 15.1 分、14.5 → 16.1 分），前 5 名 +0.09%、前 2 名只有 +0.02% | 沒過（標準是都要 +0.08%） |
+| 公司資料只給老師傅、神經網路照舊（12 個，只用證交所的） | 看了上面的結果才想到的 | 前 5 名 +0.12%（t 值 2.7），前 2 名 **+0.03%**（標準 +0.05%）。另外算整局當參考：12 個 -0.07%、18 個 +0.05%，最大跌幅 30% → 27%～28% | 沒過：玩起來沒有多賺，只有跌得少一點 |
+
+（後面三列只有上市最近十年的兩種考法：往前考、輪流蓋住一段。）
+
+順便量了整數股的閒錢：抱 2 支、1,000 元起，平均只有 1% 的錢閒著，跟可以買零點幾股比幾乎沒有差。
+
+**學到的**：拿別的市場來教台股，三次都一樣：比較早的年份變好、最近十年變差（決策樹加上櫃、神經網路加上櫃、神經網路加韓國）。最近十年的台股有自己的規律。
+另外，**排名變準不等於賺比較多**又出現了一次，而且這次很明顯：加公司資料讓準度多 1.6 分，是加過最多的，可是前 2 名幾乎沒有變好。
+神經網路吃太多線索反而變差，決策樹比較吃得下。前 5 名看起來變好的，照遊戲規則玩整局就沒有了，所以**一定要看整局**，不能只看前幾名的平均。
+
 **2026-12-22 那一輪學到的**：
 
 1. 每一種改良，每個月都只差 0.1～0.2%，跟誤差差不多大。每天的股價裡看得出來的東西，現在的模型大概都看到了。
@@ -709,6 +736,7 @@
 - **融資、融券**（證交所）：檢驗過了，先不用（第七節）。網址是 `www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=年月日&selectType=ALL&response=json`，一天一個檔。
 - **每季財報**（公開資訊觀測站的彙總表 t163sb04、t163sb05）：檢驗過了，先不用（第七節第二輪）。寵物要用的話得多連一個網站，要先問使用者。
 - **借券賣出**（證交所）：還沒試過。放空多的股票之後常比較差，但是融資融券的結果是「認得出差的、沒有挑到更好的」，借券可能也一樣。
+- **本益比、殖利率、股價淨值比**（證交所，每個交易日一個檔，2005-09 起）：檢驗過了，先不用（第七節第三輪）。網址是 `www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date=年月日&selectType=ALL&response=json`，每個月抓最後一個交易日就好。
 - **每月營收**：檢驗過了，先不用（第七節）。以後想再試，不用連新的網站，證交所就有：
   `www.twse.com.tw/staticFiles/inspection/inspection/04/003/年月_C04003.zip`，裡面是舊式 Excel（.xls），第 1 欄是代號和名稱、第 3 欄是這個月、第 5 欄是去年同月（千元）。還沒公布的月份會回「找不到」的網頁（狀態碼還是 200）。
 
@@ -759,6 +787,13 @@ python tools/train_house_model.py train 資料夾 新模型.json
 - 機器學習在新興市場挑股票，神經網路和合議比決策樹好：Hanauer & Kalsbach (2023) — <https://alphaarchitect.com/2022/12/machine-learning-and-emerging-market-stock-returns/>、
   <https://robeco.com/en-hk/insights/2023/10/using-machine-learning-for-emerging-market-equity-returns>；*Emerging Markets Review* 55 — <https://ideas.repec.org/a/eee/ememar/v55y2023ics1566014123000274.html>
 - 起伏大就少放一點：Moreira & Muir (2017), *Volatility-Managed Portfolios* — <https://www.nber.org/papers/w22208>
+- 候選越多越好：Grinold 的 fundamental law — <https://www.robeco.com/en-int/insights/2018/04/fundamental-law-of-active-management-shows-way-to-higher-information-ratio>
+- 避開不確定的預測：Filipović & Pasricha (2022) — <https://arxiv.org/abs/2212.01048>；反面的證據：*When Alpha Breaks* (2026) — <https://arxiv.org/abs/2603.13252>
+- 神經網路直接學投資組合：*Deep Parametric Portfolio Policies*（Management Science）— <https://pubsonline.informs.org/doi/10.1287/mnsc.2025.00721>、<https://arxiv.org/abs/2507.19639>
+- 跨時期都有用才算：*Era Splitting* — <https://arxiv.org/abs/2309.14496>；單調的關係 — <https://projecteuclid.org/journals/annals-of-applied-statistics/volume-14/issue-4/Monotonic-effects-of-characteristics-on-returns/10.1214/20-AOAS1351.full>
+- 台灣的價值因子、殖利率：Liang (2020), *The Predictability of Stock Returns in Taiwan* — <https://papers.ssrn.com/author=3570979>；Hsu & Lin (2010) 高殖利率投資組合 — <https://ideas.repec.org/a/ibf/ijbfre/v4y2010i2p71-84.html>；
+  政大碩士論文 (2025)，52 個因子＋機器學習 — <https://thesis.lib.nccu.edu.tw/thesis/detail/cf3746d1cb1f3395292698a356f29edd>
+- 趨勢因子：Liu, Zhou & Zhu (2024), *Trend Factor in China: The Role of Large Individual Trading* — <https://ideas.repec.org/a/oup/rasset/v14y2024i2p348-380..html>
 - 神經網路的理由怎麼算（integrated gradients）：Sundararajan, Taly & Yan (2017) — <https://arxiv.org/abs/1703.01365>
 - 同時抱幾支、分批進場可以減少運氣：Alpha Architect <https://alphaarchitect.com/2014/09/09/diworsification-trade-off-between-portfolio-size-and-expected-alpha/>、
   Newfound Research <https://blog.thinknewfound.com/2019/11/the-dumb-timing-luck-of-smart-beta/>
