@@ -2846,6 +2846,8 @@ pet.finish_switch("gecko")
 import house_fund as hf
 import copy as _cp37, math as _m37, random as _rnd37, shutil as _sh37, statistics as _st37, tempfile as _tf37, threading as _th37
 import urllib.error as _ue37, urllib.parse as _up37
+check(hf.DEFAULT_CFG["slots"] == d.DEFAULT_SETTINGS["house_slots"] == d.house_cfg()["slots"] == 2, "預設要同時抱 2 支")
+hf.DEFAULT_CFG["slots"] = d.S["house_slots"] = 1                 # v1.43 以前的測試都是一次抱 1 支：選 1 支的時候要跟以前一模一樣（同時抱 2 支的測試在最後面）
 HF_CFG = dict(hf.DEFAULT_CFG, slip=0.0)
 check(hf.fee(4750, HF_CFG) == 4, "元大 6 折：買 4,750 元手續費要是 4 元（使用者的真實資料）")
 check(hf.fee(100, HF_CFG) == 1 and hf.fee(0, HF_CFG) == 0 and hf.tax(1000) == 3 and hf.tax(980) == 2, "最低手續費或證交稅算錯")
@@ -3825,14 +3827,14 @@ check(hf.HouseFund(dir37m).state["v"] == 2 and not (dir37m / "archive" / "state-
 brain37 = json.dumps(hB.brain, sort_keys=True)
 hB.state["pos"] = {"code": "1101", "name": "測試1101", "date": "20270601", "price": 100.0, "px": 100.0, "shares": 0, "amount": 900.0, "fee": 1, "cost": 900.0, "held": 21, "k": 21, "round": 1}
 hB.state["cash"] = 20.0
-evB37 = [hB.sell(50.0, "20270630", False, TW37(2027, 7, 1, 9, 0), "time", None, hf.STRAT["hold20"])]
+evB37 = [hB.sell(hB.state["pos"], 50.0, "20270630", False, TW37(2027, 7, 1, 9, 0), "time", None, hf.STRAT["hold20"])]
 check(evB37[0]["broke"] == 2 and hB.state["round"] == 2 and hB.state["cash"] == 1000 and hB.state["rounds"][0]["end"] == "20270630"
       and json.dumps(hB.brain, sort_keys=True) == brain37, f"賠光要直接開始下一輪，模型學到的東西留著：{evB37}")
 check(hf.stage_of(999) == 0 and hf.stage_of(2000) == 1 and hf.stage_of(100000) == 6 and abs(hf.progress(10000) - 0.5) < 1e-9, "房子階段或進度條位置算錯")
 for px37, stage37, goal37 in ((210.0, "打地基", False), (10100.0, "搬進新家", True)):
     hB.state["pos"] = {"code": "1101", "name": "測試1101", "date": "20270601", "price": 100.0, "px": 100.0, "shares": 10, "amount": 1000.0, "fee": 1, "cost": 1000.0, "held": 21, "k": 21, "round": 2}
     hB.state["cash"] = 0.0
-    e37 = hB.sell(px37, "20270630", False, TW37(2027, 7, 1, 9, 0), "time", None, hf.STRAT["hold20"])
+    e37 = hB.sell(hB.state["pos"], px37, "20270630", False, TW37(2027, 7, 1, 9, 0), "time", None, hf.STRAT["hold20"])
     check(e37["stage_up"] == stage37 and e37["goal"] is goal37, f"存到新的階段要說：{e37['stage_up']} {e37['goal']}")
 check(hB.restart(TW37(2027, 7, 1, 15, 0)) and hB.state["cash"] == 1000 and not hB.state["trades"] and hB.state["pos"] is None and hB.state["round"] == 1
       and json.dumps(hB.brain, sort_keys=True) == brain37 and hB.state["restart"]["why"] == "manual" and hB.state["last_day"] == "20270701" and not hB.state["reports"]
@@ -4258,7 +4260,7 @@ def buy36(D, price, code="2330", name="台積電"):
     s36["last_day"] = D
 def sell36(D, price):
     s36["last_day"] = D
-    return h36.sell(price, D, False, TW37(2027, 3, 1, 9, 0), "time", None, hf.STRAT["hold20"])
+    return h36.sell(s36["pos"], price, D, False, TW37(2027, 3, 1, 9, 0), "time", None, hf.STRAT["hold20"])
 check(hf.value_series(s36) == [{"date": "20261222", "value": 1000.0, "trade": None}], "還沒賣過股票的時候只有本金那一點")
 pet.house = pet.house_worker.house = h36
 h36.refresh_view()
@@ -5404,7 +5406,7 @@ check(pet.phone.password() != sec39 and pet.phone.password()[:4] in dg39.pw.text
 sec39 = pet.phone.password()
 # 真的從買房基金的事件開始：賣出 → 馬上傳；同一個事件再來一次不能重複
 got39.clear()
-v39 = dict(h37.view, trades=h37.view["trades"] + [s39(b39("20990101", "11:00", "8888", "測試股", 10.0, 9, 91.0), "20990105", "10:01", 12.0, 15.0)], pos=None, cash=1015.0)
+v39 = dict(h37.view, trades=h37.view["trades"] + [s39(b39("20990101", "11:00", "8888", "測試股", 10.0, 9, 91.0, no=9001), "20990105", "10:01", 12.0, 15.0, sold=9002)], pos=None, cash=1015.0)
 h37.view = v39
 hour39, hf.now_tw = hf.now_tw, lambda: T39(2099, 1, 5, 10, 1)
 d.S["phone_notify"] = False
@@ -5415,7 +5417,7 @@ pet.on_house_events([]); wait39()
 check(len(got39) == 1 and phone39(got39[0], sec39)["title"] == "2 筆買賣" and "賣出 8888 測試股" in phone39(got39[0], sec39)["body"], f"買房基金有買賣時要馬上傳到手機：{len(got39)}")
 pet.on_house_events([]); wait39()
 check(len(got39) == 1 and pet.phone_worker.tick() is False, "同一筆買賣不能傳兩次")
-h37.view = dict(v39, trades=v39["trades"] + [s39(b39("20990105", "11:01", "9999", "測試二", 10.0, 9, 91.0), "20990106", "10:01", 9.0, -9.5)])
+h37.view = dict(v39, trades=v39["trades"] + [s39(b39("20990105", "11:01", "9999", "測試二", 10.0, 9, 91.0, no=9003), "20990106", "10:01", 9.0, -9.5, sold=9004)])
 bark39[0] = "key"; pet.bubble.hide(); pet.phone_worker.tick(); wait39()
 check("手機通知傳不出去" in pet.bubble.text and "不認得這個代碼" in pet.bubble.text and pet.bubble.on_click, "傳不出去要在電腦上說，點了打開設定")
 menu39 = d.build_menu(pet)
@@ -5821,7 +5823,7 @@ check(act41.text() == "美股保險：關著", f"選單要看得到美股保險�
 act41.trigger(); app.processEvents()
 dg41 = next(w for w in d._OPEN_WINDOWS if isinstance(w, d.InsureDialog))
 ex41, t_ = hf.us_exam(), txt37(dg41)
-check(all(x in t_ for x in ("規則", "最近 200 天的平均", "手上的股票照原本的賣法", "1.53 倍", "25% 會賠錢", "1.83 倍", "3.34 倍", "2.58 倍", "2008 年", "-44% 變成 +3%", "2020 年", "+33% 變成 -9%",
+check(all(x in t_ for x in ("規則", "最近 200 天的平均", "手上的股票照原本的賣法", "同時抱 2 支", "1.57 倍", "18% 會賠錢", "1.54 倍", "8% 會賠錢", "3.26 倍", "2.52 倍", "2008 年", "-54% 變成 -2%", "2009 年", "+92% 變成 +10%",
                               "沒有通過事先寫好的標準", "不是投資建議")) and not dg41.on.isChecked() and dg41.status.text() == "現在：關著" and "Yahoo Finance（S&P 500）" not in t_,
       f"美股保險的視窗要老實寫好處和壞處：{t_}")
 chk41 = []
@@ -5991,12 +5993,12 @@ near42 = lambda a, b, tol=0.02: abs(a - b) < tol
 adds42 = lambda o: near42(o["total"], 1000 + o["real"] + o["unreal"], 1e-6) and near42(o["total"], o["cash"] + o["stock"], 1e-6) and near42(o["gain"], o["total"] - 1000, 1e-6)
 clock37["now"] = TW37(2027, 7, 1, 9, 0)
 o42 = h42.overview()
-check(o42["total"] == o42["cash"] == 1000 and o42["stock"] == o42["today"] == o42["unreal"] == o42["real"] == 0 and o42["pos"] is None and h42.look() is False, f"還沒買股票：總資產就是現金，也不用問股價：{o42}")
+check(o42["total"] == o42["cash"] == 1000 and o42["stock"] == o42["today"] == o42["unreal"] == o42["real"] == 0 and not o42["list"] and h42.look() is False, f"還沒買股票：總資產就是現金，也不用問股價：{o42}")
 run37(2027, 7, 1, 8, 5, h=h42)
 buy42 = run37(2027, 7, 1, 11, 1, h=h42)[0]["pos"]
 o42 = h42.overview()
-check(o42["pos"]["src"] == "buy" and near42(o42["stock"], net42(buy42["shares"], buy42["price"])) and adds42(o42) and near42(o42["today"], o42["unreal"]) and o42["unreal"] < 0
-      and near42(o42["pos"]["avg"], buy42["cost"] / buy42["shares"]) and h42.view["_total"] == o42["total"], f"剛買進：現值照買進價算，損益就是手續費、稅和價差：{o42}")
+check(o42["list"][0]["src"] == "buy" and near42(o42["stock"], net42(buy42["shares"], buy42["price"])) and adds42(o42) and near42(o42["today"], o42["unreal"]) and o42["unreal"] < 0
+      and near42(o42["list"][0]["avg"], buy42["cost"] / buy42["shares"]) and h42.view["_total"] == o42["total"], f"剛買進：現值照買進價算，損益就是手續費、稅和價差：{o42}")
 # 即時股價：問證交所 → 總資產跟著變；問不到就留著原本的
 code42, n42 = buy42["code"], buy42["shares"]
 fake37.live[("20270701", code42)] = buy42["price"] * 1.05
@@ -6004,16 +6006,16 @@ clock37["now"] = TW37(2027, 7, 1, 13, 0, 5)
 asked42 = len(fake37.calls)
 check(h42.look() and len(fake37.calls) == asked42 + 1 and fake37.calls[-1].count("tse_") == 1, "只問手上那一支")
 o42 = h42.overview()
-px42 = o42["pos"]["price"]
-check(o42["pos"]["src"] == "live" and near42(px42, buy42["price"] * 1.05, 0.001) and near42(o42["total"], h42.state["cash"] + net42(n42, px42)) and adds42(o42) and o42["unreal"] > 0
-      and near42(o42["unreal_pct"], o42["unreal"] / buy42["cost"], 1e-9) and near42(o42["today"], o42["total"] - 1000) and near42(o42["pos"]["value"], n42 * px42), f"問到股價以後，總資產 = 現金 + 現在賣掉拿得回的：{o42}")
+px42 = o42["list"][0]["price"]
+check(o42["list"][0]["src"] == "live" and near42(px42, buy42["price"] * 1.05, 0.001) and near42(o42["total"], h42.state["cash"] + net42(n42, px42)) and adds42(o42) and o42["unreal"] > 0
+      and near42(o42["unreal_pct"], o42["unreal"] / buy42["cost"], 1e-9) and near42(o42["today"], o42["total"] - 1000) and near42(o42["list"][0]["value"], n42 * px42), f"問到股價以後，總資產 = 現金 + 現在賣掉拿得回的：{o42}")
 fake37.fail = {"getStockInfo"}
 check(h42.look() is False and h42.overview() == o42, "問不到就先用上次問到的")
 fake37.fail = set()
-h42.quote = dict(h42.quote, code="9999")
-check(h42.overview()["pos"]["src"] == "buy", "別支股票的股價不能拿來用")
-h42.quote = {"code": code42, "date": "20270630", "time": "13:30:00", "price": 1.0, "ref": 1.0}
-check(h42.overview()["pos"]["src"] == "buy", "比較舊的股價不能蓋掉比較新的")
+h42.quote = {"9999": h42.quote[code42]}
+check(h42.overview()["list"][0]["src"] == "buy", "別支股票的股價不能拿來用")
+h42.quote = {code42: {"date": "20270630", "time": "13:30:00", "price": 1.0, "ref": 1.0}}
+check(h42.overview()["list"][0]["src"] == "buy", "比較舊的股價不能蓋掉比較新的")
 h42.quote = None
 fake37.live.pop(("20270701", code42))
 # 隔天：開盤前用昨天的收盤價（今日損益 0）；10:00 續抱以後，跟續抱卡寫的「現在賣的話」一樣；今日損益 = 跟昨天收盤比
@@ -6022,7 +6024,7 @@ for D in ("20270701", "20270702", "20270705", "20270706", "20270707"):
     close42[D] = round(fake37.data[D][code42][3], 4)
 run37(2027, 7, 1, 15, 0, h=h42)
 o42 = h42.overview()
-check(o42["pos"]["src"] == "close" and near42(o42["pos"]["price"], close42["20270701"], 1e-6) and o42["day"] == "20270701" and near42(o42["today"], o42["unreal"]) and adds42(o42), f"收盤以後用收盤價：{o42}")
+check(o42["list"][0]["src"] == "close" and near42(o42["list"][0]["price"], close42["20270701"], 1e-6) and o42["day"] == "20270701" and near42(o42["today"], o42["unreal"]) and adds42(o42), f"收盤以後用收盤價：{o42}")
 zero42, hf.HTTP = hf.HTTP, lambda url, referer=None, timeout=20: {"msgArray": [{"c": code42, "n": "x", "z": "-", "y": f"{close42['20270701']:.4f}", "o": "-", "d": "20270702", "t": "08:50:00", "a": "-", "b": "-"}]}
 clock37["now"] = TW37(2027, 7, 2, 8, 50)
 check(h42.look() and h42.overview()["today"] == 0 and h42.overview()["day"] == "20270702" and near42(h42.overview()["total"], o42["total"]), f"開盤前還沒有成交：先用昨天的收盤價：{h42.overview()}")
@@ -6030,8 +6032,8 @@ hf.HTTP, h42.quote = zero42, None
 yes42 = h42.state["cash"] + net42(n42, close42["20270701"])      # 昨天收盤時的總資產
 hold42 = [e for m in ((8, 5), (10, 1)) for e in run37(2027, 7, 2, *m, h=h42)][0]
 o42 = h42.overview()
-check(hold42["type"] == "hold" and o42["pos"]["src"] == "look" and near42(o42["unreal"], hold42["pnl"]) and near42(o42["today"], o42["total"] - yes42) and near42(o42["pos"]["ref"], close42["20270701"], 1e-3)
-      and near42(o42["pos"]["chg_pct"], hold42["price"] / close42["20270701"] - 1, 1e-4) and adds42(o42), f"續抱以後要跟續抱卡一樣、今日損益是跟昨天收盤比：{o42} {hold42['pnl']} {yes42}")
+check(hold42["type"] == "hold" and o42["list"][0]["src"] == "look" and near42(o42["unreal"], hold42["pnl"]) and near42(o42["today"], o42["total"] - yes42) and near42(o42["list"][0]["ref"], close42["20270701"], 1e-3)
+      and near42(o42["list"][0]["chg_pct"], hold42["price"] / close42["20270701"] - 1, 1e-4) and adds42(o42), f"續抱以後要跟續抱卡一樣、今日損益是跟昨天收盤比：{o42} {hold42['pnl']} {yes42}")
 # 除息那天：還沒 10:00 以前就要把股息算進去，不能看起來像突然賠錢；今日損益不能把除息的落差算成賠
 run37(2027, 7, 2, 15, 0, h=h42)
 div42 = round(close42["20270702"] * 0.05, 4)
@@ -6040,8 +6042,8 @@ run37(2027, 7, 5, 8, 5, h=h42)
 clock37["now"] = TW37(2027, 7, 5, 9, 10)
 check(h42.look() and h42.state["pos"].get("div", 0) == 0, "9:10 還沒做 10:00 那一步")
 o42 = h42.overview()
-px42, ref42 = h42.quote["price"], h42.quote["ref"]
-check(near42(ref42, close42["20270702"] - div42, 1e-3) and near42(o42["stock"], net42(n42, px42, div42)) and near42(o42["today"], net42(n42, px42) - net42(n42, ref42)) and near42(o42["pos"]["div"], n42 * div42)
+px42, ref42 = h42.quote[code42]["price"], h42.quote[code42]["ref"]
+check(near42(ref42, close42["20270702"] - div42, 1e-3) and near42(o42["stock"], net42(n42, px42, div42)) and near42(o42["today"], net42(n42, px42) - net42(n42, ref42)) and near42(o42["list"][0]["div"], n42 * div42)
       and adds42(o42) and h42.state["pos"].get("div", 0) == 0, f"除息：股息要算進總資產，今日損益跟參考價比：{o42}")
 run37(2027, 7, 5, 10, 1, h=h42)
 check(near42(h42.overview()["total"], o42["total"]) and near42(h42.state["pos"]["div"], div42, 1e-3), "10:00 做完以後金額要一樣（股息不能算兩次）")
@@ -6058,7 +6060,7 @@ h42.look()
 o42 = h42.overview()
 sell42 = run37(2027, 7, 6, 10, 1, h=h42)[0]
 p42 = h42.overview()
-check(sell42["type"] == "sell" and near42(sell42["trade"]["sell_price"], o42["pos"]["price"], 0.006) and near42(p42["total"], o42["total"], 0.2) and p42["total"] == h42.state["cash"] and near42(p42["real"], sell42["trade"]["pnl"])
+check(sell42["type"] == "sell" and near42(sell42["trade"]["sell_price"], o42["list"][0]["price"], 0.006) and near42(p42["total"], o42["total"], 0.2) and p42["total"] == h42.state["cash"] and near42(p42["real"], sell42["trade"]["pnl"])
       and p42["sold"] == 1 and near42(p42["today"], p42["total"] - yes42, 0.05) and adds42(p42), f"賣掉前後總資產要接得起來：{o42['total']} {p42} {yes42}")
 new42 = run37(2027, 7, 6, 11, 1, h=h42)[0]["pos"]
 o42 = h42.overview()
@@ -6099,7 +6101,7 @@ r42 = w42.assets.split.rects()
 check(len(r42) == 2 and near42(r42[0][0].width() / (r42[0][0].width() + r42[1][0].width()), o42["stock"] / o42["total"], 1e-6) and near42(r42[1][0].right(), w42.assets.split.width(), 1e-6) and near42(r42[1][0].left() - r42[0][0].right(), 2, 1e-6),
       "股票和現金的比例要畫對")
 # 開盤的時候：打開就問、每 30 秒再問，問到以後數字、進度條、走勢圖一起更新；連不到要說
-fake37.live[("20270719", code42)], pet.quote_worker.off = o42["pos"]["price"] * 1.08, False
+fake37.live[("20270719", code42)], pet.quote_worker.off = o42["list"][0]["price"] * 1.08, False
 
 
 def wait42():
@@ -6135,10 +6137,10 @@ wait42()
 first42 = "現在連不到證交所" in txt37(w42), w42.tries
 fake37.fail = set()
 t_end42 = d.time.time() + 5
-while w42.assets.o["pos"]["src"] != "live" and d.time.time() < t_end42:
+while w42.assets.o["list"][0]["src"] != "live" and d.time.time() < t_end42:
     app.processEvents(); d.time.sleep(0.01)
 wait42()
-check(first42 == (True, 1) and w42.assets.o["pos"]["src"] == "live" and "現在連不到" not in txt37(w42) and w42.tries == 3, f"剛好連不到要自己再試：{first42} {w42.tries}")
+check(first42 == (True, 1) and w42.assets.o["list"][0]["src"] == "live" and "現在連不到" not in txt37(w42) and w42.tries == 3, f"剛好連不到要自己再試：{first42} {w42.tries}")
 w42.close()
 fake37.fail, h42.quote, clock37["now"] = {"getStockInfo"}, None, TW37(2027, 7, 20, 10, 30)
 w42, asked42 = d.HouseDialog(pet), len(fake37.calls)
@@ -6176,6 +6178,342 @@ hf.now_tw, hf.HTTP, hf.SLEEP = now42, _real_http37, _real_sleep37
 pet.bubble.hide(); app.processEvents()
 for p41 in dirs41:
     _sh37.rmtree(p41, ignore_errors=True)
+
+# ======================= v1.43.0 同時抱 2 支：錢分成兩份（上市兩段年份、上櫃、韓國兩半，五張考卷都比較好或一樣） =======================
+hf.HTTP, hf.SLEEP = fake37.http(lambda: clock37["now"]), lambda s: None
+fake37.fail, fake37.busy, now43, hf.now_tw = set(), False, hf.now_tw, lambda: clock37["now"]
+dirs41.clear()
+cfg43 = {"us": False, "strategy": "hold20", "slots": 2}
+two43 = lambda **k: house41(dict(cfg43, **k))
+who43 = lambda ev: [(e["type"], (e.get("pos") or e.get("trade") or {}).get("code")) for e in ev]
+own43 = lambda h: [p["code"] for p in hf.bag(h.state)]
+near43 = lambda a, b, tol=0.01: abs(a - b) < tol
+
+
+def mis43(cut=(), lose=0):
+    """假的證交所，但是即時行情裡 cut 這些股票還沒有成交價；lose = 第幾次問即時行情會連不到"""
+    base, n = fake37.http(lambda: clock37["now"]), [0]
+
+    def get(url, referer=None, timeout=20):
+        js = base(url, referer, timeout)
+        if "getStockInfo" in url:
+            n[0] += 1
+            if n[0] == lose:
+                raise OSError("假的連線失敗")
+            for x in js["msgArray"]:
+                if x["c"] in cut:
+                    x["z"] = "-"
+        return js
+    return get
+
+
+def put43(h, D, code, r):
+    """把這支股票在 D 那天收盤後的名次改成第 r + 1 名（每一種學法都改）"""
+    rk = h.brain["ranks"][D]["o"]
+    for m, o in rk.items():
+        rest = [o[i:i + 4] for i in range(0, len(o), 4) if o[i:i + 4] != code]
+        rk[m] = "".join(rest[:r] + [code] + rest[r:])
+
+
+# 第一天 11:00 一次買兩支：錢平分、不會買到同一支；第二支可以用掉第一支剩下的零頭
+h43 = two43()
+run37(2027, 7, 1, 8, 5, h=h43)
+rk43 = h43.brain["ranks"]["20270630"]
+can43 = lambda money, skip=(): next(c for c in h43.order("20270630") if c not in rk43["f"] and c not in skip and h43.market.row("20270630", c)[3] * 1.02 * 1.001 + 1 <= money)
+ev43 = run37(2027, 7, 1, 11, 1, h=h43)
+a43, b43 = h43.state["pos"], h43.state["pos2"]
+check(who43(ev43) == [("buy", can43(500)), ("buy", can43(1000 - a43["cost"], (a43["code"],)))] == [("buy", a43["code"]), ("buy", b43["code"])] and a43["cost"] <= 500 and h43.free() == 0
+      and near43(h43.state["cash"], 1000 - a43["cost"] - b43["cost"]) and h43.state["cash"] >= 0 and near43(hf.state_value(h43.state), 1000), f"第一天要買兩支、錢平分：{who43(ev43)} {a43['cost']} {b43['cost']}")
+check([e["have"] for e in ev43] == [0, 1] and (a43["no"], b43["no"]) == (1, 2) and h43.state["days"]["20270701"]["did"] == ["buy", "buy"] and h43.state["last_pick"]["pos"]["code"] == b43["code"]
+      and h43.state["last_pick"]["prev"]["pos"]["code"] == a43["code"] and h43.state["last_day"] == "20270701" and not h43.due(TW37(2027, 7, 1, 11, 2)), "買兩支的紀錄不對")
+rank43 = [h43.info("20270630", c)["rank"] for c in own43(h43)]
+check(rank43[0] < rank43[1] and ev43[1]["top"][0]["gain"] == hf.rank_gain(2)[0] and ev43[0]["top"][0]["gain"] == hf.rank_gain(1)[0], f"第二支是買得到的第 2 名，十年平均要用第 2 名的：{rank43}")
+check(who43(run37(2027, 7, 1, 11, 1, h=house41(dict(cfg43, slots=1)))) == [("buy", next(c for c in h43.order("20270630") if c not in rk43["f"] and h43.market.row("20270630", c)[3] * 1.02 * 1.001 + 1 <= 1000))], "選 1 支就只買一支")
+# 買完第一支剛好斷線：第二支下一分鐘再買（重開程式也一樣），結果跟一次買兩支一樣
+hx43, hf.HTTP = two43(), mis43(lose=2)
+run37(2027, 7, 1, 8, 5, h=hx43)
+e43 = run37(2027, 7, 1, 11, 1, h=hx43)
+check(who43(e43) == [("buy", a43["code"])] and hx43.state["last_day"] == "20270630" and hx43.free() == 1, f"買完第一支斷線，今天還沒做完：{who43(e43)}")
+hx43 = hf.HouseFund(hx43.dir, lambda: dict(hf.DEFAULT_CFG, **cfg43))
+check(hx43.due(TW37(2027, 7, 1, 11, 2)) and who43(run37(2027, 7, 1, 11, 2, h=hx43)) == [("buy", b43["code"])] and hx43.state["pos2"]["shares"] == b43["shares"] and hx43.state["last_day"] == "20270701", "下一分鐘要把第二支買完")
+hf.HTTP = fake37.http(lambda: clock37["now"])
+
+# 第一支買到了、其他全部漲停買不到：第二份錢休息，選股卡和當天的紀錄要留著買的那一支
+hz43 = two43()
+run37(2027, 7, 1, 8, 5, h=hz43)
+fake37.live.update({("20270701", c): "up" for c in fake37.codes if c != a43["code"]})
+e43 = run37(2027, 7, 1, 11, 1, h=hz43)
+fake37.live.clear()
+check([(e["type"], e.get("why")) for e in e43] == [("buy", None), ("rest", "noquote")] and hz43.state["last_pick"]["type"] == "buy" and hz43.state["last_pick"]["pos"]["code"] == a43["code"] and hz43.state["days"]["20270701"]["kind"] == "buy"
+      and hz43.state["days"]["20270701"]["did"] == ["buy", "rest"] and hz43.free() == 1 and hz43.state["last_day"] == "20270701", f"買了一支、第二支買不到：{[(e['type'], e.get('why')) for e in e43]}")
+
+# 隔天 10:00 兩支都看：各自續抱；其中一支還沒有成交價就先看另一支，等一下再補看，不能重複算天數
+run37(2027, 7, 2, 8, 5, h=h43); run37(2027, 7, 2, 8, 5, h=hx43)
+put43(h43, "20270701", b43["code"], 1)
+put43(h43, "20270701", a43["code"], 0)
+ev43 = run37(2027, 7, 2, 10, 1, h=h43)
+check(ev43[0]["first"]["code"] == a43["code"] and ev43[1]["first"] is None, f"今天的第 1 名就是手上的另一支：不用說為什麼不換：{ev43[1]['first']}")
+check(who43(ev43) == [("hold", a43["code"]), ("hold", b43["code"])] and [hf.last_hold(h43.view, p)["pos"]["code"] for p in hf.bag(h43.view)] == own43(h43) and fake37.calls[-1].count("tse_") == 2
+      and h43.state["last_day"] == "20270702" and not h43.due(TW37(2027, 7, 2, 11, 1)), f"兩支都要看，而且一次問完：{who43(ev43)}")
+hf.HTTP = mis43(cut=(b43["code"],))
+e43 = run37(2027, 7, 2, 10, 1, h=hx43)
+check(who43(e43) == [("hold", a43["code"])] and hx43.state["last_day"] == "20270701" and run37(2027, 7, 2, 10, 2, h=hx43) == [] and hx43.due(TW37(2027, 7, 2, 10, 3)), f"沒有成交價的等一下再看：{who43(e43)}")
+hf.HTTP = fake37.http(lambda: clock37["now"])
+e43 = run37(2027, 7, 2, 10, 3, h=hx43)
+check(who43(e43) == [("hold", b43["code"])] and [p["held"] for p in hf.bag(hx43.state)] == [1, 1] and hx43.state["last_day"] == "20270702" and hx43.state["days"]["20270702"]["did"] == ["hold", "hold"], f"補看的時候不能重複算：{who43(e43)}")
+
+# 資產總覽：兩支加起來；漲跌各算各的；只問得到一支也可以
+net43 = lambda p, px, div=0.0: hf.sell_result(p["shares"], px, h43.cfg())["net"] + p["shares"] * div
+adds43 = lambda o: near43(o["total"], 1000 + o["real"] + o["unreal"], 1e-6) and near43(o["total"], o["cash"] + sum(x["net"] for x in o["list"]), 1e-6) and near43(o["unreal"], sum(x["unreal"] for x in o["list"]), 1e-6)
+clock37["now"] = TW37(2027, 7, 2, 11, 30)
+fake37.live.update({("20270702", a43["code"]): a43["price"] * 1.06, ("20270702", b43["code"]): b43["price"] * 0.97})
+hf.HTTP = mis43(cut=(b43["code"],))
+check(h43.look() and set(h43.quote) == set(own43(h43)) and near43(h43.quote[b43["code"]]["price"], h43.quote[b43["code"]]["ref"], 1e-4), "還沒成交的先用昨天的收盤價")
+hf.HTTP = fake37.http(lambda: clock37["now"])
+check(h43.look() and fake37.calls[-1].count("tse_") == 2, "兩支要一次問完")
+o43 = h43.overview()
+check([x["code"] for x in o43["list"]] == own43(h43) and near43(o43["list"][0]["net"], net43(a43, a43["price"] * 1.06), 0.02) and near43(o43["list"][1]["net"], net43(b43, b43["price"] * 0.97), 0.02) and adds43(o43)
+      and o43["list"][0]["unreal"] > 0 > o43["list"][1]["unreal"] and near43(o43["unreal_pct"], o43["unreal"] / (a43["cost"] + b43["cost"]), 1e-9)
+      and near43(o43["today"], sum(net43(p, x["price"]) - net43(p, x["ref"]) for p, x in zip((a43, b43), o43["list"])), 0.02), f"兩支加起來不對：{o43}")
+fake37.live.clear()
+v43 = _cp37.deepcopy(h43.view)
+check(h43.overview() == o43 and h43.view == v43, "算總資產不能動到存檔")
+
+# 賣掉一支：另一支往前移；11:00 用賣掉的錢買新的，不能買到手上那一支
+days43 = lambda h, D0, D1, hours=((8, 5), (10, 1), (11, 1), (15, 0)): [e for D in fake37.days if D0 <= D <= D1 for hh, mm in hours for e in run37(int(D[:4]), int(D[4:6]), int(D[6:]), hh, mm, h=h)]
+
+
+def sellable43(h, which, D):
+    """讓手上的這幾支在 D 那天剛好抱滿 20 天、名次排在最後面（不然還在前 2 名會直接續抱）"""
+    for p in which:
+        p["k"] = 19
+        put43(h, h.prev_trading(D), p["code"], 999)
+
+
+run37(2027, 7, 5, 8, 5, h=h43)
+sellable43(h43, [h43.state["pos"]], "20270705")
+was43, a43, b43 = hf.state_value(h43.state), h43.state["pos"], h43.state["pos2"]
+ev43 = run37(2027, 7, 5, 10, 1, h=h43)
+s43 = ev43[0]
+check(who43(ev43) == [("sell", a43["code"]), ("hold", b43["code"])] and own43(h43) == [b43["code"]] and h43.state["pos2"] is None and s43["rest"] == [f"{b43['code']} {b43['name']}"] and near43(s43["before"], was43)
+      and near43(s43["after"], was43 + s43["trade"]["pnl"]) and near43(h43.state["cash"], s43["after"] - b43["cost"]) and hf.last_hold(h43.state, h43.state["pos"])["date"] == "20270705" and s43["trade"]["sold"] == 3
+      and h43.state["last_day"] < "20270705" and h43.free() == 1, f"賣掉一支：{who43(ev43)} {s43['before']} {s43['after']} {h43.state['cash']}")
+cash43 = h43.state["cash"]
+ev43 = run37(2027, 7, 5, 11, 1, h=h43)
+c43 = h43.state["pos2"]
+check(who43(ev43) == [("buy", c43["code"])] and c43["code"] != b43["code"] and own43(h43) == [b43["code"], c43["code"]] and c43["cost"] <= cash43 < c43["cost"] + c43["price"] * 1.003 + 1 and h43.state["last_day"] == "20270705"
+      and h43.state["days"]["20270705"]["did"] == ["sell", "hold", "buy"] and h43.state["days"]["20270705"]["kind"] == "buy" and c43["no"] == 4, f"賣掉的錢要拿去買新的一支：{who43(ev43)} {cash43} {c43['cost']}")
+
+# 先買的那一支比較晚才有成交價、而且要賣掉：後買的先決定續抱，它的續抱紀錄要跟著往前移
+hx43 = two43()
+run37(2027, 7, 1, 8, 5, h=hx43); run37(2027, 7, 1, 11, 1, h=hx43); run37(2027, 7, 2, 8, 5, h=hx43)
+x43, z43 = own43(hx43)
+sellable43(hx43, hf.bag(hx43.state)[:1], "20270702")
+hf.HTTP = mis43(cut=(x43,))
+e43 = run37(2027, 7, 2, 10, 1, h=hx43)
+hf.HTTP = fake37.http(lambda: clock37["now"])
+e43 += run37(2027, 7, 2, 10, 5, h=hx43)
+hx43.refresh_view()
+check(who43(e43) == [("hold", z43), ("sell", x43)] and own43(hx43) == [z43] and (hf.last_hold(hx43.view, hx43.view["pos"]) or {}).get("date") == "20270702" and hx43.overview()["list"][0]["src"] == "look", f"續抱紀錄要跟著股票走：{who43(e43)}")
+
+# 兩支同一天賣：兩張結算卡都留著、小圖那一天記最後的錢，然後再買兩支
+run37(2027, 7, 6, 8, 5, h=h43)
+sellable43(h43, hf.bag(h43.state), "20270706")
+both43 = own43(h43)
+ev43 = run37(2027, 7, 6, 10, 1, h=h43)
+check(who43(ev43) == [("sell", c) for c in both43] and own43(h43) == [] and h43.state["last_sell"]["trade"]["code"] == both43[1] and h43.state["last_sell"]["prev"]["trade"]["code"] == both43[0]
+      and [x for x in h43.state["value_hist"] if x[0] == "20270706"] == [["20270706", round(h43.state["cash"], 2)]] and near43(h43.state["cash"], 1000 + sum(t["pnl"] for t in h43.state["trades"])) and h43.free() == 2, f"兩支同一天賣：{who43(ev43)}")
+p43 = hf.value_series(h43.state)[-1]
+check((p43["date"], p43["trade"]["code"], [t["code"] for t in p43["also"]]) == ("20270706", both43[1], both43[:1]), f"小圖那一天要記兩筆：{p43}")
+ev43 = run37(2027, 7, 6, 11, 1, h=h43)
+check([e["type"] for e in ev43] == ["buy", "buy"] and len(set(own43(h43))) == 2 and h43.state["pos"]["cost"] <= (h43.state["cash"] + sum(p["cost"] for p in hf.bag(h43.state))) / 2, f"空了兩格就再買兩支：{who43(ev43)}")
+h43.refresh_view()
+
+# 手機：兩支一起買、一起賣寫在同一則；照實際做的先後排；同一分鐘分兩次買也不會漏
+t43 = h43.view["trades"]
+msg43 = lambda evs: pp.trade_message(h43.view, evs)
+buys43 = [e for e in pp.events(h43.view) if e["kind"] == "buy" and e["date"] == "20270706"]
+sells43 = [e for e in pp.events(h43.view) if e["kind"] == "sell" and e["date"] == "20270706"]
+check([(e["kind"], e["t"]["code"]) for e in pp.events(h43.view)] == [("buy", t43[0]["code"]), ("buy", t43[1]["code"]), ("sell", t43[0]["code"]), ("buy", t43[2]["code"]), ("sell", t43[1]["code"]), ("sell", t43[2]["code"]),
+      ("buy", own43(h43)[0]), ("buy", own43(h43)[1])], f"買賣要照先後排：{[(e['kind'], e['t']['code']) for e in pp.events(h43.view)]}")
+check(msg43(buys43)["title"] == "買進 " + "、".join(f"{p['code']} {p['name']}" for p in hf.bag(h43.view)) and msg43(sells43)["title"] == f"賣出 {both43[0]} 測試{both43[0]}、{both43[1]} 測試{both43[1]}"
+      and msg43(buys43)["body"].count("股") >= 2, f"兩支一起買賣的標題：{msg43(buys43)['title']} {msg43(sells43)['title']}")
+ph43 = pp.Phone(dirs41[0] / "phone43.json")
+ph43.d.update(key="K" * 22, password="1" * 16, mark=buys43[0]["key"])
+low43 = _cp37.deepcopy(h43.view)                                  # 第二支的代號比較小、時間一樣：不能因為排在前面就當作傳過了
+low43["pos2"]["code"], low43["pos2"]["time"] = "0001", low43["pos"]["time"]
+check([e["t"]["code"] for e in ph43.pending(low43)] == ["0001"], f"同一分鐘分兩次買：第二支也要通知：{[e['key'] for e in ph43.pending(low43)]}")
+check(all(f"手上 {p['code']} {p['name']} " in pp.week_message(h43.view, "2027-W27")["body"] for p in hf.bag(h43.view)) and all(p["code"] in pp.test_message(h43.view)["body"] for p in hf.bag(h43.view)), "每週小報告、測試通知要寫兩支")
+
+# 以前的存檔（只有一支、錢幾乎用完）：先不買第二支，賣掉以後才分成兩份；剩的錢夠多就直接買第二支
+for left43, want in ((40.0, 0), (320.0, 1)):
+    hx43 = two43()
+    run37(2027, 7, 1, 8, 5, h=hx43)
+    hx43.state.update(cash=left43, pos=dict(a43, date="20270630", cost=950.0 if left43 < 100 else 680.0, held=3, k=3, seen="20270630"), last_day="20270630")
+    for k in ("pos2", "no"):
+        hx43.state.pop(k, None)
+    hx43.state["pos"].pop("am", None); hx43.state["pos"].pop("no", None)
+    e43 = run37(2027, 7, 1, 10, 1, h=hx43) + run37(2027, 7, 1, 11, 1, h=hx43)
+    check([e["type"] for e in e43] == ["hold"] + ["buy"] * want and len(hf.bag(hx43.state)) == 1 + want and hx43.state["last_day"] == "20270701", f"舊存檔剩 {left43} 元：{who43(e43)}")
+    hx43.save()
+    hx43 = hf.HouseFund(hx43.dir, lambda: dict(hf.DEFAULT_CFG, **cfg43))
+    check(len(hf.bag(hx43.view)) == 1 + want and hx43.vacant() is False, "重開以後手上的股票要一樣")
+# 抱兩支的時候改成 1 支：手上的照常抱，兩支都賣掉以後只買一支
+cfg43b = dict(cfg43)
+hx43 = house41(cfg43b)
+days43(hx43, "20270701", "20270702")
+cfg43b["slots"] = 1
+run37(2027, 7, 5, 8, 5, h=hx43)
+sellable43(hx43, hf.bag(hx43.state)[:1], "20270705")
+e43 = run37(2027, 7, 5, 10, 1, h=hx43) + run37(2027, 7, 5, 11, 1, h=hx43)
+check([e["type"] for e in e43] == ["sell", "hold"] and len(hf.bag(hx43.state)) == 1 and hx43.state["last_day"] == "20270705" and not hx43.vacant(), f"改成 1 支：賣掉一支以後不能再買：{who43(e43)}")
+run37(2027, 7, 6, 8, 5, h=hx43)
+sellable43(hx43, hf.bag(hx43.state), "20270706")
+e43 = run37(2027, 7, 6, 10, 1, h=hx43) + run37(2027, 7, 6, 11, 1, h=hx43)
+check([e["type"] for e in e43] == ["sell", "buy"] and len(hf.bag(hx43.state)) == 1 and hx43.state["cash"] < hx43.state["pos"]["price"] * 1.02 + 2, f"都賣掉以後只買一支、用全部的錢：{who43(e43)}")
+
+# 抱到最多天數、還在前 2 名：直接續抱（賣掉也會再買回來）；抱 1 支的時候只有第 1 名才行
+info43 = lambda r: {"rank": r, "n": 40, "pct": r / 40, "flag": False}
+check([hf.exit_rule(hf.STRAT["rank30"], 120, 120, info43(r), 0.0, top) for r, top in ((2, 2), (2, 1), (3, 2), (1, 1))] == [(False, "again"), (True, "max"), (True, "max"), (False, "again")]
+      and "還是第 2 名" in hf.exit_text("again", hf.STRAT["rank30"], info43(2)), "時間到了的續抱規則不對")
+for sl43, want in ((2, [("hold", "again"), ("hold", "again"), ("sell", "time")]), (1, [("hold", "again"), ("sell", "time"), ("sell", "time")])):      # 真的跑一次：手上的排第 1、2、3 名，今天剛好抱滿 20 天
+    got43 = []
+    for r43 in (0, 1, 2):
+        hx43 = house41(dict(cfg43, slots=sl43))
+        run37(2027, 7, 1, 8, 5, h=hx43); run37(2027, 7, 1, 11, 1, h=hx43); run37(2027, 7, 2, 8, 5, h=hx43)
+        hx43.state["pos2"], me43 = None, hx43.state["pos"]
+        me43["k"] = 19
+        put43(hx43, "20270701", me43["code"], r43)
+        e43 = run37(2027, 7, 2, 10, 1, h=hx43)[0]
+        got43.append((e43["type"], e43.get("why") or e43["trade"]["why"]))
+    check(got43 == want, f"抱滿天數以後，前 {sl43} 名直接續抱：{got43}")
+# 其中一支下市（20 天沒有成交）：只賣那一支，另一支照常，空位補新的
+hx43 = two43()
+run37(2027, 7, 1, 8, 5, h=hx43); run37(2027, 7, 1, 11, 1, h=hx43)
+keep43 = hx43.state["pos2"]["code"]
+hx43.state["pos"].update(code="9998", name="不見了", gone=hf.GONE_DAYS - 1, last=hx43.state["pos"]["price"])
+e43 = run37(2027, 7, 2, 15, 0, h=hx43)
+check([x for x, _ in who43(e43)] == ["sell", "hold", "buy"] and e43[0]["trade"]["code"] == "9998" and e43[0]["trade"]["why"] == "gone" and own43(hx43)[0] == keep43 and len(own43(hx43)) == 2, f"其中一支下市：{who43(e43)}")
+
+# 電腦天天開（收盤後才開）和好幾個星期才開一次：每一筆買賣、手上的股票、錢都要一樣
+hA43, hB43 = two43(strategy="rank15"), two43(strategy="rank15")
+days43(hA43, "20270701", "20270820", ((15, 0),))
+for _ in range(8):
+    run37(2027, 8, 20, 15, 0, h=hB43)
+key43 = lambda h: ([(t["code"], t["date"], t["sell_date"], round(t["pnl"], 6), t["no"], t["sold"]) for t in h.state["trades"]], own43(h), round(h.state["cash"], 6), h.state["last_day"], h.state["no"])
+check(key43(hA43) == key43(hB43) and len(hA43.state["trades"]) >= 1 and hA43.state["last_day"] == "20270820", f"天天開和很久才開一次不一樣：{key43(hA43)} {key43(hB43)}")
+check(all(not (x["date"] < y["sell_date"] and y["date"] < x["sell_date"]) or x["code"] != y["code"] for i, x in enumerate(hA43.state["trades"]) for y in hA43.state["trades"][:i]), "同一時間不能抱兩份一樣的股票")
+
+# 美股保險：手上的照常續抱，空著的那一份先不買
+hx43 = two43(us=True)
+hf.HTTP = sp41.get(fake37.http(lambda: clock37["now"]))
+hx43.state.update(cash=500.0, pos=dict(a43, date="20270630", cost=500.0, held=3, k=3, seen="20270630", am=""), pos2=None, last_day="20270630")
+run37(2027, 7, 1, 8, 5, h=hx43)
+e43 = run37(2027, 7, 1, 10, 1, h=hx43) + run37(2027, 7, 1, 11, 1, h=hx43)
+check([(e["type"], e.get("why") if e["type"] == "rest" else "") for e in e43] == [("hold", ""), ("rest", "us")] and e43[1]["have"] == 1 and hx43.vacant() and hx43.state["days"]["20270701"]["kind"] == "rest"
+      and hx43.state["days"]["20270701"]["did"] == ["hold", "rest"], f"美股保險擋著第二支：{[(e['type'], e.get('why')) for e in e43]}")
+rest43 = e43[1]
+hf.HTTP = fake37.http(lambda: clock37["now"])
+
+# 復盤報告：兩支都要寫；買幾筆、續抱幾天
+run37(2027, 7, 17, 9, 0, h=h43)
+rep43 = dict(h43.state["reports"][max(h43.state["reports"])]["sections"])
+one43, two43t = " ".join(rep43["一、本週成績"]), " ".join(rep43["二、每一筆交易"])
+check(all(f"還沒賣的 {p['code']} {p['name']}" in one43 and f"還在手上：{p['code']} {p['name']}" in two43t for p in hf.bag(h43.state)) and one43.count("總資產（現金＋股票）") == 1 and f"{h43.overview()['total']:,.0f} 元" in one43
+      and two43t.count("之後怎麼賣") == 1, f"復盤報告要寫兩支：{one43}")
+
+# 畫面：兩支都列出來、還空著一份錢、選股卡第幾支、續抱泡泡一次說兩支、選單
+house43 = pet.house
+pet.house = pet.house_worker.house = pet.quote_worker.house = h43
+w43 = d.HouseDialog(pet); w43.show(); app.processEvents()
+t_ = txt37(w43)
+check("最多同時抱 1 支" in t_, "改成 1 支的時候要寫清楚")
+w43.close()
+d.S["house_slots"] = 2
+w43 = d.HouseDialog(pet); w43.show(); app.processEvents()
+t_ = txt37(w43)
+check(all(f"{p['code']} {p['name']}" in t_ for p in hf.bag(h43.view)) and "最多同時抱 2 支" in t_ and t_.count("成本均價") == 2 and all("損益 " + d.delta_html(x["unreal"], x["unreal_pct"]) in t_ for x in h43.overview()["list"]) and "還空著一份錢" not in t_ and f">{h43.overview()['total']:,.0f}</span>" in t_
+      and w43.height() <= 740, f"視窗要列出兩支、不能太高：{w43.height()} {t_[:300]}")
+w43.close()
+# 視窗開著的時候剛好買了第二支：跟著變高、字不能切到、按鈕還在螢幕裡；螢幕很矮（筆電放大 150%）也放得下
+from PySide6.QtCore import QRect as _QRect43
+from PySide6.QtGui import QScreen as _QScreen43
+cut43 = lambda w: [l.text()[:40] for l in w.findChildren(d.QLabel) if l.wordWrap() and l.isVisible() and l.height() < l.heightForWidth(l.width())]
+low43w = lambda w: max(b.mapTo(w, b.rect().bottomLeft()).y() for b in w.findChildren(d.QPushButton) if b.isVisible())
+keep43v, geo43 = h43.view, _QScreen43.availableGeometry
+for tall43 in (1040, 693):
+    _QScreen43.availableGeometry = lambda self, h=tall43: _QRect43(0, 0, 1920, h)
+    h43.view = dict(keep43v, pos2=None)
+    w43 = d.HouseDialog(pet); w43.show(); app.processEvents()
+    was43h = w43.height()
+    h43.view = keep43v
+    w43.refresh(); app.processEvents(); app.processEvents()
+    check(w43.height() > was43h and (not cut43(w43) or tall43 < 700) and low43w(w43) < w43.height() <= tall43 and w43.geometry().bottom() <= tall43, f"開著的時候買第二支，視窗要跟著變高（螢幕 {tall43}）：{was43h} {w43.height()} {cut43(w43)}")
+    w43.close()
+    w43 = d.HouseDialog(pet); w43.show(); app.processEvents()
+    check(not cut43(w43) and w43.height() <= tall43 and txt37(w43).count("成本均價") == 2 and txt37(w43).count("市值") == (2 if tall43 > 700 else 0) and "收盤價" in txt37(w43), f"兩支股票在矮螢幕也要放得下（{tall43}）：{w43.height()} {cut43(w43)}")
+    w43.close()
+_QScreen43.availableGeometry = geo43
+pet.house = pet.house_worker.house = pet.quote_worker.house = hx43
+hx43.refresh_view()
+w43 = d.HouseDialog(pet)
+check("還空著一份錢：美股保險先擋著" in txt37(w43) or "還空著一份錢：下一個交易日 11:00 挑新的" in txt37(w43), "空著一份錢要說什麼時候買")
+w43.close()
+c43w = d.PickCard(pet, rest43)
+check("另一份錢今天先不買" in txt37(c43w), "手上有股票、第二份錢休息：不能說成空手")
+c43w.close()
+pet.house = pet.house_worker.house = pet.quote_worker.house = h43
+c43w = d.PickCard(pet, h43.view["last_pick"])
+check("第 2 支（錢分成兩份" in txt37(c43w), "選股卡要說第幾支")
+c43w.close()
+c43w = d.PickCard(pet, {k: v for k, v in h43.view["last_pick"].items() if k not in ("have", "slots")})
+check("錢分成兩份" not in txt37(c43w), "升級以前買的那一支用了全部的錢，不能說分成兩份")
+c43w.close()
+c43w = d.SellCard(pet, s43)
+check(f"還抱著 {s43['rest'][0]}，先照買進的錢算" in txt37(c43w), "結算卡要說還抱著另一支")
+c43w.close()
+hold43 = [hf.last_hold(h43.view, p) for p in hf.bag(h43.view)]
+pet.bubble.hide()
+pet.on_house_events([dict(e, live=True) for e in hold43])
+check(all(f"續抱 {e['pos']['code']}" in pet.bubble.text for e in hold43) and not pet.house_ui, f"兩支續抱要一起說：{pet.bubble.text}")
+pet.bubble.on_click(); app.processEvents()
+card43 = [w for w in app.topLevelWidgets() if isinstance(w, d.HoldCard) and w.isVisible()]
+check(len(card43) == 1 and hold43[0]["pos"]["name"] in txt37(card43[0]) and len(pet.house_q) == 1, "點泡泡：先看第一張，關掉再跳第二張")
+for w in card43:
+    w.close()
+pet.house_q.clear(); pet.house_ui = False
+pet.bubble.hide()
+pet.on_house_events([dict(rest43, live=True), dict(h43.view["last_pick"], live=True)])
+check("不買" not in pet.bubble.text and "休息" not in pet.bubble.text, f"買了一支、另一支休息：不用再說休息：{pet.bubble.text}")
+pet.house_q.clear(); pet.house_ui = False
+for w in app.topLevelWidgets():
+    if isinstance(w, (d.PickCard, d.HoldCard, d.SellCard)):
+        w.close()
+merge43 = d.CatchupCard.merge_holds([dict(type="hold", pos={"code": c}, date=D, held=i) for i, D in enumerate(("20270701", "20270702", "20270705")) for c in ("1111", "2222")] + [{"type": "sell"}] + [dict(type="hold", pos={"code": "2222"}, date="20270706", held=4)])
+check([(e["type"], (e.get("pos") or {}).get("code"), (e.get("first_day") or {}).get("date"), e.get("date")) for e in merge43] == [("hold", "1111", "20270701", "20270705"), ("hold", "2222", "20270701", "20270705"), ("sell", None, None, None), ("hold", "2222", "20270706", "20270706")],
+      f"補做的交易：兩支輪流續抱要各自合成一行：{merge43}")
+tip43 = d.MoneyChart(hf.value_series(h43.state)).tip_text(next(i for i, x in enumerate(hf.value_series(h43.state)) if x.get("also")))
+check(all(f"賣掉 {c} " in tip43 for c in both43), f"小圖：同一天賣兩支都要寫：{tip43}")
+menu43 = d.build_menu(pet)
+hm43 = next(a.menu() for a in menu43.actions() if a.text() == "寵物買房基金（模擬股票）")
+txt43 = [a.text() for a in hm43.actions()]
+check(sum(x.startswith("再看一次選股卡（") for x in txt43) == 2 and sum(x.startswith("再看一次續抱（") for x in txt43) == 2 and sum(x.startswith("再看一次賣出結算（") for x in txt43) == 2 and "同時抱幾支：2 支" in txt43
+      and all(any(p["code"] in x for x in txt43) for p in hf.bag(h43.view)), f"選單要能看兩支的卡片：{txt43}")
+slot43 = next(a.menu() for a in hm43.actions() if a.text().startswith("同時抱幾支"))
+check([a.isChecked() for a in slot43.actions()] == [True, False], "選單要勾現在的")
+slot43.actions()[1].trigger()
+check(d.S["house_slots"] == 1 and d.house_cfg()["slots"] == 1 and json.loads(sf.read_text(encoding="utf-8"))["house_slots"] == 1 and "手上的賣掉以後，一次只抱 1 支" in pet.bubble.text, f"改成 1 支要存起來：{pet.bubble.text}")
+slot43.actions()[0].trigger()
+check(d.S["house_slots"] == 2 and "把錢分成兩份，最多同時抱 2 支" in pet.bubble.text and "等手上" not in pet.bubble.text, f"改成 2 支：{pet.bubble.text}")
+d.S["house_slots"] = "亂寫"
+check(d.house_cfg()["slots"] == 2, "看不懂的設定要用預設的 2 支")
+d.save_setting("house_slots", 2)
+pet.house = pet.house_worker.house = pet.quote_worker.house = house43
+hf.now_tw, hf.HTTP, hf.SLEEP = now43, _real_http37, _real_sleep37
+hf.DEFAULT_CFG["slots"] = 2
+pet.bubble.hide(); app.processEvents()
+for p43 in dirs41:
+    _sh37.rmtree(p43, ignore_errors=True)
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:

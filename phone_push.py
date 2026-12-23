@@ -145,14 +145,15 @@ def read_key(text):
 
 # ---------------- 買房基金的存檔 → 通知的文字 ----------------
 def events(view):
-    """一筆一筆的買賣（舊 → 新）。key 開頭是日期和時間"""
+    """一筆一筆的買賣，照實際做的先後排（no、sold = 第幾件；同時抱 2 支的話，先買的不一定先賣。v1.42 以前沒有記，照存檔的順序）。
+    key 開頭是日期和時間"""
     out, v = [], view or {}
-    for t in list(v.get("trades") or []) + ([v["pos"]] if v.get("pos") else []):
+    for t in list(v.get("trades") or []) + house_fund.bag(v):
         for kind, date, hm, est in [("buy", t["date"], t.get("time") or "11:00", t.get("est"))] + (
                 [("sell", t["sell_date"], t.get("sell_time") or "10:00", t.get("sell_est"))] if t.get("sell_date") else []):
             out.append({"kind": kind, "date": date, "time": hm, "est": bool(est), "t": t,
                         "key": f"{date} {hm} {kind} {t['code']}"})
-    return out
+    return sorted(out, key=lambda e: e["t"].get("no" if e["kind"] == "buy" else "sold", 0))
 
 
 def _stock(t):
@@ -208,14 +209,16 @@ def trade_message(view, evs):
             div = t.get("dividend") or 0
             lines.append(_pnl(t) + (f"，含股息 {div:,.0f} 元" if div >= 0.5 else "") + "，" + _fund(view))
         else:
-            now = view.get("pos") and view["pos"]["date"] == t["date"] and view["pos"]["code"] == t["code"]
+            now = any(p["date"] == t["date"] and p["code"] == t["code"] for p in house_fund.bag(view))
             lines.append(f"共花 {t['cost']:,.0f} 元" + (f"，現金剩 {view['cash']:,.0f} 元" if now else ""))
             sold = [x for x in events(view) if x["kind"] == "sell" and x["date"] == e["date"]]
             if sold:                                      # 同一天先賣再買：手機剛好漏掉上一則也看得到
                 lines.append(f"今天 {sold[-1]['time']} 賣出 {_stock(sold[-1]['t'])}，{_pnl(sold[-1]['t'])}")
     else:
-        same = len(evs) == 2 and evs[0]["date"] == evs[1]["date"] and evs[0]["kind"] == "sell" and evs[1]["kind"] == "buy"
-        title = f"賣出 {_stock(evs[0]['t'])}、買進 {_stock(evs[1]['t'])}" if same else f"{len(evs)} 筆買賣"
+        same = len(evs) == 2 and evs[0]["date"] == evs[1]["date"]         # 同一天的兩筆：標題直接寫是哪兩支
+        verb = {"buy": "買進 ", "sell": "賣出 "}
+        title = (verb[evs[0]["kind"]] + _stock(evs[0]["t"]) + "、" + ("" if evs[0]["kind"] == evs[1]["kind"] else verb[evs[1]["kind"]])
+                 + _stock(evs[1]["t"])) if same else f"{len(evs)} 筆買賣"
         lines = [f"（更早的 {len(evs) - MAX_LINES} 筆請看電腦）"] if len(evs) > MAX_LINES else []
         for e in evs[-MAX_LINES:]:
             t = e["t"]
@@ -238,15 +241,14 @@ def week_message(view, week):
     a, b = house_fund.ymd(mon), house_fund.ymd(mon + datetime.timedelta(days=4))
     sold = [t for t in view.get("trades") or [] if a <= t["sell_date"] <= b]
     pnl = round(sum(t["pnl"] for t in sold))
-    span, pos, lh = f"{house_fund.mmdd(a)}～{house_fund.mmdd(b)}", view.get("pos"), view.get("last_hold")
+    span, own = f"{house_fund.mmdd(a)}～{house_fund.mmdd(b)}", house_fund.bag(view)
     lines = [f"{span} 賣出 {len(sold)} 筆，" + (f"賺 {pnl:,} 元" if pnl > 0 else f"賠 {-pnl:,} 元" if pnl < 0 else "不賺不賠") if sold
              else f"{span} 沒有賣出"]
-    if pos:
-        hold = f"手上 {_stock(pos)} {_shares(pos, 'buy')} 股，抱了 {pos.get('held', 0)} 天"
-        if lh and lh["pos"]["code"] == pos["code"] and lh["pos"]["date"] == pos["date"]:
-            hold += f"（{house_fund.mmdd(lh['date'])} 看是 {lh['chg'] * 100:+.1f}%）"
-        lines.append(hold)
-    else:
+    for pos in own:
+        lh = house_fund.last_hold(view, pos)
+        lines.append(f"手上 {_stock(pos)} {_shares(pos, 'buy')} 股，抱了 {pos.get('held', 0)} 天"
+                     + (f"（{house_fund.mmdd(lh['date'])} 看是 {lh['chg'] * 100:+.1f}%）" if lh else ""))
+    if not own:
         lp = view.get("last_pick") or {}
         lines.append("手上沒有股票" + ("（美股保險：S&P 500 轉弱，先不買新的）" if lp.get("type") == "rest" and lp.get("why") == "us" else ""))
     return {"title": f"每週小報告：基金 {_total(view):,.0f} 元", "body": "\n".join(lines + [NOTE]),
@@ -256,8 +258,8 @@ def week_message(view, week):
 def test_message(view):
     lines = ["之後買進、賣出會像這樣跳出來"]
     if view:
-        pos = view.get("pos")
-        lines.append((f"現在手上：{_stock(pos)} {_shares(pos, 'buy')} 股，" if pos else "現在手上沒有股票，")
+        own = "、".join(f"{_stock(p)} {_shares(p, 'buy')} 股" for p in house_fund.bag(view))
+        lines.append((f"現在手上：{own}，" if own else "現在手上沒有股票，")
                      + f"基金 {_total(view):,.0f} 元")
     return {"title": "寵物連上你的手機了", "body": "\n".join(lines + [NOTE]), "level": "timeSensitive",
             "tag": "test " + secrets.token_hex(8), "test": True}
