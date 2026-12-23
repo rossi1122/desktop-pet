@@ -1,7 +1,8 @@
 """重新訓練寵物買房基金的模型（開發用：寵物自己不會執行，一般使用者不用安裝下面的套件）
 
     pip install numpy lightgbm
-    python tools/train_house_model.py download 資料夾              從 Yahoo Finance 抓 2013 年底到今天的每日股價（大約 1,100 支、20 分鐘；抓過的會跳過，要最新的就換一個新資料夾）
+    python tools/train_house_model.py download 資料夾              從 Yahoo Finance 抓 2013 年底到今天的每日股價（大約 1,100 支、20 分鐘），
+                                                              再從證交所抓公司成績（每月營收、月底的本益比表，大約 260 個檔、30 分鐘）；抓過的會跳過，要最新的就換一個新資料夾
     python tools/train_house_model.py train 資料夾 新模型.json       檢驗（走一步學一步）＋用全部資料訓練，最後跟現在的 house_model.json 比
 
 做法和理由寫在 docs/HOUSE_FUND_RESEARCH.md。
@@ -28,6 +29,7 @@ import house_fund as hf  # noqa: E402
 FIRST = 2015                       # 從哪一年開始學
 DATA_FROM = "20131201"             # 股價從哪一天開始抓：「過去一年的走勢」要往前看 13 個月底
 EVAL_FROM = "20170101"             # 從哪一天開始檢驗（前兩年只拿來學）
+FIRM_FROM = "201510"               # 公司成績從哪個月開始抓：不用訓練、只有檢驗的時候用，營收要往前看 12 個月
 TARGET_HS = (10, 20, 40, 60)       # 樹學的答案：抱這幾種天數的漲跌排名，平均起來
 EVERY = 500                        # 檢驗的時候每幾個交易日重新訓練一次（只用那天以前就知道的答案）
 SEEDS = (1, 2)                     # 樹和神經網路各練兩次（亂數不同），分數加起來
@@ -69,12 +71,12 @@ def parse_chart(js, index=False):
     return out
 
 
-def twse(url):
-    """查一次證交所；被擋（或沒連上）就等一下，換一條新的連線再試（雲端每次連線的對外位址可能不同，有些會被證交所擋）"""
+def twse(url, get=None):
+    """查一次證交所（get = 要檔案的時候用 hf.HTTP_FILE）；被擋（或沒連上）就等一下，換一條新的連線再試（雲端每次連線的對外位址可能不同，有些會被證交所擋）"""
     for k in range(8):
         hf.SLEEP(hf.REQUEST_GAP * (k + 1))
         try:
-            return hf.HTTP(url)
+            return (get or hf.HTTP)(url)
         except (OSError, ValueError) as err:
             log("證交所：", err, "等一下再試")
     raise SystemExit("證交所一直連不上，晚一點再試")
@@ -128,6 +130,22 @@ def download(folder):
         if i % 200 == 0:
             log(i, "/", len(codes))
     log(f"抓好 {len(list(folder.glob('*.json.gz')))} 支")
+    download_firm(folder)
+
+
+def download_firm(folder):
+    """公司成績（證交所）→ 資料夾/firm/：每個月的營收 rev_年月.json.gz、每個月底的本益比表 val_日期.json.gz（跟寵物存檔的格式一樣）"""
+    last = {d[:6]: d for d in sorted(json.loads(gzip.decompress((folder / "TWII.json.gz").read_bytes())))}
+    folder, new = folder / "firm", hf.rev_month(hf.ymd(hf.now_tw().date()))
+    folder.mkdir(exist_ok=True)
+    for ym in sorted(last)[:-1]:                           # 最後一個月還沒過完，不算
+        path = folder / f"rev_{ym}.json.gz"
+        if FIRM_FROM <= ym <= new and not path.exists():
+            path.write_bytes(gzip.compress(json.dumps(hf.parse_revenue(twse(hf.REV_URL.format(ym=ym), hf.HTTP_FILE))[1]).encode(), 5))
+        path = folder / f"val_{last[ym]}.json.gz"
+        if FIRM_FROM <= ym and not path.exists():
+            path.write_bytes(gzip.compress(json.dumps(hf.parse_value(twse(hf.VAL_URLS[0].format(date=last[ym])))).encode(), 5))
+    log(f"公司成績 {len(list(folder.glob('*.json.gz')))} 份")
 
 
 # ---------------- 整理資料 ----------------
@@ -174,12 +192,17 @@ def pet_months(raw, days):
     return months, events
 
 
+def firm_table(mk, P, codes):
+    t = mk.firm(P)
+    return {c: t.get(c) or [None] * len(hf.FIRM) for c in codes}
+
+
 def clue_chunk(span):
-    """第 a～b 天收盤以後的線索分數（用寵物自己的程式算）→ [(買進日, [第幾支股票], 分數)]"""
+    """第 a～b 天收盤以後的線索分數、公司成績的分數（用寵物自己的程式算）→ [(買進日, [第幾支股票], 線索分數, 公司分數)]"""
     np, days, dates, at = G["np"], G["days"], G["dates"], G["at"]
     mk, moves, out = hf.Market(), {}, []
     first = max(0, span[0] - hf.HISTORY_NEED)
-    mk.d.update(days={d: days[d] for d in dates[first:span[1]]}, months=G["months"], cut=G["events"])
+    mk.d.update(days={d: days[d] for d in dates[first:span[1]]}, months=G["months"], cut=G["events"], **G["firms"])
 
     def mv(i):
         if i not in moves:
@@ -189,7 +212,8 @@ def clue_chunk(span):
         table = hf.clue_table(mk, dates, p, mv)
         if len(table) >= hf.RANK_MIN:
             X = hf.rank_scores(table)
-            out.append((p + 1, [at[c] for c in table], np.array([X[c] for c in table], np.float32)))
+            firm = hf.firm_scores(firm_table(mk, dates[p], table))[0]
+            out.append((p + 1, [at[c] for c in table], np.array([X[c] for c in table], np.float32), np.array([firm[c] for c in table])))
         moves.pop(p - hf.HISTORY_NEED, None)
     return out
 
@@ -203,11 +227,15 @@ def prepare(folder):
     months, events = pet_months(stocks, days)
     dates, codes = sorted(days), sorted({c for d in days.values() for c in d["s"]})
     at, T, N = {c: j for j, c in enumerate(codes)}, len(dates), len(codes)
-    G.update(np=np, days=days, months=months, events=events, dates=dates, at=at, T=T, N=N, start=sum(d < f"{FIRST}0101" for d in dates))
+    firms = {k: {p.name[4:-8]: json.loads(gzip.decompress(p.read_bytes())) for p in (Path(folder) / "firm").glob(f"{k}_*.json.gz")} for k in ("rev", "val")}
+    if not firms["rev"] or not firms["val"]:
+        raise SystemExit("還沒有公司成績（資料夾/firm/），先跑一次 download")
+    G.update(np=np, days=days, months=months, events=events, dates=dates, at=at, T=T, N=N, start=sum(d < f"{FIRST}0101" for d in dates), firms=firms, codes=codes)
     parts = [x for part in parallel(clue_chunk, [(a, min(a + 60, T - 1)) for a in range(0, T - 1, 60)]) for x in part]
-    G["X"] = np.concatenate([x for _, _, x in parts])
-    G["day"] = np.concatenate([np.full(len(j), d) for d, j, _ in parts])
-    G["stock"] = np.concatenate([np.array(j) for _, j, _ in parts])
+    G["X"] = np.concatenate([x for _, _, x, _ in parts])
+    G["firm"] = np.concatenate([f for _, _, _, f in parts])
+    G["day"] = np.concatenate([np.full(len(j), d) for d, j, _, _ in parts])
+    G["stock"] = np.concatenate([np.array(j) for _, j, _, _ in parts])
     G["ptr"] = np.searchsorted(G["day"], np.arange(T + 1))
     px = np.full((6, T, N), np.nan)                        # 還原（含息）以後的開盤、收盤、均價；原本的收盤、成交、漲跌
     for t, d in enumerate(dates):
@@ -473,7 +501,8 @@ def check():
     log("樹和神經網路檢驗完了（走一步學一步）")
     moments()
     steady, nimble = (walk_linear(hf.LEARNERS[k]) for k in ("steady", "nimble"))
-    scores = dict(duo=by_day(day_z, tree) + by_day(day_z, net), tree=tree, net=net, steady=steady, nimble=nimble,
+    duo = by_day(day_z, tree) + by_day(day_z, net)
+    scores = dict(firm=by_day(day_z, duo) + hf.FIRM_W * G["firm"], duo=duo, tree=tree, net=net, steady=steady, nimble=nimble,
                   calm=np.where(np.isfinite(tree), -G["X"][:, hf.KEYS.index("risk60")], np.nan))
     rng = np.random.default_rng(1)
     scores.update({f"random{i}": rng.random(len(tree)) for i in range(RANDOM_RUNS)})
@@ -512,14 +541,19 @@ def pack_tree(n):
 
 
 def why_day(d):
-    """第 d 天每支股票：每個線索讓「合議」的分數加減多少"""
+    """第 d 天每支股票：每個線索讓「合議＋公司成績」的分數加減多少"""
     np, x = G["np"], G["X"][G["ptr"][d]:G["ptr"][d + 1]].astype(float)
     if not len(x):
         return None
     tree = np.array([hf.tree_why(G["trees"], row) for row in x.tolist()])
     net = sum(net_why_all(n, x) for n in G["nets"])
     c = tree / tree.sum(1).std() + net / net.sum(1).std()
-    return c - c.mean(0), x
+    mk = hf.Market()
+    mk.d.update(G["firms"])
+    table = firm_table(mk, G["dates"][d - 1], [G["codes"][j] for j in G["stock"][G["ptr"][d]:G["ptr"][d + 1]]])
+    ranks, why = hf.rank_scores(table, len(hf.FIRM)), hf.firm_scores(table)[1]
+    c = np.hstack([c / c.sum(1).std(), hf.FIRM_W * np.array([why[k] for k in table])])
+    return c - c.mean(0), np.hstack([x, np.array([ranks[k] for k in table])])
 
 
 def importance():
@@ -527,10 +561,10 @@ def importance():
     np, days = G["np"], [x for x in parallel(why_day, range(G["T"] - 600, G["T"], 12)) if x]
     why, X = np.vstack([w for w, _ in days]), np.vstack([x for _, x in days])
     imp, sd, shape = np.abs(why).mean(0), why.sum(1).std(), {}
-    for j, k in enumerate(hf.KEYS):
+    for j, k in enumerate(hf.KEYS + hf.FIRM_KEYS):
         cut = np.quantile(X[:, j], [0, .2, .4, .6, .8, 1])
         shape[k] = [round(float(why[(X[:, j] >= a) & (X[:, j] <= b), j].mean() / sd), 3) for a, b in zip(cut, cut[1:])]
-    return {k: round(float(v), 4) for k, v in zip(hf.KEYS, imp / imp.sum())}, shape
+    return {k: round(float(v), 4) for k, v in zip(hf.KEYS + hf.FIRM_KEYS, imp / imp.sum())}, shape
 
 
 def sample_rows():
@@ -576,7 +610,7 @@ def train(folder, out):
     rows = np.array(sample_rows())
     print("\n要換成新模型的話，tests/smoke_test.py 的 GOLD37 =", [round(float(v), 6) for v in predict(rows)])
     print("GOLD44 =", [round(float(v), 6) for v in sum(net_all(n, rows) for n in nets)])
-    print("記得重算 evidence 的 old（沒學過的 2001～2014 年）和 us（美股保險），沒有的話畫面就不會寫")
+    print("記得重算 evidence 的 old（沒學過的 2006～2014 年）和 us（美股保險），沒有的話畫面就不會寫")
 
 
 def compare(new, old):

@@ -269,7 +269,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 ## 會連線的網路服務
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫和天氣代碼，不需要帳號）
-- 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、除權除息表、即時行情，都是證交所的公開資料；資產總覽開著、股市開盤時，每 30 秒問一次手上股票的股價）
+- 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、除權除息表、即時行情、每月營收、本益比和淨值比，都是證交所的公開資料；資產總覽開著、股市開盤時，每 30 秒問一次手上股票的股價）
 - Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率；買房基金的美股支線讀 S&P 500 指數和 `us_stocks.json` 裡 472 家公司的股價，一天大約問 30 次；美股保險打開之後也讀 S&P 500 的收盤價）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 - YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）
@@ -282,7 +282,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 desktop_pet.py      主程式
 launcher.pyw        啟動器（處理更新後重啟、出錯自動還原）
 version.json        版本號與更新內容（更新視窗顯示的就是這裡）
-house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、算線索和排名、選股、手續費、每週復盤、每天記 6 種學法的準度和 7 種賣法的成績
+house_fund.py       寵物買房基金（模擬股票交易遊戲）的計算：抓證交所資料、算線索和排名、公司成績、選股、手續費、每週復盤、每天記 7 種學法的準度和 7 種賣法的成績
 house_us.py         買房基金的美股支線（另一份錢，1,000 美元開始）的計算：美股交易日、472 家公司的排名、大盤保險、手續費、買賣、股息和分割、每週小報告
 us_stocks.json      美股支線可以買的公司：代號、中文名字、做什麼的（只有個別公司，沒有 ETF）
 phone_push.py       手機通知：把買賣寫成一則訊息、加密、傳給 Bark，記住傳到哪一筆（代碼和密碼在 phone_token.json，不會 commit）

@@ -6654,7 +6654,7 @@ HOUSE_UP, HOUSE_DOWN, HOUSE_FLAT = "#D6303A", "#1E9A4A", "#777777"     # 跟台�
 HOUSE_STOCK, HOUSE_CASH = "#2F6FA8", "#B9791A"      # 資產總覽：股票藍、現金金黃（紅綠只用在漲跌）
 QUOTE_SEC, RETRY_QUOTE_MS = 30, 4000                # 資產總覽開著、股市開盤時，幾秒問一次股價；剛打開就連不到，幾毫秒後再試
 HOUSE_NOTE = "模擬交易遊戲（遊戲幣），不會真的下單，也不是投資建議｜資料來源：臺灣證券交易所"
-HOUSE_LOAD = "第一次大約 10 分鐘；證交所忙的話會自己放慢，可能要半小時"
+HOUSE_LOAD = "第一次大約 12 分鐘；證交所忙的話會自己放慢，可能要半小時"
 HOUSE_WHY = {"nodata": "證交所的資料還在下載，今天先休息",
              "money": "錢不夠買任何候選股票的 1 股，今天先休息",
              "noquote": "看好的股票都買不到（漲停或沒有報價），今天先休息",
@@ -7081,7 +7081,7 @@ def gain_text(x):
     text = (f"過去十年，模型每天的第 1 個選擇抱 {house_fund.PRED_H} 天：平均 <b>{x['gain'] * 100:+.1f}%</b>、"
             f"{x['win'] * 100:.0f}% 的時候賺錢")
     if x.get("gain0") is not None and old_years():
-        text += f"；模型沒學過的 {old_years()}只有 {x['gain0'] * 100:+.1f}%、{x['win0'] * 100:.0f}%"
+        text += f"；模型沒學過的 {old_years()}{'只有' if x['gain0'] < x['gain'] else '是'} {x['gain0'] * 100:+.1f}%、{x['win0'] * 100:.0f}%"
     return text
 
 
@@ -7671,7 +7671,7 @@ class HouseDialog(AssetDialog):
         info, active = [], house_fund.STRAT[v["_active"]]
         if v["_us"] is not None:
             info.append("美股保險開著：" + html.escape(house_fund.us_text(v["_us"])))
-        info.append(f"賣法：「{active['name']}」（{'你指定的' if v['_locked'] else '寵物自己選的'}）｜學法：「{model_name(v['_champ'])}」｜最多同時抱 {house_cfg()['slots']} 支")
+        info.append(f"賣法：「{active['name']}」{'（你指定的）' if v['_locked'] else ''}｜學法：「{model_name(v['_champ'])}」｜最多同時抱 {house_cfg()['slots']} 支")
         rs = v.get("restart")
         if rs and not tight:
             info.append(f"{house_fund.mmdd(rs['date'])} 歸零重新開始（上一局 {rs.get('from', 0):,.0f} 元）")
@@ -7685,7 +7685,7 @@ class HouseDialog(AssetDialog):
             info.append(HOUSE_NO_MODEL)
         elif not v["_ranked"]:                                  # 全部下載完、排過一次名次才算準備好
             rest = pet.house.market.d["pace"]["until"]
-            info.append("正在下載證交所的資料：最近的股價 {} / {} 天、以前的月底 {} / {} 個".format(*v["_fetched"]) + f"（{HOUSE_LOAD}）…"
+            info.append("正在下載證交所的資料：最近的股價 {} / {} 天、以前的月底 {} / {} 個、公司成績 {} / {} 份".format(*v["_fetched"]) + f"（{HOUSE_LOAD}）…"
                         + (f"<br>證交所說查太快了，先休息到 {datetime.datetime.fromtimestamp(rest, TW_TZ):%H:%M} 再繼續" if rest > time.time() else ""))
         if not S["house_enabled"]:
             info.append("買房基金遊戲目前關著：右鍵 → 寵物買房基金 → 打開遊戲")
@@ -7794,7 +7794,7 @@ class ReportDialog(MovableCard):
 
 
 class ClueDialog(MovableCard):
-    """模型看什麼挑股票：35 個線索，每一類佔多少、越大越加分還是越小越加分"""
+    """模型看什麼挑股票：35 個股價線索＋8 個公司成績，每一類佔多少、越大越加分還是越小越加分"""
     HOW = {"越大越加分": "↑ ", "越小越加分": "↓ "}
 
     def __init__(self, pet):
@@ -7826,9 +7826,10 @@ class ClueDialog(MovableCard):
         md = house_fund.model_data()
         lay.addWidget(house_label((
             f"這是「{model_name(house_fund.DEFAULT_MODEL)}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票），"
-            f"{len(md['trees'])} 棵小決策樹（老師傅）和 {len(md['nets'])} 個小型神經網路各打一半分數。佔幾 % = 打分數的時候這個線索影響多少。<br>"
+            f"{len(md['trees'])} 棵小決策樹（老師傅）和 {len(md['nets'])} 個小型神經網路各打一半分數，再加上公司成績（營收、便不便宜，直接照名次加分）。"
+            "佔幾 % = 打分數的時候這個線索影響多少。<br>"
             "每個線索先換成「當天在所有股票裡排第幾」，模型會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
-            "全部只用證交所的資料算（股價、除權息、減資），而且只用前一個交易日以前的。" if md else HOUSE_NO_MODEL), 12))
+            "全部只用證交所的資料算（股價、除權息、減資、每月營收、本益比），而且只用當時已經公布的：營收每月 18 日以後才用上個月的。" if md else HOUSE_NO_MODEL), 12))
         lay.addWidget(house_label(house_note(), 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
         mdl.clicked.connect(lambda: show_dialog(ModelDialog(pet)))
@@ -8142,7 +8143,7 @@ class AccuracyTableDialog(MovableCard):
 
 
 class ModelDialog(MovableCard):
-    """6 種學法：預測準度、每天的準度小圖、現在用哪一個、換過哪些、每種怎麼學"""
+    """7 種學法：預測準度、每天的準度小圖、現在用哪一個、換過哪些、每種怎麼學"""
     def __init__(self, pet):
         super().__init__(None)
         self.setWindowTitle("模型比較")
@@ -8170,7 +8171,7 @@ class ModelDialog(MovableCard):
             name += f"十年歷史 <b style='color:{money_color((r['hist'] or 0) * 10000)};'>{ic_text(r['hist'])}</b> 分<br>"
             name += f"上線後 {ic_text(r['live'])} 分（{r['n']} 天）" if r["live"] is not None else "上線後：還沒有成績"
             lbl = house_label(name, 12)
-            lbl.setFixedWidth(150)
+            lbl.setFixedWidth(174)                              # 「合議＋公司成績 ★現在用」要放得進一行
             grid.addWidget(lbl, i, 0, Qt.AlignTop)
             if series["days"]:
                 grid.addWidget(AccuracyStrip(m["key"], series, scale, self.strips, axis=m is house_fund.MODELS[-1]),
@@ -8198,7 +8199,7 @@ class ModelDialog(MovableCard):
         col.addWidget(house_label("<b>什麼時候會換、分數怎麼算</b><br>" + bullet_html([model_rule_text(), IC_NOTE]), 12))
         col.addStretch(1)
         scroll = FitScroll(box, 0.7)
-        if legend:                                              # 螢幕放得下的話，6 張小圖不用捲就一次看得完
+        if legend:                                              # 螢幕放得下的話，每種學法的小圖不用捲就一次看得完
             legend.ensurePolished()
             charts = legend.heightForWidth(540) + col.spacing() + grid.sizeHint().height()
             scroll.setMinimumHeight(min(charts, scroll.max_height()))
@@ -10321,7 +10322,7 @@ class Pet(QWidget):
             elif t == "closed":
                 self.speak("今天股市休市，買房基金也休息一天～", 8)
             elif t == "upgrade":
-                self.speak("買房基金換新模型了：多了一位新老師「神經網路」，跟「老師傅」一起打分數挑股票。錢和手上的股票都留著\n點我看", 20,
+                self.speak("買房基金換新模型了：挑股票的時候也會看公司成績（每月營收、便不便宜）。錢和手上的股票都留著\n點我看", 20,
                            on_click=lambda: show_dialog(ModelDialog(self)))
             elif t == "restart":
                 self.speak(("買房基金換成新玩法（寵物自己決定什麼時候賣），進度歸零，從 1,000 元重新開始！"

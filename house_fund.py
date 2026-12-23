@@ -18,29 +18,35 @@
   - 全部只用前一個交易日以前的證交所資料算，換成「當天在所有股票裡的排名」
   - 「老師傅」= 兩組小決策樹（一共 300 棵）、「神經網路」= 兩個很小的神經網路，都用 11 年資料離線訓練好，
     放在 house_model.json（訓練方法在 docs/HOUSE_FUND_RESEARCH.md）
-  - 「合議」= 老師傅和神經網路各打一次分數、各佔一半（v1.44 起的預設）：兩種老師學的方法完全不同，比較不會一起看走眼
-  - 另外 5 種學法陪著比（老師傅、神經網路自己來，每天更新的 2 種、最簡單的對照），每天記錄誰預測得準
+  - 「合議」= 老師傅和神經網路各打一次分數、各佔一半（v1.44）：兩種老師學的方法完全不同，比較不會一起看走眼
+  - 「合議＋公司成績」（v1.48 起的預設）= 合議的分數，再加 0.45 倍的公司成績：每月營收成長得快不快（5 個線索）、
+    股價跟獲利、股利、淨值比便不便宜（3 個線索），各換成當天的名次再平均。沒有另外訓練，直接加分
+  - 另外 6 種學法陪著比（合議、老師傅、神經網路自己來，每天更新的 2 種、最簡單的對照），每天記錄誰預測得準
   - 賣法有 7 種，預設「先抱滿 20 天，之後掉出前 3 成才賣」；7 種都有假帳戶每天跟著真的股價買賣
   - 換學法、換賣法：十年歷史＋上線以後的成績一起算，明顯比較好才換。
     只看最近幾個月的成績就換，十年檢驗下來反而比較差（v1.32～v1.36 的做法）
   - 安全規則：平常日子只有它自己跌停過的股票不買，手上的也賣掉
   - 美股保險（v1.41，使用者選的，預設不開）：S&P 500 低於最近 200 天的平均，就先不買新的；手上的照原本的賣法
 
-資料用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表、減資和變更面額的參考價）、mis.twse.com.tw（即時行情）。
+資料用臺灣證券交易所：www.twse.com.tw（每日收盤行情、除權除息表、減資和變更面額的參考價、每月營業收入彙總表、本益比和淨值比）、
+mis.twse.com.tw（即時行情）。
 打開美股保險才會另外查 Yahoo Finance（query1／query2.finance.yahoo.com）的 S&P 500 收盤價。
 這是遊戲：不連券商、不會真的下單，也不是投資建議。
 """
 import copy
 import datetime
+import io
 import json
 import math
 import os
 import re
 import ssl
+import struct
 import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from operator import mul
 from pathlib import Path
 
@@ -54,6 +60,8 @@ EX_URLS = ("https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={start}&endD
 CUT_URLS = ("https://www.twse.com.tw/rwd/zh/reducation/TWTAUU?startDate={start}&endDate={end}&response=json",)     # 減資以後恢復買賣的參考價
 PAR_URLS = ("https://www.twse.com.tw/rwd/zh/change/TWTB8U?startDate={start}&endDate={end}&response=json",)         # 變更股票面額以後恢復買賣的參考價
 TABLE_URLS = {"ex": EX_URLS, "old_ex": EX_URLS, "cut": CUT_URLS, "par": PAR_URLS}       # 一次查一段日期的表
+REV_URL = "https://www.twse.com.tw/staticFiles/inspection/inspection/04/003/{ym}_C04003.zip"      # 上市公司每月營業收入彙總表（壓縮檔，裡面是舊式 Excel）
+VAL_URLS = ("https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={date}&selectType=ALL&response=json",)        # 每支股票的本益比、殖利率、股價淨值比
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ch}&json=1&delay=0"
 MIS_REFERER = "https://mis.twse.com.tw/stock/index.jsp"
 US_URLS = tuple(f"https://{h}.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=2y&interval=1d" for h in ("query1", "query2"))      # S&P 500 最近兩年每天的收盤價（打開美股保險才查）
@@ -67,7 +75,7 @@ SLOTS = 2                         # 最多同時抱幾支（錢平分）：五�
 DEFAULT_CFG = {"discount": 0.6, "fee_min": 1, "slip": 0.001, "margin": 1.0, "strategy": "auto", "us": False, "slots": SLOTS}
 MIN_PART = 0.15                   # 手上已經有一支、剩的錢不到全部的 15%：太少了，先不買第二支，等手上的賣掉再平分
 STATE_V = 2                       # 遊戲存檔（v1.29 的舊存檔會封存，歸零重新開始）
-MODEL_V = 7                       # 模型的版本：house_model.json 和 brain.json（5 = v1.37，沒有「過去一年的走勢」；6 = v1.38，沒有神經網路）
+MODEL_V = 8                       # 模型的版本：house_model.json 和 brain.json（5 = v1.37，沒有「過去一年的走勢」；6 = v1.38，沒有神經網路；7 = v1.44，沒有公司成績）
 
 KEEP_DAYS = 130                   # 電腦裡留幾個交易日的全市場資料
 NEED_DAYS = 85                    # 第一次下載幾個交易日：算線索 61 天＋等 20 天的答案＋幾天預備
@@ -76,6 +84,10 @@ HISTORY_NEED = 61                 # 算線索要 61 個交易日
 RECENT_NEED = 21                  # 而且最近 21 個交易日每天都要有成交
 MONTHS_BACK = 13                  # 「過去一年的走勢」要看以前 13 個月底的收盤價
 OLD_KEEP_DAYS = 600               # 月底、休市日、除權除息留幾天（最早要算線索的日子大約 100 天前，再往回 13 個月）
+REV_DAY = 18                       # 營收彙總表大約每月 16、17 日公布上個月的：18 日起才用（不會用到當時還不知道的營收）
+REV_BACK = 12                      # 營收線索要看這個月和以前 12 個月
+REV_KEEP = 20                      # 電腦裡留幾個月的營收、幾張月底的本益比表
+FIRM_W = 0.45                      # 「公司成績」加多少分：股價模型的分數（標準差 1）＋0.45 × 公司成績（標準差 1）
 MIN_PRICE = 10
 MIN_VOLUME = 500_000              # 成交量至少 500 張，零股才比較買得到、賣得掉
 MOVE_MAX = 0.115                  # 一天漲跌超過 11.5%：不是正常漲跌（減資、分割、剛上市），不算
@@ -87,6 +99,7 @@ GAP_MAX = 30.0                    # 被擋就放慢，最慢 30 秒一次
 BLOCK_WAIT = 5 * 60               # 被擋先停 5 分鐘再繼續；連續被擋等更久（最多 40 分鐘）
 SPEED_UP_AFTER = 40               # 連續這麼多次都很順，再稍微快一點
 RETRY_SEC = 15 * 60
+FIRM_RETRY = 6 * 3600             # 公司成績試了 3 次都抓不到，隔 6 小時再問一次
 EX_TIMEOUT = 60                   # 除權除息表一次查 5 個月，證交所要算一陣子（2026-12-22 量到 19 秒），多等一下
 EX_SPAN = 150                     # 所以一次最多往回查 150 天，更早的分幾次查
 GIVE_UP = 3                       # 同一份資料試了 3 次都沒有：先不等它（之後還是會再試）
@@ -168,6 +181,23 @@ FAMILY = {f[0]: f[2] for f in FEATURES}
 DESC = {f[0]: f[3] for f in FEATURES}
 FAMILIES = [("calm", "走得穩不穩（波動）"), ("jump", "有沒有暴漲暴跌過"), ("trend", "漲勢順不順"), ("volume", "成交熱不熱絡"),
             ("market", "跟大盤的連動"), ("place", "現在的位置"), ("night", "隔夜跳空"), ("year", "過去一年的走勢")]
+# 公司成績（v1.48）：不放進模型裡訓練，直接換成名次加分（docs/HOUSE_FUND_RESEARCH.md 第七節「第六輪」）
+FIRM = [
+    ("ry1", "營收比去年同月", "sales", "最新一個月的營收，比去年同一個月多多少"),
+    ("ry3", "三個月的營收", "sales", "最近三個月的營收加起來，比去年同期多多少"),
+    ("racc", "成長有沒有加速", "sales", "最新一個月比去年同月多的比例，跟前三個月的平均比"),
+    ("rhi", "營收創新高", "sales", "最新一個月的營收，跟過去 12 個月裡最高的那個月比"),
+    ("rsue", "營收的驚喜", "sales", "最新一個月比去年同月多的比例，比它自己過去一年的步調好多少"),
+    ("ep", "獲利 ÷ 股價", "cheap", "花 100 元買這支股票，公司一年幫你賺幾元（本益比倒過來看，越高越便宜）"),
+    ("dy", "殖利率", "cheap", "花 100 元買這支股票，一年大約領多少現金股利"),
+    ("bp", "淨值 ÷ 股價", "cheap", "花 100 元買這支股票，分到多少公司的淨值（股價淨值比倒過來看，越高越便宜）"),
+]
+FIRM_KEYS = [f[0] for f in FIRM]
+FIRM_PARTS = ((0, 5), (5, 8))       # 營收 5 個、便宜程度 3 個，兩類各佔一半
+NAMES.update({f[0]: f[1] for f in FIRM})
+FAMILY.update({f[0]: f[2] for f in FIRM})
+DESC.update({f[0]: f[3] for f in FIRM})
+FIRM_FAMILIES = [("sales", "公司的營收"), ("cheap", "股價便不便宜")]
 SQ12 = math.sqrt(12)                # 名次換成「平均 0、標準差 1」的分數
 WEEKDAY = "一二三四五六日"
 
@@ -285,17 +315,22 @@ def _twse_context():
     return ctx
 
 
-def http_json(url, referer=None, timeout=20):
+def http_bytes(url, referer=None, timeout=20):
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) desktop-pet",
                "Accept": "application/json,text/plain,*/*"}
     if referer:
         headers["Referer"] = referer
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout, context=_twse_context()) as r:
-        return json.loads(r.read().decode("utf-8", "replace"))
+        return r.read()
+
+
+def http_json(url, referer=None, timeout=20):
+    return json.loads(http_bytes(url, referer, timeout).decode("utf-8", "replace"))
 
 
 HTTP = http_json
+HTTP_FILE = http_bytes
 SLEEP = time.sleep
 
 
@@ -454,6 +489,157 @@ def parse_cut(js):
     return out
 
 
+# ---------------- 公司成績：每月營收（舊式 Excel：自己讀，不用另外安裝套件）和本益比 ----------------
+def _rk(v):
+    """Excel 的省空間數字：最低 2 個位元說明是不是整數、要不要除以 100"""
+    x = float(struct.unpack("<i", struct.pack("<I", v & 0xFFFFFFFC))[0] >> 2) if v & 2 \
+        else struct.unpack("<d", b"\0\0\0\0" + struct.pack("<I", v & 0xFFFFFFFC))[0]
+    return x / 100 if v & 1 else x
+
+
+def _sst(parts):
+    """整本共用的字串表。太長會切成好幾段：一個字串可能被切成兩半，下一段的第一個位元組說明文字是 1 還是 2 個位元組"""
+    k, p, out = 0, 8, []
+
+    def take(n):
+        nonlocal k, p
+        got = b""
+        while n:
+            if p >= len(parts[k]):
+                k, p = k + 1, 0
+            part = parts[k][p:p + n]
+            got, p, n = got + part, p + len(part), n - len(part)
+        return got
+    for _ in range(struct.unpack_from("<I", parts[0], 4)[0]):
+        n, flag = struct.unpack("<HB", take(3))
+        extra = struct.unpack("<H", take(2))[0] * 4 if flag & 8 else 0
+        extra += struct.unpack("<I", take(4))[0] if flag & 4 else 0
+        size, text = 1 + (flag & 1), ""
+        while n:
+            if p >= len(parts[k]):
+                k, p = k + 1, 1
+                size = 1 + (parts[k][0] & 1)
+            m = min(n, (len(parts[k]) - p) // size)
+            if not m:
+                raise ValueError("字串表看不懂")
+            text += parts[k][p:p + m * size].decode("utf-16-le" if size == 2 else "latin-1")
+            p, n = p + m * size, n - m
+        take(extra)
+        out.append(text)
+    return out
+
+
+def xls_cells(b):
+    """舊式 Excel（.xls）第一張表的文字和數字 → {(第幾列, 第幾欄): 值}，都從 0 開始"""
+    if b[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise ValueError("不是 .xls 檔")
+    size = 1 << struct.unpack_from("<H", b, 30)[0]
+    n_fat, first_dir = struct.unpack_from("<I", b, 44)[0], struct.unpack_from("<I", b, 48)[0]
+    sector = lambda i: b[(i + 1) * size:(i + 2) * size]
+    fat = [x for i in struct.unpack_from(f"<{min(n_fat, 109)}I", b, 76) for x in struct.unpack(f"<{size // 4}I", sector(i))]
+
+    def chain(i):                                          # 檔案內容切成一塊一塊，照順序接起來
+        out = []
+        while i < 0xFFFFFFFA and len(out) <= len(fat):
+            out.append(sector(i))
+            i = fat[i]
+        return b"".join(out)
+    folder, book = chain(first_dir), b""
+    for p in range(0, len(folder) - 127, 128):
+        if folder[p:p + 64].decode("utf-16-le", "replace").split("\0")[0] == "Workbook":
+            start, n = struct.unpack_from("<II", folder, p + 116)
+            book = chain(start)[:n]
+    recs, p = [], 0
+    while p + 4 <= len(book):
+        kind, n = struct.unpack_from("<HH", book, p)
+        recs.append((kind, book[p + 4:p + 4 + n]))
+        p += 4 + n
+    words, out, depth, part = [], {}, 0, 0
+    for i, (kind, r) in enumerate(recs):
+        if kind == 0x0809:                                 # 一段的開始：第 1 段是整本共用的，第 2 段是第一張表
+            depth += 1
+            part += depth == 1
+        elif kind == 0x000A:
+            depth -= 1
+        elif kind == 0x00FC:
+            j = i + 1
+            while j < len(recs) and recs[j][0] == 0x003C:
+                j += 1
+            words = _sst([x for _, x in recs[i:j]])
+        elif part == 2 and depth == 1 and kind in (0x00FD, 0x0203, 0x027E, 0x00BD, 0x0006):
+            y, x = struct.unpack_from("<HH", r)
+            if kind == 0x00FD:
+                out[y, x] = words[struct.unpack_from("<I", r, 6)[0]]
+            elif kind == 0x027E:
+                out[y, x] = _rk(struct.unpack_from("<I", r, 6)[0])
+            elif kind == 0x00BD:                           # 同一列連續好幾格
+                for j in range((len(r) - 6) // 6):
+                    out[y, x + j] = _rk(struct.unpack_from("<I", r, 6 + j * 6)[0])
+            elif kind == 0x0203 or r[12:14] != b"\xff\xff":  # 數字，或結果是數字的公式
+                out[y, x] = struct.unpack_from("<d", r, 6)[0]
+    if not out:
+        raise ValueError("找不到表格")
+    return out
+
+
+def parse_revenue(data):
+    """證交所「上市公司每月營業收入彙總表」（壓縮檔，裡面一個 .xls）→ ("202611", {代號: [這個月, 去年同月]})，單位千元"""
+    if data[:2] != b"PK":                                          # 還沒公布的月份，證交所回的是「找不到」的網頁
+        raise ValueError("還沒有這個月的營收檔")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        info = z.infolist()[0]
+        if info.file_size > 5_000_000:
+            raise ValueError("營收檔太大")
+        cells = xls_cells(z.read(info))
+    ym, out = None, {}
+    for (y, x), v in sorted(cells.items()):
+        if x == 0 and isinstance(v, float) and ym is None and 30000 < v < 90000:                    # 表頭的日期：1899/12/30 以後的第幾天
+            ym = (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(v))).strftime("%Y%m")
+        m = re.match(r"\s*([1-9]\d{3})(\s|$)", v) if x == 0 and isinstance(v, str) else None
+        if m:
+            now, ago = cells.get((y, 2)), cells.get((y, 4))
+            if isinstance(now, float) and isinstance(ago, float):
+                out[m[1]] = [round(now), round(ago)]
+    if not ym or len(out) < 100:
+        raise ValueError("營收表看不懂")
+    return ym, out
+
+
+def rev_month(day):
+    """day 那天收盤以後，最新可以用哪個月的營收（隔月 18 日起用新的月份）"""
+    return months_before(day, 1 if int(day[6:8]) >= REV_DAY else 2)
+
+
+def parse_value(js):
+    """證交所的本益比、殖利率、股價淨值比 → {代號: [獲利÷股價, 殖利率（%）, 淨值÷股價]}；虧錢的公司獲利÷股價 = 0，淨值不知道 = None"""
+    f, rows = find_table(js, ("證券代號", "本益比", "淨值比"))
+    if not rows:
+        return {}
+    c, pe, dy, pb = _col(f, "證券代號"), _col(f, "本益比"), _col(f, "殖利率(%)", "殖利率"), _col(f, "股價淨值比")
+    out = {}
+    for r in rows:
+        a, b, d = num(r[pe]), num(r[dy]), num(r[pb])
+        out[str(r[c]).strip()] = [round(1 / a, 6) if a and a > 0 else 0.0, b or 0.0, round(1 / d, 6) if d and d > 0 else None]
+    return out
+
+
+def revenue_clues(rows):
+    """一家公司這個月和以前 12 個月的 [營收, 去年同月]（新 → 舊，沒有 = (0, 0)）→ 5 個營收線索（算不出來 = None）"""
+    y = [clip(math.log(a / b), -1.5, 1.5) if a > 0 and b > 0 else None for a, b in rows]           # 每個月比去年同月多多少
+    last3, past, r = [v for v in y[1:4] if v is not None], [v for v in y[1:] if v is not None], [y[0]] + [None] * 4
+    if None not in y[:3]:
+        r[1] = clip(math.log(sum(a for a, _ in rows[:3]) / sum(b for _, b in rows[:3])), -1.5, 1.5)
+    if y[0] is not None and last3:
+        r[2] = y[0] - sum(last3) / len(last3)
+    if len(past) >= 8:
+        if rows[0][0] > 0:
+            r[3] = clip(math.log(rows[0][0] / max(a for a, _ in rows[1:])), -1.5, 1.5)
+        if y[0] is not None:
+            m = sum(past) / len(past)
+            r[4] = clip((y[0] - m) / (math.sqrt(sum((v - m) ** 2 for v in past) / len(past)) + 0.02), -5, 5)
+    return r
+
+
 # ---------------- 全市場資料（存在電腦裡）----------------
 def morning_of(D):
     """D 那天台北時間清晨 5:10：前一天晚上的美股已經收盤"""
@@ -491,10 +677,13 @@ class Market:
                   "cut": d.get("cut") or {}, "cut_from": d.get("cut_from") or "", "cut_upto": d.get("cut_upto") or "",      # 減資
                   "par": d.get("par") or {}, "par_from": d.get("par_from") or "", "par_upto": d.get("par_upto") or "",      # 變更面額
                   "months": d.get("months") or {},                                                                 # 以前的月底 {年月: [日期, {代號: 收盤價}]}
+                  "rev": d.get("rev") or {},                                                                       # 每月營收 {年月: {代號: [這個月, 去年同月]}}，千元
+                  "val": d.get("val") or {},                                                                       # 月底的 {日期: {代號: [獲利÷股價, 殖利率, 淨值÷股價]}}
                   "us": d.get("us") or {"close": {}, "at": 0},                                                     # 美股保險：{美國日期: S&P 500 收盤價}、什麼時候查的
                   "pace": d.get("pace") or {"gap": REQUEST_GAP, "until": 0, "hits": 0, "ok": 0}}
         for x in self.d["days"].values():
             x.pop("i", None)                              # v1.36 以前存的三大法人：新模型不用了
+        self.sales = {}                                   # 算過的營收線索（不存檔）
 
     @property
     def days(self):
@@ -575,6 +764,22 @@ class Market:
             out[c] = g
         return out
 
+    def add_revenue(self, ym, table):
+        self.d["rev"][ym] = table
+        self.sales = {}
+
+    def firm(self, P):
+        """P 那天收盤以後知道的公司成績 → {代號: 8 個線索（照 FIRM 的順序，不知道 = None）}。
+        營收：18 日起用上個月的（還沒抓到就先用再前一個月的）；本益比那張表：用上個月底的"""
+        new, rev = rev_month(P), self.d["rev"]
+        ym = next((m for m in (new, months_before(new, 1)) if m in rev), "")
+        if ym not in self.sales:
+            months = [rev.get(months_before(ym, n)) or {} for n in range(REV_BACK + 1)] if ym else [{}]
+            self.sales[ym] = {c: revenue_clues([m.get(c) or (0, 0) for m in months]) for c in months[0]}
+        day = max((x for x in self.d["val"] if x[:6] < P[:6] and x[:6] >= months_before(P, 2)), default="")
+        val, sales = self.d["val"].get(day) or {}, self.sales[ym]
+        return {c: sales.get(c, [None] * 5) + val.get(c, [None] * 3) for c in set(sales) | set(val)}
+
     def dividend(self, code, after, upto):
         """after 那天收盤還抱著、upto 那天（含）以前除權息：每 1 股一共配多少錢（配股照當時的股價換成錢）"""
         return sum(self.ex[E][code][0] - self.ex[E][code][1] for E in list(self.ex) if after < E <= upto and code in self.ex[E])      # list：畫面在問的時候，背景可能正在存新的
@@ -616,6 +821,9 @@ class Market:
             for old in [E for E in self.ex if E < cut]:
                 del self.ex[old]
             self.d["ex_from"] = max(self.d["ex_from"], cut) if self.d["ex_from"] else ""
+        for k, n in (("rev", REV_KEEP), ("val", REV_KEEP)):
+            for old in sorted(self.d[k])[:-n]:
+                del self.d[k][old]
         now = time.time()
         self.d["tries"] = {k: v for k, v in self.d["tries"].items() if now - v[0] < 3 * 86400}
 
@@ -821,16 +1029,32 @@ def rank(xs):
     return r
 
 
-def rank_scores(table):
+def rank_scores(table, width=len(KEYS)):
     """每個線索換成當天在所有股票裡的名次分數（-1.73 最小～+1.73 最大，平均 0）；算不出來的 = 0（中間）"""
     codes = list(table)
-    X = {c: [0.0] * len(KEYS) for c in codes}
-    for k in range(len(KEYS)):
+    X = {c: [0.0] * width for c in codes}
+    for k in range(width):
         have = [c for c in codes if table[c][k] is not None]
         if len(have) >= RANK_MIN:
             for c, q in zip(have, rank([table[c][k] for c in have])):
                 X[c][k] = (q / (len(have) - 1) - 0.5) * SQ12
     return X
+
+
+def firm_scores(table):
+    """公司成績的分數。table = {代號: 8 個線索}。營收 5 個、便宜程度 3 個的名次分數各自平均、換成標準差 1，加起來再換成標準差 1
+    → ({代號: 分數}, {代號: 每個線索加減多少})；都不知道的公司 = 中間（0 分左右）"""
+    codes, X = list(table), rank_scores(table, len(FIRM))
+    if not codes:
+        return {}, {}
+    parts, unit = [], []
+    for a, b in FIRM_PARTS:
+        m = [sum(X[c][a:b]) / (b - a) for c in codes]
+        parts.append(zscore(m))
+        unit += [1 / (b - a) / (spread(m) or 1e9)] * (b - a)
+    both = [x + y for x, y in zip(*parts)]
+    sd = spread(both) or 1e9
+    return dict(zip(codes, zscore(both))), {c: [x * u / sd for x, u in zip(X[c], unit)] for c in codes}
 
 
 def rank_ic(pred, real):
@@ -902,6 +1126,21 @@ def reason_text(k, v):
         return f"過去一年，每個月的漲跌大約差 {v * 100:.0f}%"
     if k == "h52":
         return "就在過去一年的最高點附近" if v > -0.02 else f"比過去一年的最高點低 {abs(math.expm1(v)) * 100:.0f}%"
+    if k in ("ry1", "ry3"):
+        when, ago = ("最新一個月", "去年同月") if k == "ry1" else ("最近三個月", "去年同期")
+        return f"{when}的營收比{ago}{'多' if v >= 0 else '少'} {abs(math.expm1(v)) * 100:.0f}%"
+    if k == "racc":
+        return "營收成長變快了" if v > 0.02 else "營收成長變慢了" if v < -0.02 else "營收成長的速度跟前三個月差不多"
+    if k == "rhi":
+        return "最新一個月的營收是一年來最高的" if v > 0 else f"最新一個月的營收比一年內最高的月份少 {abs(math.expm1(v)) * 100:.0f}%"
+    if k == "rsue":
+        return "最新一個月的營收比平常的步調好很多" if v > 1 else "最新一個月的營收比平常的步調差很多" if v < -1 else "最新一個月的營收跟平常的步調差不多"
+    if k == "ep":
+        return f"本益比大約 {1 / v:,.0f} 倍（花 100 元買，公司一年幫你賺 {v * 100:.1f} 元）" if v > 0 else "公司最近一年是虧錢的"
+    if k == "dy":
+        return f"殖利率 {v:.1f}%（花 100 元買，去年領 {v:.1f} 元現金股利）" if v > 0 else "去年沒有配現金股利"
+    if k == "bp":
+        return f"股價是公司淨值的 {1 / v:.1f} 倍" if v > 0 else "不知道公司的淨值"
     return NAMES.get(k, k)
 
 
@@ -924,7 +1163,7 @@ def evidence():
 
 
 def old_exam():
-    """第二次考試：現在的模型拿去考它沒學過的 2001～2014 年（docs/HOUSE_FUND_RESEARCH.md 第六節）。換了新模型、還沒重考就是 {}"""
+    """現在的模型拿去考它沒學過的年份（2006～2014 年，docs/HOUSE_FUND_RESEARCH.md 第六節）。換了新模型、還沒重考就是 {}"""
     return evidence().get("old") or {}
 
 
@@ -998,9 +1237,9 @@ def clue_info():
     md = model_data() or {}
     imp, shape = md.get("imp") or {}, md.get("shape") or {}
     out = []
-    for fam, title in FAMILIES:
+    for fam, title in FAMILIES + FIRM_FAMILIES:
         rows = []
-        for k in KEYS:
+        for k in KEYS + FIRM_KEYS:
             if FAMILY[k] == fam:
                 s = shape.get(k) or [0.0] * 5
                 diff = s[-1] - s[0]
@@ -1028,8 +1267,10 @@ STRATEGIES = [
 STRAT = {s["key"]: s for s in STRATEGIES}
 DEFAULT_STRATEGY = "rank30"
 
-# ---------------- 學法：6 種方法同時預測，每天記錄誰比較準 ----------------
+# ---------------- 學法：7 種方法同時預測，每天記錄誰比較準 ----------------
 MODELS = [
+    {"key": "firm", "name": "合議＋公司成績",
+     "desc": "先用「合議」看股價走勢打分數，再加上公司成績：每月營收成長得快不快、股價跟獲利和淨值比便不便宜。走勢好、公司也好的排前面"},
     {"key": "duo", "name": "合議",
      "desc": "「老師傅」和「神經網路」各打一次分數、各佔一半。兩種老師學的方法完全不同，比較不會一起看走眼"},
     {"key": "tree", "name": "老師傅",
@@ -1043,7 +1284,7 @@ MODELS = [
     {"key": "calm", "name": "只挑最穩的", "desc": "完全不用學，只看最近 60 天誰的波動最小（最簡單的規則，拿來對照模型有沒有用）"},
 ]
 MODEL = {m["key"]: m for m in MODELS}
-DEFAULT_MODEL = "duo"
+DEFAULT_MODEL = "firm"
 OLD_MODELS = {"mix": "合議（老師傅＋記性長）", "fixed": "不再學"}         # v1.43 以前有、現在拿掉的學法（「換過」的紀錄裡可能還有）
 LEARNERS = {m["key"]: m["hl"] for m in MODELS if "hl" in m}      # 每天學的學法：幾個交易日前的資料只算一半
 RIDGE = 30.0                      # 每天學的學法：比重往 0 拉多緊
@@ -1176,7 +1417,7 @@ def ic_series(brain):
 
 
 def ic_scale(series):
-    """小圖的刻度（最上面和最下面是幾分）：6 種學法用同一個，才能互相比"""
+    """小圖的刻度（最上面和最下面是幾分）：每種學法用同一個，才能互相比"""
     top = max((abs(x) * 100 for v in series["v"].values() for x in v if x is not None), default=0)
     return next((s for s in (5, 10, 15, 20, 30, 40, 50, 60, 80) if top <= s), 100)
 
@@ -1219,10 +1460,15 @@ def live_days(brain):
 
 
 # ---------------- 每天學的學法 ----------------
+def spread(xs):
+    """標準差（全部的平均，不是抽樣的）"""
+    m = sum(xs) / len(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
+
+
 def zscore(xs):
     """平均 0、標準差 1（兩種學法的分數單位不同，合起來之前先換成一樣的單位）"""
-    m = sum(xs) / len(xs)
-    sd = math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs)) + 1e-12
+    m, sd = sum(xs) / len(xs), spread(xs) + 1e-12
     return [(x - m) / sd for x in xs]
 
 
@@ -1374,7 +1620,7 @@ class HouseFund:
             return b
         self.brain_dirty = True
         new = new_brain()
-        if isinstance(b, dict) and b.get("v") in (5, 6, MODEL_V):
+        if isinstance(b, dict) and b.get("v") in (5, 6, 7, MODEL_V):
             new["hist"] = list(b.get("hist") or [])
             if self.state is not None:
                 self.state["notice"] = "model"
@@ -1513,7 +1759,8 @@ class HouseFund:
     # ---------- 抓證交所資料 ----------
     def can_try(self, key, now):
         t = self.market.d["tries"].get(key)
-        return t is None or now.timestamp() - t[0] >= RETRY_SEC
+        slow = t and t[1] >= GIVE_UP and key.split(":")[0] in ("rev", "val")      # 公司成績試了 3 次都沒有：先照舊的算，之後 6 小時再問一次
+        return t is None or now.timestamp() - t[0] >= (FIRM_RETRY if slow else RETRY_SEC)
 
     def note_try(self, key, now):
         t = self.market.d["tries"].get(key) or [0, 0]
@@ -1552,8 +1799,31 @@ class HouseFund:
             out.append(months_before(out[-1], 1))
         return out
 
+    def want_firm(self, now):
+        """公司成績要有哪些 → (哪幾個月的營收, 哪幾個月底的本益比表)，新 → 舊：從最新的一天，到最早還要排名次的那一天"""
+        want = self.want_days(now)
+        days = sorted(set(want) | set(self.market.dates()))
+        if not want or not days:
+            return [], []
+        new = max(want[0], days[-1])
+        since = min((model_data() or {}).get("upto") or new, (self.state or {}).get("last_day") or new, new)
+        old = next((D for D in days if D > self.brain["done"] and D >= since), new)       # 第一個還沒排名次的日子（study 的規則）
+        rev, val = [rev_month(new)], [months_before(new, 1)]
+        while rev[-1] > months_before(rev_month(old), REV_BACK):
+            rev.append(months_before(rev[-1], 1))
+        while val[-1] > months_before(old, 1):
+            val.append(months_before(val[-1], 1))
+        return rev, val
+
+    def firm_tasks(self, now):
+        """公司成績還缺什麼 → [("rev", 年月) 或 ("val", 月底是哪一天)]"""
+        mk, (rev, val) = self.market, self.want_firm(now)
+        ends = [mk.month_end(ym) for ym in val]
+        return [("rev", ym) for ym in rev if ym not in mk.d["rev"]] + [("val", day) for day, px in ends if px and day not in mk.d["val"]]
+
     def old_tasks(self, now):
-        """算「過去一年的走勢」還缺什麼 → [(種類, 查哪天或哪一段)]：以前的月底（只要那天的收盤價）、更早的除權除息、減資、變更面額"""
+        """算「過去一年的走勢」和「公司成績」還缺什麼 → [(種類, 查哪天或哪一段)]：以前的月底（只要那天的收盤價）、更早的除權除息、減資、變更面額、
+        每月營收、月底的本益比表"""
         mk, months, daily = self.market, self.want_months(now), set(self.want_days(now))
         if not months:
             return []
@@ -1562,13 +1832,19 @@ class HouseFund:
         out += [(k, (start, end)) for k in ("cut", "par") if not mk.d[k + "_from"] or mk.d[k + "_from"] > start or mk.d[k + "_upto"] < end]
         if mk.d["ex_from"] > start:                                          # 最近幾個月的查完以後，再一段一段往回查
             out.append(("old_ex", (max(start, ymd(to_date(mk.d["ex_from"]) - datetime.timedelta(days=EX_SPAN))), mk.d["ex_from"])))
-        return out
+        return out + self.firm_tasks(now)
 
     def fetched(self, now=None):
-        """下載到哪裡了 → (有幾天的股價, 要幾天, 有幾個以前的月底, 要幾個)；畫面用，隨時可以問"""
+        """下載到哪裡了 → (有幾天的股價, 要幾天, 有幾個以前的月底, 要幾個, 有幾份公司成績, 要幾份)；畫面用，隨時可以問"""
         now, mk = now or now_tw(), self.market
-        months = self.want_months(now)
-        return min(len(mk.days), NEED_DAYS), NEED_DAYS, sum(mk.month_end(ym)[1] is not None for ym in months), len(months)
+        months, firm = self.want_months(now), sum(map(len, self.want_firm(now)))
+        return (min(len(mk.days), NEED_DAYS), NEED_DAYS, sum(mk.month_end(ym)[1] is not None for ym in months), len(months),
+                firm - sum(self.firm_left(now)), firm)
+
+    def firm_left(self, now):
+        """公司成績還有幾份沒抓到 → (營收, 本益比表)"""
+        mk, (rev, val) = self.market, self.want_firm(now)
+        return sum(ym not in mk.d["rev"] for ym in rev), sum(mk.month_end(ym)[0] not in mk.d["val"] for ym in val)
 
     def ex_end(self, now):
         """除權除息、減資的表要查到哪一天：平日早上 8 點以後 = 今天"""
@@ -1594,7 +1870,7 @@ class HouseFund:
     @staticmethod
     def task_key(kind, s):
         """記「試過幾次」用的名字"""
-        return f"{kind}:{s}" if kind in ("mi", "month") else kind
+        return f"{kind}:{s}" if kind in ("mi", "month", "rev", "val") else kind
 
     def get_json(self, urls, timeout=20, **kw):
         err = None
@@ -1618,6 +1894,20 @@ class HouseFund:
                 return False
             mk.set_cuts(kind, table, *s) if kind in ("cut", "par") else mk.add_ex(table, *s)
             return True
+        if kind == "rev":
+            try:
+                ym, table = parse_revenue(js)
+            except (ValueError, LookupError, struct.error, zipfile.BadZipFile) as err:
+                print(f"[買房基金] {s} 的營收檔看不懂：", err)
+                return False
+            if ym == s:
+                mk.add_revenue(s, table)
+            return ym == s
+        if kind == "val":
+            table = parse_value(js)
+            if table:
+                mk.d["val"][s] = table
+            return bool(table)
         parsed = parse_mi_index(js)
         if parsed:
             mk.add_month(s, parsed) if kind == "month" else mk.add_day(s, parsed)
@@ -1636,7 +1926,8 @@ class HouseFund:
             n += 1
             key = self.task_key(kind, s)
             try:
-                js = self.get_json(TABLE_URLS[kind], EX_TIMEOUT, start=s[0], end=s[1]) if kind in TABLE_URLS else self.get_json(MI_URLS, date=s)
+                js = HTTP_FILE(REV_URL.format(ym=s), timeout=EX_TIMEOUT) if kind == "rev" else self.get_json(VAL_URLS, date=s) if kind == "val" else \
+                    self.get_json(TABLE_URLS[kind], EX_TIMEOUT, start=s[0], end=s[1]) if kind in TABLE_URLS else self.get_json(MI_URLS, date=s)
             except Exception as err:
                 if too_fast(err):                        # 先存起來、停一下，等一下從這裡接著抓
                     self.market_dirty = True
@@ -1650,12 +1941,12 @@ class HouseFund:
                 continue
             mk.went_ok()
             self.market_dirty = True
-            if n % 20 == 0:
-                self.save_market()                       # 第一次要抓很久：每 20 次存一次，中途關機也不用從頭來
             if self.store(kind, s, js, now):
                 mk.d["tries"].pop(key, None)
             else:
                 self.note_try(key, now)
+            if n % 20 == 0:
+                self.save_market()                       # 第一次要抓很久：每 20 次存一次，中途關機也不用從頭來（要在放進去以後存，不然最後一份會漏掉）
             plan = plan or self.plan_fetch(now)          # 月底剛好休市要再往前找一天、更早的除權除息要接著查
         if n:
             mk.trim()
@@ -1821,7 +2112,7 @@ class HouseFund:
         return bool(self.study_days(now))
 
     def study(self, now):
-        """每個新的交易日：①假帳戶照每種賣法買賣 ②對以前的答案（準度）③每天學的學法更新比重 ④6 種學法重新排名。
+        """每個新的交易日：①假帳戶照每種賣法買賣 ②對以前的答案（準度）③每天學的學法更新比重 ④每種學法重新排名。
         照日期順序一天一天做，每一步都只用到那天為止的資料"""
         b, upto = self.brain, (model_data() or {}).get("upto", "")
         last = self.state["last_day"]
@@ -1863,24 +2154,33 @@ class HouseFund:
         sd = [math.sqrt(sum(map(mul, col, col)) / n) for col in cols]            # 線索檢討：每個線索跟答案的相關
         self.brain["clue"][dates[d]] = {"on": dates[i], "n": n, "c": [round(a / (v * LEARN_SCALE), 3) if v > 0 else 0.0 for a, v in zip(s, sd)]}
 
-    def model_scores(self, X, codes, P=None):
-        """6 種學法給每支股票的分數"""
+    def model_scores(self, X, codes, P):
+        """每種學法給每支股票的分數；P = 用到哪一天收盤為止的資料"""
         md, lin = model_data(), self.brain["w"].get(P) or self.brain["lin"]["w"]
         dot = lambda w: [sum(map(mul, w, X[c])) for c in codes]
         s = {"tree": [tree_score(md["trees"], X[c]) for c in codes], "net": [sum(net_score(n, X[c]) for n in md["nets"]) for c in codes],
              "steady": dot(lin["steady"]), "nimble": dot(lin["nimble"]), "calm": [-X[c][KEYS.index("risk60")] for c in codes]}
         s["duo"] = [a + b for a, b in zip(zscore(s["tree"]), zscore(s["net"]))]
+        firm = self.firm(P, codes)[0]
+        s["firm"] = [a + FIRM_W * firm[c] for a, c in zip(zscore(s["duo"]), codes)]
         return s
 
+    def firm(self, P, codes):
+        """P 那天收盤以後，這些股票的公司成績 → (分數, 每個線索加減多少)"""
+        def make():
+            t = self.market.firm(P)
+            return firm_scores({c: t.get(c) or [None] * len(FIRM) for c in codes})
+        return self.keep(("firm", P, len(codes)), make)
+
     def rank_day(self, i):
-        """用到第 i 個交易日收盤為止的資料，6 種學法各排一次名次；順便記下「自己跌停過」的股票（安全規則）"""
+        """用到第 i 個交易日收盤為止的資料，每種學法各排一次名次；順便記下「自己跌停過」的股票（安全規則）"""
         X, D = self.scores(i), self.dates()[i]
         codes = list(X)
         if len(codes) < RANK_MIN:
             return
         b = self.brain
         b["w"][D] = {k: list(b["lin"]["w"][k]) for k in LEARNERS}
-        order = {k: "".join(c for _, c in sorted(zip([-x for x in v], codes))) for k, v in self.model_scores(X, codes).items()}
+        order = {k: "".join(c for _, c in sorted(zip([-x for x in v], codes))) for k, v in self.model_scores(X, codes, D).items()}
         down = {c for j in range(i - 19, i + 1) for c, m in self.moves(j).items() if m[0] is not None and m[0] <= -0.09}
         share = sum(1 for c in codes if c in down) / len(codes)
         b["ranks"][D] = {"n": len(codes), "o": order, "f": sorted(down) if share < SAFE_SHARE else []}
@@ -2176,7 +2476,7 @@ class HouseFund:
             i = self.info(P, c)
             k = len(res["top"]) + 1 + sum(r < i["rank"] for r in own)
             gain, win = rank_gain(k)                             # 過去十年：買得到、買得起的第 k 名
-            gain0, win0 = rank_gain(k, exam=old_exam())          # 模型沒學過的 2001～2014 年
+            gain0, win0 = rank_gain(k, exam=old_exam())          # 模型沒學過的年份
             res["top"].append({"code": c, "name": mk.name(c), "price": round(price, 2), "rank": i["rank"], "n": i["n"],
                                "pct": i["pct"], "gain": gain, "win": win, "gain0": gain0, "win0": win0})
             if len(res["top"]) >= 3:
@@ -2199,27 +2499,31 @@ class HouseFund:
         if raw is None:
             return [], ""
         md, ch, x, w = model_data(), self.champ(), X[code], self.brain["w"].get(P) or self.brain["lin"]["w"]
-        lin = lambda v: [a * b for a, b in zip(v, x)]
-        if ch in ("duo", "tree", "net"):
+        lin, keys = lambda v: [a * b for a, b in zip(v, x)], KEYS
+        if ch in ("firm", "duo", "tree", "net"):
             c = tree_why(md["trees"], x)
             if ch != "tree":
                 net = [sum(v) for v in zip(*(net_why(n, x) for n in md["nets"]))]
                 s = self.model_scores(X, list(X), P)               # 兩種分數的單位不同，換成一樣的再加
                 a, b = _sd(s["tree"]) or 1.0, _sd(s["net"]) or 1.0
-                c = [p / a + q / b for p, q in zip(c, net)] if ch == "duo" else net
+                c = [p / a + q / b for p, q in zip(c, net)] if ch != "net" else net
+            if ch == "firm":                                       # 股價走勢換成標準差 1 以後，再加公司成績
+                sd, codes = spread(s["duo"]) or 1.0, list(X)
+                c = [v / sd for v in c] + [FIRM_W * v for v in self.firm(P, codes)[1][code]]
+                keys, raw = KEYS + FIRM_KEYS, raw + (self.market.firm(P).get(code) or [None] * len(FIRM))
         elif ch == "calm":
             c = [-v if k == "risk60" else 0.0 for k, v in zip(KEYS, x)]
         else:
             c = lin(w[ch])
         best, seen = [], set()
-        for k in sorted(range(len(KEYS)), key=lambda k: -c[k]):
+        for k in sorted(range(len(keys)), key=lambda k: -c[k]):
             if c[k] <= 0 or len(best) >= n:
                 break
-            if raw[k] is not None and FAMILY[KEYS[k]] not in seen:
-                seen.add(FAMILY[KEYS[k]])
-                best.append(reason_text(KEYS[k], raw[k]))
-        low = min(range(len(KEYS)), key=lambda k: c[k])
-        minus = reason_text(KEYS[low], raw[low]) if raw[low] is not None and c[low] < -0.25 * max(c) else ""
+            if raw[k] is not None and FAMILY[keys[k]] not in seen:
+                seen.add(FAMILY[keys[k]])
+                best.append(reason_text(keys[k], raw[k]))
+        low = min(range(len(keys)), key=lambda k: c[k])
+        minus = reason_text(keys[low], raw[low]) if raw[low] is not None and c[low] < -0.25 * max(c) else ""
         return best, minus
 
     def note_day(self, D, rec):
