@@ -263,7 +263,7 @@ python C:\DesktopPet\desktop_pet.py --say "備份完成"
 ## 會連線的網路服務
 - GitHub（檢查與下載更新）
 - [Open-Meteo](https://open-meteo.com/)（氣溫和天氣代碼，不需要帳號）
-- 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、除權除息表、即時行情，都是證交所的公開資料）
+- 臺灣證券交易所（每日收盤價；寵物買房基金另外讀每日收盤行情、除權除息表、即時行情，都是證交所的公開資料；資產總覽開著、股市開盤時，每 30 秒問一次手上那支股票的股價）
 - Yahoo Finance、FRED（美股收盤：台積電 ADR、費城半導體指數、美元兌台幣匯率；打開買房基金的美股保險之後，另外讀 S&P 500 的收盤價）
 - Spotify（只有在你連結 Spotify 帳號之後：accounts.spotify.com、api.spotify.com）
 - YouTube（只有在你追蹤頻道之後：讀公開的頻道 RSS；連結 YouTube 帳號之後：Google 登入和 YouTube Data API）

@@ -3963,7 +3963,7 @@ for cls37 in (d.HouseDialog, d.ReportDialog, d.ClueDialog, d.StrategyDialog, d.M
     t_ = txt37(w37)
     check(w37.isVisible() and w37.grab().width() > 300, f"{cls37.__name__} 打不開")
     if cls37 is d.HouseDialog:
-        check("賣法：「前 3 成就續抱」" in t_ and "學法：「老師傅」" in t_ and rank37[0] in t_ and "看是" in t_ and "正在下載" not in t_, f"買房基金要顯示賣法、學法、手上的股票：{t_}")
+        check("賣法：「前 3 成就續抱」" in t_ and "學法：「老師傅」" in t_ and rank37[0] in t_ and "未實現損益" in t_ and "正在下載" not in t_, f"買房基金要顯示賣法、學法、手上的股票：{t_}")
     if cls37 is d.ModelDialog:
         check(t_.count(f"它沒學過的 2001～2014 年：準度 {new37['ic'] * 100:.1f} 分") == 1, f"老師傅要寫沒學過的年份準不準：{t_}")
     if cls37 is d.StrategyDialog:
@@ -4274,7 +4274,8 @@ check([x["date"] for x in vs36] == ["20261222", "20261225", "20261230", "2027010
       and [x["value"] for x in vs36[1:4]] == [v for _, v in s36["value_hist"]] and vs36[0]["value"] == 1000
       and [x["trade"] and x["trade"]["code"] for x in vs36] == [None, "2330", "2317", "2603", None], f"金額走勢的點不對：{vs36}")
 h36.refresh_view()
-check(abs(vs36[-1]["value"] - d.house_value(pet.house.view)) < 0.01 and vs36[1]["value"] > 1000 > vs36[2]["value"], "最後一點要跟視窗上面寫的金額一樣")
+now36 = hf.value_series(s36, h36.overview()["total"])
+check([x["value"] for x in now36[:-1]] == [x["value"] for x in vs36[:-1]] and abs(now36[-1]["value"] - h36.overview()["total"]) < 0.01 and vs36[1]["value"] > 1000 > vs36[2]["value"], "最後一點要跟視窗上面寫的總資產一樣")
 old36 = json.loads(json.dumps(s36)); old36["trades"] = old36["trades"][1:]            # 太久以前的交易明細會刪掉，點還是要在
 check([x["value"] for x in hf.value_series(old36)] == [x["value"] for x in vs36] and hf.value_series(old36)[1]["trade"] is None, "交易明細刪掉以後，金額走勢還是要有那一點")
 # 賠光進入下一輪：只畫新的一輪，從本金重新開始
@@ -5979,6 +5980,202 @@ else:
 pet.finish_switch(keep411[3])
 pet.sky, pet.holiday_item, pet.hand_mine, pet.state = keep411[1], keep411[2], "", "idle"
 pet.bubble.hide(); app.processEvents()
+
+# ======================= v1.42.0 資產總覽：總資產 = 現金 + 股票現值，接到 10 萬進度條；未實現、今日、已實現損益、即時股價 =======================
+hf.HTTP, hf.SLEEP = fake37.http(lambda: clock37["now"]), lambda s: None
+fake37.fail, fake37.busy, now42, hf.now_tw = set(), False, hf.now_tw, lambda: clock37["now"]
+dirs41.clear()
+h42 = house41({"us": False, "strategy": "hold20"})
+net42 = lambda n, px, div=0.0: (lambda a: a - max(1, int(a * 0.001425 * 0.6 + 1e-9)) - int(a * 0.003 + 1e-9))(n * px * 0.999) + n * div      # 自己另外算：賣掉拿得回多少（6 折手續費、稅、零股價差）
+near42 = lambda a, b, tol=0.02: abs(a - b) < tol
+adds42 = lambda o: near42(o["total"], 1000 + o["real"] + o["unreal"], 1e-6) and near42(o["total"], o["cash"] + o["stock"], 1e-6) and near42(o["gain"], o["total"] - 1000, 1e-6)
+clock37["now"] = TW37(2027, 7, 1, 9, 0)
+o42 = h42.overview()
+check(o42["total"] == o42["cash"] == 1000 and o42["stock"] == o42["today"] == o42["unreal"] == o42["real"] == 0 and o42["pos"] is None and h42.look() is False, f"還沒買股票：總資產就是現金，也不用問股價：{o42}")
+run37(2027, 7, 1, 8, 5, h=h42)
+buy42 = run37(2027, 7, 1, 11, 1, h=h42)[0]["pos"]
+o42 = h42.overview()
+check(o42["pos"]["src"] == "buy" and near42(o42["stock"], net42(buy42["shares"], buy42["price"])) and adds42(o42) and near42(o42["today"], o42["unreal"]) and o42["unreal"] < 0
+      and near42(o42["pos"]["avg"], buy42["cost"] / buy42["shares"]) and h42.view["_total"] == o42["total"], f"剛買進：現值照買進價算，損益就是手續費、稅和價差：{o42}")
+# 即時股價：問證交所 → 總資產跟著變；問不到就留著原本的
+code42, n42 = buy42["code"], buy42["shares"]
+fake37.live[("20270701", code42)] = buy42["price"] * 1.05
+clock37["now"] = TW37(2027, 7, 1, 13, 0, 5)
+asked42 = len(fake37.calls)
+check(h42.look() and len(fake37.calls) == asked42 + 1 and fake37.calls[-1].count("tse_") == 1, "只問手上那一支")
+o42 = h42.overview()
+px42 = o42["pos"]["price"]
+check(o42["pos"]["src"] == "live" and near42(px42, buy42["price"] * 1.05, 0.001) and near42(o42["total"], h42.state["cash"] + net42(n42, px42)) and adds42(o42) and o42["unreal"] > 0
+      and near42(o42["unreal_pct"], o42["unreal"] / buy42["cost"], 1e-9) and near42(o42["today"], o42["total"] - 1000) and near42(o42["pos"]["value"], n42 * px42), f"問到股價以後，總資產 = 現金 + 現在賣掉拿得回的：{o42}")
+fake37.fail = {"getStockInfo"}
+check(h42.look() is False and h42.overview() == o42, "問不到就先用上次問到的")
+fake37.fail = set()
+h42.quote = dict(h42.quote, code="9999")
+check(h42.overview()["pos"]["src"] == "buy", "別支股票的股價不能拿來用")
+h42.quote = {"code": code42, "date": "20270630", "time": "13:30:00", "price": 1.0, "ref": 1.0}
+check(h42.overview()["pos"]["src"] == "buy", "比較舊的股價不能蓋掉比較新的")
+h42.quote = None
+fake37.live.pop(("20270701", code42))
+# 隔天：開盤前用昨天的收盤價（今日損益 0）；10:00 續抱以後，跟續抱卡寫的「現在賣的話」一樣；今日損益 = 跟昨天收盤比
+close42 = {}
+for D in ("20270701", "20270702", "20270705", "20270706", "20270707"):
+    close42[D] = round(fake37.data[D][code42][3], 4)
+run37(2027, 7, 1, 15, 0, h=h42)
+o42 = h42.overview()
+check(o42["pos"]["src"] == "close" and near42(o42["pos"]["price"], close42["20270701"], 1e-6) and o42["day"] == "20270701" and near42(o42["today"], o42["unreal"]) and adds42(o42), f"收盤以後用收盤價：{o42}")
+zero42, hf.HTTP = hf.HTTP, lambda url, referer=None, timeout=20: {"msgArray": [{"c": code42, "n": "x", "z": "-", "y": f"{close42['20270701']:.4f}", "o": "-", "d": "20270702", "t": "08:50:00", "a": "-", "b": "-"}]}
+clock37["now"] = TW37(2027, 7, 2, 8, 50)
+check(h42.look() and h42.overview()["today"] == 0 and h42.overview()["day"] == "20270702" and near42(h42.overview()["total"], o42["total"]), f"開盤前還沒有成交：先用昨天的收盤價：{h42.overview()}")
+hf.HTTP, h42.quote = zero42, None
+yes42 = h42.state["cash"] + net42(n42, close42["20270701"])      # 昨天收盤時的總資產
+hold42 = [e for m in ((8, 5), (10, 1)) for e in run37(2027, 7, 2, *m, h=h42)][0]
+o42 = h42.overview()
+check(hold42["type"] == "hold" and o42["pos"]["src"] == "look" and near42(o42["unreal"], hold42["pnl"]) and near42(o42["today"], o42["total"] - yes42) and near42(o42["pos"]["ref"], close42["20270701"], 1e-3)
+      and near42(o42["pos"]["chg_pct"], hold42["price"] / close42["20270701"] - 1, 1e-4) and adds42(o42), f"續抱以後要跟續抱卡一樣、今日損益是跟昨天收盤比：{o42} {hold42['pnl']} {yes42}")
+# 除息那天：還沒 10:00 以前就要把股息算進去，不能看起來像突然賠錢；今日損益不能把除息的落差算成賠
+run37(2027, 7, 2, 15, 0, h=h42)
+div42 = round(close42["20270702"] * 0.05, 4)
+fake37.dividend("20270705", code42, div42)
+run37(2027, 7, 5, 8, 5, h=h42)
+clock37["now"] = TW37(2027, 7, 5, 9, 10)
+check(h42.look() and h42.state["pos"].get("div", 0) == 0, "9:10 還沒做 10:00 那一步")
+o42 = h42.overview()
+px42, ref42 = h42.quote["price"], h42.quote["ref"]
+check(near42(ref42, close42["20270702"] - div42, 1e-3) and near42(o42["stock"], net42(n42, px42, div42)) and near42(o42["today"], net42(n42, px42) - net42(n42, ref42)) and near42(o42["pos"]["div"], n42 * div42)
+      and adds42(o42) and h42.state["pos"].get("div", 0) == 0, f"除息：股息要算進總資產，今日損益跟參考價比：{o42}")
+run37(2027, 7, 5, 10, 1, h=h42)
+check(near42(h42.overview()["total"], o42["total"]) and near42(h42.state["pos"]["div"], div42, 1e-3), "10:00 做完以後金額要一樣（股息不能算兩次）")
+# 賣掉：賣之前的總資產 = 賣掉以後的現金（進度條不會突然跳）；同一天又買新的，今日損益還是跟昨天收盤比
+run37(2027, 7, 5, 15, 0, h=h42)
+yes42 = h42.overview()["total"]
+run37(2027, 7, 6, 8, 5, h=h42)
+pos42 = h42.state["pos"]
+pos42["held"] = pos42["k"] = 19
+h42.brain["ranks"]["20270705"]["o"]["tree"] = "".join([c for c in h42.order("20270705") if c != code42] + [code42])
+h42.refresh_view()
+clock37["now"] = TW37(2027, 7, 6, 10, 0)
+h42.look()
+o42 = h42.overview()
+sell42 = run37(2027, 7, 6, 10, 1, h=h42)[0]
+p42 = h42.overview()
+check(sell42["type"] == "sell" and near42(sell42["trade"]["sell_price"], o42["pos"]["price"], 0.006) and near42(p42["total"], o42["total"], 0.2) and p42["total"] == h42.state["cash"] and near42(p42["real"], sell42["trade"]["pnl"])
+      and p42["sold"] == 1 and near42(p42["today"], p42["total"] - yes42, 0.05) and adds42(p42), f"賣掉前後總資產要接得起來：{o42['total']} {p42} {yes42}")
+new42 = run37(2027, 7, 6, 11, 1, h=h42)[0]["pos"]
+o42 = h42.overview()
+check(new42["code"] != code42 and near42(o42["today"], o42["total"] - yes42, 0.05) and adds42(o42) and near42(o42["real"], sell42["trade"]["pnl"]), f"賣掉又買新的那天，今日損益也要對：{o42} {yes42}")
+bad42 = []
+for D in ("20270707", "20270708", "20270709", "20270712", "20270713", "20270714", "20270715", "20270716"):       # 一天一天跑：數字永遠加得起來、今日損益 = 今天收盤 − 昨天收盤
+    last42 = None if not bad42 and D == "20270707" else last42
+    for hh, mm in ((8, 5), (10, 1), (11, 1), (15, 0)):
+        run37(int(D[:4]), int(D[4:6]), int(D[6:]), hh, mm, h=h42)
+        o42 = h42.overview()
+        bad42 += [] if adds42(o42) else [(D, hh, "加不起來")]
+    if last42 is not None and not near42(o42["today"], o42["total"] - last42, 0.05):
+        bad42.append((D, o42["today"], o42["total"] - last42))
+    last42 = o42["total"]
+check(not bad42, f"總資產 = 本金 + 已實現 + 未實現，今日損益 = 跟昨天收盤比：{bad42[:3]}")
+
+# 復盤報告、手機每週小報告：寫總資產
+clock37["now"] = TW37(2027, 7, 17, 9, 0)
+check(any(e["type"] == "report" for e in run37(2027, 7, 17, 9, 0, h=h42)), "星期六要有復盤報告")
+t42, wk42 = h42.overview()["total"], max(h42.state["reports"])
+one42 = " ".join(dict(h42.state["reports"][wk42]["sections"])["一、本週成績"])
+check(f"總資產（現金＋股票）：{t42:,.0f} 元" in one42 and f"（{t42:,.0f} / 100,000 元）" in one42 and f"基金 {t42:,.0f} 元" in pp.week_message(h42.view, wk42)["title"] and not near42(t42, hf.state_value(h42.state), 0.5),
+      f"復盤和手機要寫總資產：{t42} {one42} {pp.week_message(h42.view, wk42)['title']}")
+
+# 畫面
+house42 = pet.house
+pet.house = pet.house_worker.house = pet.quote_worker.house = h42
+check(pet.quote_worker.off is True and pet.quote_worker.ask() is False, "測試時（不連網模式）不能自己去問股價")
+clock37["now"] = TW37(2027, 7, 19, 9, 30, 10)
+code42 = h42.state["pos"]["code"]
+w42 = d.HouseDialog(pet)
+w42.show(); app.processEvents()
+o42, t_ = h42.overview(), txt37(w42)
+check(all(x in t_ for x in ("總資產（現金＋股票）", f">{o42['total']:,.0f}</span>", f"買房進度　<b>{o42['total']:,.0f}</b> / 100,000 元（{o42['total'] / 1000:.2f}%）", "未實現損益", "7/16 損益", "已實現損益", ">1 筆</span>", code42, "成本均價", "現在賣掉拿得回",
+                              f"股票 <b>{o42['stock']:,.0f}</b> 元", f"現金 <b>{o42['cash']:,.0f}</b> 元", "7/16 收盤價", "不是投資建議")) and "今日損益" not in t_, f"資產總覽的欄位不齊：{t_}")
+check(w42.assets.bar.value == o42["total"] and w42.chart.vals[-1] == round(o42["total"], 2) and w42.chart.series[-1]["date"] == "20270716", "進度條和走勢圖的最後一點都要是總資產")
+r42 = w42.assets.split.rects()
+check(len(r42) == 2 and near42(r42[0][0].width() / (r42[0][0].width() + r42[1][0].width()), o42["stock"] / o42["total"], 1e-6) and near42(r42[1][0].right(), w42.assets.split.width(), 1e-6) and near42(r42[1][0].left() - r42[0][0].right(), 2, 1e-6),
+      "股票和現金的比例要畫對")
+# 開盤的時候：打開就問、每 30 秒再問，問到以後數字、進度條、走勢圖一起更新；連不到要說
+fake37.live[("20270719", code42)], pet.quote_worker.off = o42["pos"]["price"] * 1.08, False
+
+
+def wait42():
+    t_end = d.time.time() + 10
+    while pet.quote_worker.busy and d.time.time() < t_end:
+        app.processEvents(); d.time.sleep(0.005)
+    app.processEvents(); app.processEvents()
+
+
+w42.timer.timeout.emit(); wait42()
+p42, t_ = h42.overview(), txt37(w42)
+check(p42["total"] > o42["total"] and w42.assets.bar.value == p42["total"] == w42.assets.o["total"] and f">{p42['total']:,.0f}</span>" in t_ and "今日損益" in t_ and "▲" in t_ and "即時股價" in t_
+      and w42.chart.vals[-1] == round(p42["total"], 2) and w42.chart.series[-1]["date"] == "20270719", f"問到即時股價以後，總資產、進度條、走勢圖要一起更新：{o42['total']} {p42['total']} {t_}")
+fake37.fail = {"getStockInfo"}
+w42.timer.timeout.emit(); wait42()
+check("現在連不到證交所" in txt37(w42) and w42.assets.o["total"] == p42["total"], "連不到要說清楚，數字先留著")
+fake37.fail, asked42 = set(), len(fake37.calls)
+clock37["now"] = TW37(2027, 7, 19, 20, 0)
+w42.tries = 3
+w42.timer.timeout.emit(); wait42()
+check(len(fake37.calls) == asked42, "收盤以後問到了就不用一直問")
+check(all(x.height() >= x.heightForWidth(x.width()) for x in w42.findChildren(d.QLabel) if x.wordWrap()) and w42.height() <= app.primaryScreen().availableGeometry().height(), "資產總覽的字和按鈕不能被切掉")
+w42.close()
+asked42 = len(fake37.calls)
+clock37["now"] = TW37(2027, 7, 20, 10, 30)
+pet.quote_worker.done.emit(True); app.processEvents()
+check(not w42.timer.isActive() and len(fake37.calls) == asked42, "視窗關掉就不再問股價")
+# 剛打開就剛好連不到：幾秒後自己再試（最多 3 次），連上了就更新；視窗關掉就不試了
+clock37["now"], fake37.fail, wait_ms42, d.RETRY_QUOTE_MS = TW37(2027, 7, 19, 20, 0), {"getStockInfo"}, d.RETRY_QUOTE_MS, 30
+h42.quote = None
+w42 = d.HouseDialog(pet)
+wait42()
+first42 = "現在連不到證交所" in txt37(w42), w42.tries
+fake37.fail = set()
+t_end42 = d.time.time() + 5
+while w42.assets.o["pos"]["src"] != "live" and d.time.time() < t_end42:
+    app.processEvents(); d.time.sleep(0.01)
+wait42()
+check(first42 == (True, 1) and w42.assets.o["pos"]["src"] == "live" and "現在連不到" not in txt37(w42) and w42.tries == 3, f"剛好連不到要自己再試：{first42} {w42.tries}")
+w42.close()
+fake37.fail, h42.quote, clock37["now"] = {"getStockInfo"}, None, TW37(2027, 7, 20, 10, 30)
+w42, asked42 = d.HouseDialog(pet), len(fake37.calls)
+for _ in range(60):
+    wait42(); d.time.sleep(0.01)
+tried42 = len(fake37.calls)
+w42.close()
+check(w42.tries == 3 and tried42 - asked42 <= 3, f"一直連不到：最多馬上試 3 次，之後 30 秒一次：{w42.tries} {tried42 - asked42}")
+fake37.fail, d.RETRY_QUOTE_MS = set(), wait_ms42
+pet.quote_worker.off = True
+# 房子照總資產蓋；補做的交易、歸零重來也寫總資產；賠的時候是綠色、有負號
+h42.state["cash"] += 2000 - h42.overview()["total"] + 1
+h42.refresh_view()
+w42 = d.HouseDialog(pet)
+check(w42.assets.stage == 1 and "房子：打地基" in txt37(w42), "總資產過 2,000 元，房子就要開始打地基")
+w42.close()
+h42.state["cash"] -= 1300
+h42.refresh_view()
+t42 = h42.overview()["total"]
+w42 = d.HouseDialog(pet)
+check(f"<span style='color:{d.HOUSE_DOWN}; font-weight:bold; font-size:14px;'>{d.yuan_text(t42 - 1000)} 元（{(t42 / 1000 - 1) * 100:+.2f}%）</span>" in txt37(w42) and t42 < 1000 and d.house_total(pet) == t42, f"賠錢要是綠色、有負號：{t42} {txt37(w42)}")
+w42.close()
+for w42 in (d.RestartDialog(pet), d.CatchupCard(pet, [])):
+    check(f"{t42:,.0f}" in txt37(w42), f"歸零重來、補做的交易也要寫總資產：{t42} {txt37(w42)}")
+    w42.close()
+h42.state.update(pos=None, cash=1000.0)
+h42.refresh_view()
+w42 = d.HouseDialog(pet)
+check("手上沒有股票：下一個交易日 11:00 挑新的" in txt37(w42) and len(w42.assets.split.rects()) == 1 and "0 元</span>" in txt37(w42) and "+0 元" not in txt37(w42), f"沒有股票的時候：{txt37(w42)}")
+w42.close()
+check([d.price_note(dict(date=D, time=t, src=s), TW37(2027, 7, 20, 14, 0)) for D, t, s in (("20270720", "13:24:05", "live"), ("20270720", "13:30:00", "close"), ("20270719", "13:30:00", "live"), ("20270720", "10:01", "look"), ("20270720", "11:00", "buy"))]
+      == ["即時股價 13:24:05", "今天收盤價", "7/19 收盤價", "今天 10:01 的股價", "今天 買進的價格"], "要說清楚是什麼時候的股價")
+pet.house = pet.house_worker.house = pet.quote_worker.house = house42
+hf.now_tw, hf.HTTP, hf.SLEEP = now42, _real_http37, _real_sleep37
+pet.bubble.hide(); app.processEvents()
+for p41 in dirs41:
+    _sh37.rmtree(p41, ignore_errors=True)
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:

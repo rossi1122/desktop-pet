@@ -174,8 +174,14 @@ def _when(e):
     return f"{house_fund.mmdd(e['date'])} {e['time']}"
 
 
+def _total(view):
+    """現在一共有多少錢：現金＋股票現值（跟電腦上的資產總覽一樣）；舊的資料沒有就用買進的錢算"""
+    t = view.get("_total")
+    return house_fund.state_value(view) if t is None else t
+
+
 def _fund(view):
-    return f"基金現在 {house_fund.state_value(view):,.0f} 元"
+    return f"基金現在 {_total(view):,.0f} 元"
 
 
 def _extra(view, evs):
@@ -243,7 +249,7 @@ def week_message(view, week):
     else:
         lp = view.get("last_pick") or {}
         lines.append("手上沒有股票" + ("（美股保險：S&P 500 轉弱，先不買新的）" if lp.get("type") == "rest" and lp.get("why") == "us" else ""))
-    return {"title": f"每週小報告：基金 {house_fund.state_value(view):,.0f} 元", "body": "\n".join(lines + [NOTE]),
+    return {"title": f"每週小報告：基金 {_total(view):,.0f} 元", "body": "\n".join(lines + [NOTE]),
             "level": "active", "tag": "week " + week, "week": week}
 
 
@@ -252,7 +258,7 @@ def test_message(view):
     if view:
         pos = view.get("pos")
         lines.append((f"現在手上：{_stock(pos)} {_shares(pos, 'buy')} 股，" if pos else "現在手上沒有股票，")
-                     + f"基金 {house_fund.state_value(view):,.0f} 元")
+                     + f"基金 {_total(view):,.0f} 元")
     return {"title": "寵物連上你的手機了", "body": "\n".join(lines + [NOTE]), "level": "timeSensitive",
             "tag": "test " + secrets.token_hex(8), "test": True}
 

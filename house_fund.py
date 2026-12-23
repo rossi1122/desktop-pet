@@ -573,7 +573,7 @@ class Market:
 
     def dividend(self, code, after, upto):
         """after 那天收盤還抱著、upto 那天（含）以前除權息：每 1 股一共配多少錢（配股照當時的股價換成錢）"""
-        return sum(self.ex[E][code][0] - self.ex[E][code][1] for E in self.ex if after < E <= upto and code in self.ex[E])
+        return sum(self.ex[E][code][0] - self.ex[E][code][1] for E in list(self.ex) if after < E <= upto and code in self.ex[E])      # list：畫面在問的時候，背景可能正在存新的
 
     # ---- 查詢速度：被證交所擋就停一下、放慢；一直很順再慢慢加快 ----
     def slow_down(self, ts):
@@ -1098,17 +1098,17 @@ def exit_text(why, s=None, info=None, chg=None):
 
 
 # ---------------- 成績 ----------------
-def value_series(st):
-    """金額走勢小圖的資料（這一輪）：從本金開始，每賣掉一次記一點（扣掉手續費和稅以後的錢），最後延長到最近一個處理過的日子。
-    手上還沒賣的股票用買進的錢算，所以最後一點跟視窗上面寫的金額一樣。
+def value_series(st, now=None, day=""):
+    """金額走勢小圖的資料（這一輪）：從本金開始，每賣掉一次記一點（扣掉手續費和稅以後的錢），最後延長到現在。
+    now = 現在的總資產（現金＋股票現值）、day = 那是哪一天的股價；沒有給的話，手上的股票用買進的錢算。
     回傳 [{"date", "value", "trade": 那次的交易或 None}]"""
     start = st["rounds"][-1]["start"]
     sells = {t["sell_date"]: t for t in st["trades"]}
     out = [{"date": start, "value": float(START_CASH), "trade": None}]
     out += [{"date": D, "value": v, "trade": sells.get(D)} for D, v in sorted(st["value_hist"]) if D > start]   # 上一輪的不算
-    now = st["cash"] + (st["pos"]["cost"] if st.get("pos") else 0)
-    if len(out) > 1 and st["last_day"] > out[-1]["date"]:
-        out.append({"date": st["last_day"], "value": round(now, 2), "trade": None})
+    now, day = state_value(st) if now is None else now, max(st["last_day"], day)
+    if len(out) > 1 and day > out[-1]["date"]:
+        out.append({"date": day, "value": round(now, 2), "trade": None})
     return out
 
 
@@ -1302,7 +1302,7 @@ class HouseFund:
         self.market = Market(_read_json(self.dir / "market.json"))
         self.market_dirty = False
         self.brain = self.load_brain()
-        self.view = None
+        self.view = self.quote = None                      # quote = 手上股票最新問到的即時股價（只放在記憶體，資產總覽用）
         self.refresh_view()
 
     def upgrade_state(self, st):
@@ -1356,7 +1356,10 @@ class HouseFund:
         self.refresh_view()
 
     def refresh_view(self):
-        self.view = add_info(copy.deepcopy(self.state), self.brain, self.locked()) if self.state else None
+        v = add_info(copy.deepcopy(self.state), self.brain, self.locked()) if self.state else None
+        if v:
+            v["_total"] = self.overview(v)["total"]         # 手機通知用的總資產
+        self.view = v
 
     def cfg(self):
         c = dict(DEFAULT_CFG)
@@ -2258,6 +2261,80 @@ class HouseFund:
         st["last_sell"] = ev
         return ev
 
+    # ---------- 資產總覽（證券 App 常見的欄位；畫面用，隨時可以問） ----------
+    def look(self):
+        """問證交所手上那支股票的即時股價（視窗打開的時候在背景問）→ 有沒有問到"""
+        pos = (self.view or {}).get("pos")
+        r = self.quotes([pos["code"]]) if pos else None
+        q = ((r or {}).get("q") or {}).get(pos["code"]) if pos else None
+        price = q and (q.get("price") or q.get("prev"))      # 開盤前還沒有成交：先用昨天的收盤價
+        if not price or not r.get("date"):
+            return False
+        now = now_tw()
+        when = q.get("time") or (now.strftime("%H:%M:%S") if r["date"] == ymd(now.date()) else "13:30:00")      # 沒有寫時間就當作現在（以前的日子當作收盤）
+        self.quote = {"code": pos["code"], "date": r["date"], "time": when, "price": price, "ref": q.get("prev")}
+        return True
+
+    def ref_price(self, code, D):
+        """D 那天漲跌是跟哪個價格比：前一個交易日的收盤價（除權息那天是參考價）；不知道 = None"""
+        r, ex = self.market.row(D, code), (self.market.ex.get(D) or {}).get(code)
+        if r and r[6] is not None:
+            return r[3] - r[6]
+        P = None if ex else self.prev_trading(D)
+        return ex[1] if ex else (self.market.row(P, code) or (None,) * 4)[3] if P else None
+
+    def newest_price(self, v):
+        """手上的股票最新知道的價格 → {"date", "time", "price", "ref", "src"}：即時行情、收盤價、上次 10:00 看的、買進價，挑時間最晚的"""
+        pos, mk = v["pos"], self.market
+        out = [(pos["date"], pos.get("time") or "11:00", 0, pos["price"], None, "buy")]
+        lh, q = v.get("last_hold"), self.quote
+        if lh and lh["pos"]["code"] == pos["code"] and lh["pos"]["date"] == pos["date"]:
+            out.append((lh["date"], lh.get("time") or "10:00", 1, lh["price"], None, "look"))
+        D = next((D for D in reversed(mk.dates()) if mk.row(D, pos["code"])), "")
+        if D >= pos["date"]:
+            out.append((D, "13:30:00", 2, mk.row(D, pos["code"])[3], None, "close"))
+        if q and q["code"] == pos["code"]:
+            out.append((q["date"], q["time"], 3, q["price"], q["ref"], "live"))
+        day, t, _, price, ref, src = max(out, key=lambda x: x[:3])
+        return {"date": day, "time": t, "price": price, "ref": ref or self.ref_price(pos["code"], day), "src": src}
+
+    def overview(self, v=None, now=None):
+        """資產總覽：總資產 = 現金 + 股票現值。現值 = 現在賣掉拿得回多少（已經扣掉手續費、稅、零股價差，加上還沒領的股息），
+        所以 總資產 = 本金 + 已實現損益 + 未實現損益，跟真的賣掉以後的錢接得起來"""
+        now, cfg = now or now_tw(), self.cfg()
+        v = v or self.view or blank_view(now)
+        pos, cash, D = v.get("pos"), float(v["cash"]), ymd(now.date())
+        real = state_value(v) - START_CASH                       # 賣掉的都已經變成現金了：現金＋買股票花的錢－本金
+        o = {"cash": cash, "stock": 0.0, "real": real, "unreal": 0.0, "unreal_pct": 0.0, "pos": None,
+             "sold": sum(t.get("round", 1) == v.get("round", 1) for t in v.get("trades") or [])}
+        old_cash, old_stock = cash, 0.0                          # 前一個交易日收盤時的現金、股票（算今天賺賠）
+        if pos:
+            x = self.newest_price(v)
+            p, D, price, ref = dict(pos), x["date"], x["price"], x["ref"]
+            if D > (p.get("seen") or p["date"]):
+                self.follow(p, D, ref)                           # 除權息、減資：跟 10:00 看的時候算法一樣（改的是複製品）
+            shares, div = p["shares"] * p.get("adj", 1.0), p["shares"] * p.get("div", 0.0)
+            net = lambda px: sell_result(shares, px, cfg)["net"] + div
+            o["stock"] = net(price)
+            o["unreal"] = o["stock"] - pos["cost"]
+            o["unreal_pct"] = o["unreal"] / pos["cost"]
+            chg = price - ref if ref else None
+            o["pos"] = dict(x, code=pos["code"], name=pos["name"], shares=shares, avg=pos["cost"] / shares, held=pos.get("held", 0), bought=pos["date"],
+                            chg=chg, chg_pct=chg / ref if ref else None, value=shares * price, div=div, cost=pos["cost"])
+            if pos["date"] == D:
+                old_cash += pos["cost"]
+            else:
+                old_stock += net(ref or price)
+        for t in v.get("trades") or []:
+            if t["sell_date"] == D and t.get("round", 1) == v.get("round", 1):          # 今天 10:00 賣掉的
+                old_cash -= t["net"]
+                old_stock += sell_result(t["shares"] * t.get("adj", 1.0), self.ref_price(t["code"], D) or t["sell_price"], cfg)["net"] + t.get("dividend", 0)
+        o["total"] = cash + o["stock"]
+        o["gain"] = o["total"] - START_CASH
+        o["day"], o["today"] = D, o["total"] - old_cash - old_stock
+        o["today_pct"] = o["today"] / (old_cash + old_stock)
+        return o
+
     def worth_now(self):
         """手上的股票照最新收盤價賣掉的話 → (含息漲跌, 扣掉成本以後賺賠幾元)；沒有股票回傳 None"""
         pos = self.state["pos"]
@@ -2402,10 +2479,11 @@ class HouseFund:
             lines.append(f"這週賠光了一次，第 {st['round']} 輪重新從 1,000 元開始")
         else:
             start = value - pnl
-            lines.append(f"買房基金：{start:,.0f} → {value:,.0f} 元（{pnl:+,.0f} 元，{pnl / start * 100 if start else 0:+.2f}%）")
+            lines.append(f"買房基金{'（只算已經賣掉的）' if pos else ''}：{start:,.0f} → {value:,.0f} 元（{pnl:+,.0f} 元，{pnl / start * 100 if start else 0:+.2f}%）")
         w = self.worth_now()
         if w:
             lines.append(f"還沒賣的 {pos['code']} {pos['name']}：照最新收盤價 {w[0] * 100:+.2f}%，現在賣掉（扣成本）會{'賺' if w[1] >= 0 else '賠'} {abs(w[1]):,.0f} 元")
+            lines.append(f"總資產（現金＋股票）：{value + w[1]:,.0f} 元（比本金 {value + w[1] - START_CASH:+,.0f} 元）")
         inside = [d for d in wdates if d in mk.days]
         P = self.prev_trading(inside[0]) if inside else None
         if P and mk.days[P].get("idx") and mk.days[inside[-1]].get("idx"):
@@ -2416,7 +2494,8 @@ class HouseFund:
             lines.append(f"成本：手續費 {fees} 元、證交稅 {taxes} 元、零股價差約 {slips:.0f} 元" + (f"；領到股息 {divs:,.0f} 元" if divs else ""))
         if self.us_on():
             lines.append("美股保險開著：" + us_text(self.us_now(now)))
-        lines.append(f"房子進度：{STAGES[stage_of(value)][1]}（{value:,.0f} / {GOAL:,} 元）")
+        total = value + (w[1] if w else 0)
+        lines.append(f"房子進度：{STAGES[stage_of(total)][1]}（{total:,.0f} / {GOAL:,} 元）")
         sections.append(("一、本週成績", lines))
 
         lines = []
