@@ -7636,9 +7636,9 @@ class ClueDialog(MovableCard):
         lay.addWidget(FitScroll(box, 0.55))
         md = house_fund.model_data()
         lay.addWidget(house_label((
-            f"這是「{model_name('tree')}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票），"
-            f"{len(md['trees'])} 棵小決策樹。佔幾 % = 分股票的時候這個線索用了多少。<br>"
-            "每個線索先換成「當天在所有股票裡排第幾」，樹會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
+            f"這是「{model_name(house_fund.DEFAULT_MODEL)}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票），"
+            f"{len(md['trees'])} 棵小決策樹（老師傅）和 {len(md['nets'])} 個小型神經網路各打一半分數。佔幾 % = 打分數的時候這個線索影響多少。<br>"
+            "每個線索先換成「當天在所有股票裡排第幾」，模型會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
             "全部只用證交所的資料算（股價、除權息、減資），而且只用前一個交易日以前的。" if md else HOUSE_NO_MODEL), 12))
         lay.addWidget(house_label(house_note(), 11, "#A08878"))
         mdl = secondary(QPushButton("模型比較"))
@@ -7762,7 +7762,8 @@ class StrategyDialog(MovableCard):
 
 
 def model_name(key):
-    return (house_fund.MODEL.get(key) or house_fund.MODEL[house_fund.DEFAULT_MODEL])["name"]
+    m = house_fund.MODEL.get(key)
+    return m["name"] if m else house_fund.OLD_MODELS.get(key) or house_fund.MODEL[house_fund.DEFAULT_MODEL]["name"]
 
 
 def model_rule_text():
@@ -8094,7 +8095,7 @@ class InsureDialog(MovableCard):
         lay.addWidget(self.status)
         ex = house_fund.us_exam()
         if ex:
-            cell = lambda x: f"<b>{x['x']:.2f} 倍</b>，{x['lose'] * 100:.0f}% 會賠錢"
+            cell = lambda x: f"<b>{x['x']:.2f} 倍</b>，{'不到 1' if 0 < x['lose'] < 0.005 else round(x['lose'] * 100)}% 會賠錢"
             rows = "".join(f"<tr><td style='padding:2px 14px 2px 0;'>{r['first']}～{r['last']} 年</td><td style='padding:2px 14px 2px 0;'>{cell(r['off'])}</td><td>{cell(r['on'])}</td></tr>" for r in ex["rows"])
             lay.addWidget(house_label(f"<b>用以前的股價模擬</b>：1,000 元玩 {ex['years']} 年（同時抱 {ex.get('slots', 1)} 支），中間的成績和賠錢的機率<table><tr style='color:#8A6A5E;'><td></td><td>不開</td><td>打開</td></tr>{rows}</table>", 13))
             a, b = ex["good"], ex["bad"]
@@ -9687,7 +9688,7 @@ class Pet(QWidget):
             elif t == "closed":
                 self.speak("今天股市休市，買房基金也休息一天～", 8)
             elif t == "upgrade":
-                self.speak("買房基金換新模型了：現在還會看每支股票過去一年的走勢，排名更準。錢和手上的股票都留著\n點我看", 20,
+                self.speak("買房基金換新模型了：多了一位新老師「神經網路」，跟「老師傅」一起打分數挑股票。錢和手上的股票都留著\n點我看", 20,
                            on_click=lambda: show_dialog(ModelDialog(self)))
             elif t == "restart":
                 self.speak(("買房基金換成新玩法（寵物自己決定什麼時候賣），進度歸零，從 1,000 元重新開始！"

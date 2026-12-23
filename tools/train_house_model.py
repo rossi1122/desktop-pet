@@ -7,19 +7,21 @@
 做法和理由寫在 docs/HOUSE_FUND_RESEARCH.md。
 線索、名次、賣法都直接用 house_fund.py 的程式算，所以訓練的時候跟寵物實際用的時候一樣。
 股價資料只放在你指定的資料夾，不要 commit。
-新模型真的比較好才換掉 house_model.json：把最後印出來的 12 個分數貼到 tests/smoke_test.py 的 GOLD37，完整測試要通過。
+新模型真的比較好才換掉 house_model.json：把最後印出來的兩排 12 個分數貼到 tests/smoke_test.py 的 GOLD37（樹）和 GOLD44（神經網路），完整測試要通過。
 """
 import datetime
 import gzip
 import json
 import math
 import multiprocessing
+import os
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")            # 4 個程序同時算的時候，每個程序只用一顆 CPU
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import house_fund as hf  # noqa: E402
 
@@ -28,9 +30,11 @@ DATA_FROM = "20131201"             # 股價從哪一天開始抓：「過去一�
 EVAL_FROM = "20170101"             # 從哪一天開始檢驗（前兩年只拿來學）
 TARGET_HS = (10, 20, 40, 60)       # 樹學的答案：抱這幾種天數的漲跌排名，平均起來
 EVERY = 500                        # 檢驗的時候每幾個交易日重新訓練一次（只用那天以前就知道的答案）
-ROUNDS = 150                       # 幾棵樹
+SEEDS = (1, 2)                     # 樹和神經網路各練兩次（亂數不同），分數加起來
+ROUNDS = 150                       # 每一組幾棵樹
 PARAMS = dict(objective="regression", learning_rate=0.03, num_leaves=15, min_data_in_leaf=2000, feature_fraction=0.3, bagging_fraction=0.5,
-              bagging_freq=1, lambda_l2=100.0, max_bin=63, verbose=-1, force_col_wise=True, seed=1)
+              bagging_freq=1, lambda_l2=100.0, max_bin=63, verbose=-1, force_col_wise=True)
+NET = dict(hidden=(32, 16), epochs=8, rate=0.001, batch=4096, l2=0.0001)         # 神經網路：35 → 32 → 16 → 1，全部的資料看 8 遍（用韓國股票挑的）
 RANDOM_RUNS = 5                    # 「隨便選」玩幾次取平均
 G = {}                             # 整理好的資料（分給 4 個程序一起算）
 
@@ -262,19 +266,83 @@ def day_z(v):
 
 
 # ---------------- 訓練 ----------------
-def fit(rows, threads):
+def fit(rows, threads, seed):
     import lightgbm as lgb
     data = lgb.Dataset(G["X"][rows], G["target"][rows], params=dict(max_bin=PARAMS["max_bin"], verbose=-1))
-    return lgb.train(dict(PARAMS, num_threads=threads), data, ROUNDS)
+    return lgb.train(dict(PARAMS, num_threads=threads, seed=seed), data, ROUNDS)
 
 
-def walk_tree(i):
-    """檢驗：用第 i 段以前就知道的答案訓練，預測第 i 段（每段 EVERY 個交易日）"""
+def fit_net(rows, seed):
+    """小型神經網路（只用 numpy）：跟樹學一樣的答案（當天的漲跌排名），用 Adam 調整比重。
+    回傳寵物用的格式：每一層 [每一格的比重, 每一格的起點]"""
+    np = G["np"]
+    rng = np.random.default_rng(seed)
+    X, y = G["X"][rows].astype(np.float32), G["target"][rows]
+    y = ((y - y.mean()) / y.std()).astype(np.float32)
+    size = (X.shape[1],) + NET["hidden"] + (1,)
+    W = [rng.normal(0, (2 / a) ** 0.5, (a, b)).astype(np.float32) for a, b in zip(size, size[1:])]
+    B = [np.zeros(b, np.float32) for b in size[1:]]
+    W[-1] *= 0.1
+    slow, fast, k, n = [np.zeros_like(p) for p in W + B], [np.zeros_like(p) for p in W + B], 0, NET["batch"]
+    for _ in range(NET["epochs"]):
+        order = rng.permutation(len(X))
+        for i in range(0, len(X) - n + 1, n):
+            pick = order[i:i + n]
+            layer = [X[pick]]
+            for w, b in zip(W[:-1], B[:-1]):
+                layer.append(np.maximum(layer[-1] @ w + b, 0))
+            wrong = ((layer[-1] @ W[-1] + B[-1])[:, 0] - y[pick])[:, None] * (2 / n)
+            gw, gb = [], []
+            for j in range(len(W) - 1, -1, -1):            # 從最後一層往回推：每個比重要往哪邊改
+                gw.append(layer[j].T @ wrong + NET["l2"] * W[j])
+                gb.append(wrong.sum(0))
+                if j:
+                    wrong = (wrong @ W[j].T) * (layer[j] > 0)
+            k += 1
+            for q, (p, g) in enumerate(zip(W + B, gw[::-1] + gb[::-1])):
+                slow[q] = 0.9 * slow[q] + 0.1 * g
+                fast[q] = 0.999 * fast[q] + 0.001 * g * g
+                p -= NET["rate"] * (slow[q] / (1 - 0.9 ** k)) / (np.sqrt(fast[q] / (1 - 0.999 ** k)) + 1e-8)
+    five = lambda a: [five(x) for x in a] if a.ndim else float(f"{float(a):.6g}")
+    return [[five(w.T), five(b)] for w, b in zip(W, B)]
+
+
+def net_all(net, X):
+    """很多筆一起算神經網路的分數（跟寵物的 net_score 一樣，只是比較快）"""
+    np, v = G["np"], X
+    for j, (rows, base) in enumerate(net):
+        v = v @ np.array(rows).T + np.array(base)
+        v = np.maximum(v, 0) if j < len(net) - 1 else v
+    return v[:, 0]
+
+
+def net_why_all(net, X):
+    """很多筆一起算「每個線索讓分數加減多少」（跟寵物的 net_why 一樣，只是比較快）"""
+    np, total = G["np"], 0
+    for s in range(hf.NET_STEPS):
+        v, on = X * ((s + 0.5) / hf.NET_STEPS), []
+        for rows, base in net[:-1]:
+            v = v @ np.array(rows).T + np.array(base)
+            on.append(v > 0)
+            v = np.maximum(v, 0)
+        g = np.array(net[-1][0][0])[None, :]
+        for (rows, _), live in zip(net[-2::-1], on[::-1]):
+            g = (g * live) @ np.array(rows)
+        total = total + g
+    return total * X / hf.NET_STEPS
+
+
+def walk(job):
+    """檢驗：用第 i 段以前就知道的答案訓練，預測第 i 段（每段 EVERY 個交易日）；kind = tree 或 net"""
+    kind, i, seed = job
     np, ev = G["np"], G["eval"]
     first, last = ev[i], ev[min(i + EVERY, len(ev)) - 1]
     known = np.arange(G["ptr"][first - max(TARGET_HS)])
+    known = known[np.isfinite(G["target"][known])]
     a, b = G["ptr"][first], G["ptr"][last + 1]
-    return a, b, fit(known[np.isfinite(G["target"][known])], 1).predict(G["X"][a:b], num_threads=1)
+    if kind == "net":
+        return kind, a, b, net_all(fit_net(known, seed), G["X"][a:b])
+    return kind, a, b, fit(known, 1, seed).predict(G["X"][a:b], num_threads=1)
 
 
 def moments():
@@ -300,12 +368,12 @@ def ridge(w, use):
     return np.tensordot(w, G["S"][use], 1), w @ G["s"][use]
 
 
-def walk_linear(hl, until=None, every=5):
-    """每 5 個交易日重新算一次比重（只用已經知道的答案）；until：只學到那一天，之後不再學"""
+def walk_linear(hl, every=5):
+    """每 5 個交易日重新算一次比重（只用已經知道的答案）"""
     np, ev, at = G["np"], G["eval"], G["at_day"]
     out = np.full(len(G["day"]), np.nan)
     for i in range(0, len(ev), every):
-        use = (at + hf.LEARN_H <= ev[i] - 1) & ((at < until) if until else True)
+        use = at + hf.LEARN_H <= ev[i] - 1
         A, b = ridge(0.5 ** ((ev[i] - at[use]) / hl), use)
         a, z = G["ptr"][ev[i]], G["ptr"][ev[min(i + every, len(ev)) - 1] + 1]
         out[a:z] = G["X"][a:z] @ np.linalg.solve(A + hf.RIDGE * np.eye(len(b)), b)
@@ -398,18 +466,20 @@ def check():
     y = {h: answer(h) for h in TARGET_HS + hf.HORIZONS}
     G["target"] = np.mean([by_day(rank_z, y[h]) for h in TARGET_HS], 0) * 0.15
     G["target"] = by_day(lambda v: v - v.mean(), G["target"])
-    tree = np.full(len(G["day"]), np.nan)
-    for a, b, p in parallel(walk_tree, range(0, len(ev), EVERY)):
-        tree[a:b] = p
-    log("樹檢驗完了（走一步學一步）")
+    sums = {k: np.full(len(G["day"]), np.nan) for k in ("tree", "net")}
+    for kind, a, b, p in parallel(walk, [(kind, i, seed) for i in reversed(range(0, len(ev), EVERY)) for kind in sums for seed in SEEDS]):
+        sums[kind][a:b] = np.nan_to_num(sums[kind][a:b]) + p                      # 兩次的分數加起來
+    tree, net = sums["tree"], sums["net"]
+    log("樹和神經網路檢驗完了（走一步學一步）")
     moments()
     steady, nimble = (walk_linear(hf.LEARNERS[k]) for k in ("steady", "nimble"))
-    scores = dict(tree=tree, mix=by_day(day_z, tree) + by_day(day_z, steady), steady=steady, nimble=nimble, fixed=walk_linear(1e9, until=ev[0]),
+    scores = dict(duo=by_day(day_z, tree) + by_day(day_z, net), tree=tree, net=net, steady=steady, nimble=nimble,
                   calm=np.where(np.isfinite(tree), -G["X"][:, hf.KEYS.index("risk60")], np.nan))
     rng = np.random.default_rng(1)
     scores.update({f"random{i}": rng.random(len(tree)) for i in range(RANDOM_RUNS)})
     G["scores"] = scores
-    jobs = [("tree", s["key"], True) for s in hf.STRATEGIES] + [(m["key"], hf.DEFAULT_STRATEGY, True) for m in hf.MODELS[1:]]
+    best = hf.DEFAULT_MODEL
+    jobs = [(best, s["key"], True) for s in hf.STRATEGIES] + [(m["key"], hf.DEFAULT_STRATEGY, True) for m in hf.MODELS if m["key"] != best]
     jobs += [(f"random{i}", "hold40", False) for i in range(RANDOM_RUNS)]
     res = dict(zip(jobs, map(summary, parallel(play, jobs))))
     log("賣法比較完了")
@@ -424,9 +494,9 @@ def check():
     grow = lambda t: round(float(math.log(G["index"][t[-1]] / G["index"][t[0]]) / max(t[-1] - t[0], 1) * hf.MONTH_DAYS), 5)
     a, b = G["dates"][ev[0]], G["dates"][ev[-1]]
     return dict(first=int(a[:4]), last=int(b[:4]), months=(int(b[:4]) - int(a[:4])) * 12 + int(b[4:6]) - int(a[4:6]) + 1,
-                strategies={s["key"]: res[("tree", s["key"], True)] for s in hf.STRATEGIES}, models=models,
+                strategies={s["key"]: res[(best, s["key"], True)] for s in hf.STRATEGIES}, models=models,
                 random=round(sum(res[j]["month"] for j in jobs[-RANDOM_RUNS:]) / RANDOM_RUNS, 5), index=grow(ev),
-                index_years=[grow([t for t, q in zip(ev, G["year"]) if q == k]) for k in sorted(set(G["year"].tolist()))], ranks=rank_table(tree))
+                index_years=[grow([t for t, q in zip(ev, G["year"]) if q == k]) for k in sorted(set(G["year"].tolist()))], ranks=rank_table(scores[best]))
 
 
 # ---------------- 寫出模型檔 ----------------
@@ -441,16 +511,21 @@ def pack_tree(n):
     return [n["split_feature"], v, round((mean(a) * na + mean(b) * nb) / (na + nb), 7), a, b], na + nb
 
 
-def importance(trees):
+def why_day(d):
+    """第 d 天每支股票：每個線索讓「合議」的分數加減多少"""
+    np, x = G["np"], G["X"][G["ptr"][d]:G["ptr"][d + 1]].astype(float)
+    if not len(x):
+        return None
+    tree = np.array([hf.tree_why(G["trees"], row) for row in x.tolist()])
+    net = sum(net_why_all(n, x) for n in G["nets"])
+    c = tree / tree.sum(1).std() + net / net.sum(1).std()
+    return c - c.mean(0), x
+
+
+def importance():
     """每個線索讓分數加減多少（最近兩年半，每 12 天看一天）→ (佔多少, 從小到大 5 段各加減多少)"""
-    np, why, X = G["np"], [], []
-    for d in range(G["T"] - 600, G["T"], 12):
-        x = G["X"][G["ptr"][d]:G["ptr"][d + 1]]
-        if len(x):
-            c = np.array([hf.tree_why(trees, [float(v) for v in row]) for row in x])
-            why.append(c - c.mean(0))
-            X.append(x)
-    why, X = np.vstack(why), np.vstack(X)
+    np, days = G["np"], [x for x in parallel(why_day, range(G["T"] - 600, G["T"], 12)) if x]
+    why, X = np.vstack([w for w, _ in days]), np.vstack([x for _, x in days])
     imp, sd, shape = np.abs(why).mean(0), why.sum(1).std(), {}
     for j, k in enumerate(hf.KEYS):
         cut = np.quantile(X[:, j], [0, .2, .4, .6, .8, 1])
@@ -463,35 +538,45 @@ def sample_rows():
     return [[round(((i * 37 + k * 11 + i * k * 5) % 347) / 100 - 1.73, 2) for k in range(len(hf.KEYS))] for i in range(12)]
 
 
+def final_net(seed):
+    return fit_net(G["np"].where(G["np"].isfinite(G["target"]))[0], seed)
+
+
 def train(folder, out):
     prepare(folder)
     np = G["np"]
     evidence = check()
     rows = np.where(np.isfinite(G["target"]))[0]
-    model = fit(rows, 4)
-    trees = [pack_tree(x["tree_structure"])[0] for x in model.dump_model()["tree_info"]]
+    models = [fit(rows, 4, seed) for seed in SEEDS]
+    trees = [pack_tree(x["tree_structure"])[0] for m in models for x in m.dump_model()["tree_info"]]
+    nets = parallel(final_net, SEEDS)
+    G.update(trees=trees, nets=nets)
     some = np.random.default_rng(0).integers(0, len(G["X"]), 2000)
-    gap = [abs(hf.tree_score(trees, [float(v) for v in G["X"][i]]) - p) for i, p in zip(some, model.predict(G["X"][some]))]
+    X = G["X"][some].astype(float)
+    predict = lambda x: sum(m.predict(x) for m in models)
+    gap = [abs(hf.tree_score(trees, x) - p) for x, p in zip(X.tolist(), predict(G["X"][some]))]
     bad = sum(g > 1e-5 for g in gap) / len(gap)                                   # 切點只存 6 位小數：剛好落在切點上的會走到隔壁，非常少
-    log(f"用全部 {len(rows):,} 筆訓練好了；寵物的算法跟 LightGBM 有 {bad * 100:.2f}% 的分數不一樣（最多差 {max(gap):.1e}）")
-    if bad > 0.005:
+    gap2 = max(abs(sum(hf.net_score(n, x) for n in nets) - p) for x, p in zip(X.tolist(), sum(net_all(n, X) for n in nets)))
+    log(f"用全部 {len(rows):,} 筆訓練好了；寵物的算法跟 LightGBM 有 {bad * 100:.2f}% 的分數不一樣（最多差 {max(gap):.1e}），神經網路最多差 {gap2:.1e}")
+    if bad > 0.005 or gap2 > 1e-9:
         raise SystemExit("算出來不一樣，先不要用")
-    imp, shape = importance(trees)
+    imp, shape = importance()
     tri, last = np.triu_indices(len(hf.KEYS)), G["at_day"][-1]
     lin = {"last": G["dates"][last], "days": len(G["at_day"])}
     everything = np.ones(len(G["at_day"]), bool)
     for key, hl in hf.LEARNERS.items():
         A, b = ridge(0.5 ** ((last - G["at_day"]) / hl), everything)
         lin[key] = dict(A=[float(f"{x:.7g}") for x in A[tri]], b=[float(f"{x:.7g}") for x in b])
-    A, b = ridge(np.ones(len(G["at_day"])), everything)
-    lin["fixed"] = [round(float(x), 7) for x in np.linalg.solve(A + hf.RIDGE * np.eye(len(b)), b)]
     js = dict(v=hf.MODEL_V, made=G["dates"][-1], first=G["dates"][G["day"].min()], upto=G["dates"][-1], last_buy=G["dates"][G["day"][rows].max()], rows=len(rows),
               days=len(np.unique(G["day"])),
-              stocks=int(len(np.unique(G["stock"]))), keys=hf.KEYS, trees=trees, imp=imp, shape=shape, lin=lin, evidence=evidence)
+              stocks=int(len(np.unique(G["stock"]))), keys=hf.KEYS, trees=trees, nets=nets, imp=imp, shape=shape, lin=lin, evidence=evidence)
     Path(out).write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     log("寫好了：", out)
     compare(js, json.loads(hf.MODEL_PATH.read_text(encoding="utf-8")))
-    print("\n要換成新模型的話，tests/smoke_test.py 的 GOLD37 =", [round(float(v), 6) for v in model.predict(np.array(sample_rows()))])
+    rows = np.array(sample_rows())
+    print("\n要換成新模型的話，tests/smoke_test.py 的 GOLD37 =", [round(float(v), 6) for v in predict(rows)])
+    print("GOLD44 =", [round(float(v), 6) for v in sum(net_all(n, rows) for n in nets)])
+    print("記得重算 evidence 的 old（沒學過的 2001～2014 年）和 us（美股保險），沒有的話畫面就不會寫")
 
 
 def compare(new, old):
@@ -499,8 +584,8 @@ def compare(new, old):
     a, b = new["evidence"], old["evidence"]
     print(f"\n{'':14s}新（資料到 {new['upto']}）　現在的（到 {old['upto']}）")
     for m in hf.MODELS:
-        x, y = a["models"][m["key"]], b["models"][m["key"]]
-        print(f"學法 {m['name']}：準度 {x['ic'] * 100:.1f} 分　{y['ic'] * 100:.1f} 分｜每個月 {x['month'] * 100:+.2f}%　{y['month'] * 100:+.2f}%")
+        x, y = a["models"][m["key"]], b["models"].get(m["key"])
+        print(f"學法 {m['name']}：準度 {x['ic'] * 100:.1f} 分｜每個月 {x['month'] * 100:+.2f}%" + (f"　（現在的 {y['ic'] * 100:.1f} 分｜{y['month'] * 100:+.2f}%）" if y else ""))
     for s in hf.STRATEGIES:
         x, y = a["strategies"][s["key"]], b["strategies"][s["key"]]
         print(f"賣法 {s['name']}：每個月 {x['month'] * 100:+.2f}%（誤差 {x['se'] * 100:.2f}）　{y['month'] * 100:+.2f}%｜每筆 {x['er'] * 100:+.1f}%　{y['er'] * 100:+.1f}%")

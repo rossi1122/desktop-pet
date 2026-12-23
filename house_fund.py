@@ -16,8 +16,10 @@
   - 5 個看過去一年走勢的線索（v1.38 加的）：一年和半年的漲幅、去年這個時候的漲跌、每個月的起伏、離一年最高點多遠。
     只要過去 13 個月底的收盤價，配息、減資、換面額都換算好
   - 全部只用前一個交易日以前的證交所資料算，換成「當天在所有股票裡的排名」
-  - 「老師傅」= 150 棵小決策樹，用 11 年資料離線訓練好，放在 house_model.json（訓練方法在 docs/HOUSE_FUND_RESEARCH.md）
-  - 另外 5 種學法陪著比（每天更新的 2 種、合議、2 種對照），每天記錄誰預測得準
+  - 「老師傅」= 兩組小決策樹（一共 300 棵）、「神經網路」= 兩個很小的神經網路，都用 11 年資料離線訓練好，
+    放在 house_model.json（訓練方法在 docs/HOUSE_FUND_RESEARCH.md）
+  - 「合議」= 老師傅和神經網路各打一次分數、各佔一半（v1.44 起的預設）：兩種老師學的方法完全不同，比較不會一起看走眼
+  - 另外 5 種學法陪著比（老師傅、神經網路自己來，每天更新的 2 種、最簡單的對照），每天記錄誰預測得準
   - 賣法有 7 種，預設「先抱滿 20 天，之後掉出前 3 成才賣」；7 種都有假帳戶每天跟著真的股價買賣
   - 換學法、換賣法：十年歷史＋上線以後的成績一起算，明顯比較好才換。
     只看最近幾個月的成績就換，十年檢驗下來反而比較差（v1.32～v1.36 的做法）
@@ -65,7 +67,7 @@ SLOTS = 2                         # 最多同時抱幾支（錢平分）：五�
 DEFAULT_CFG = {"discount": 0.6, "fee_min": 1, "slip": 0.001, "margin": 1.0, "strategy": "auto", "us": False, "slots": SLOTS}
 MIN_PART = 0.15                   # 手上已經有一支、剩的錢不到全部的 15%：太少了，先不買第二支，等手上的賣掉再平分
 STATE_V = 2                       # 遊戲存檔（v1.29 的舊存檔會封存，歸零重新開始）
-MODEL_V = 6                       # 模型的版本：house_model.json 和 brain.json（5 = v1.37，沒有「過去一年的走勢」）
+MODEL_V = 7                       # 模型的版本：house_model.json 和 brain.json（5 = v1.37，沒有「過去一年的走勢」；6 = v1.38，沒有神經網路）
 
 KEEP_DAYS = 130                   # 電腦裡留幾個交易日的全市場資料
 NEED_DAYS = 85                    # 第一次下載幾個交易日：算線索 61 天＋等 20 天的答案＋幾天預備
@@ -861,15 +863,17 @@ def reason_text(k, v):
     if k in ("risk", "risk20", "risk60"):
         return f"最近 {k[4:] or 10} 天，每天大約漲跌 {pct}"
     if k == "idv60":
-        return f"走得穩：扣掉大盤的影響，自己每天只漲跌大約 {pct}"
+        return (f"走得穩：扣掉大盤的影響，自己每天只漲跌大約 {pct}" if v < 0.02 else f"扣掉大盤的影響，自己每天還是漲跌大約 {pct}")
     if k == "rng20":
-        return f"走得穩：每天最高價和最低價平均只差 {abs(math.expm1(v)) * 100:.1f}%"
+        gap = f"{abs(math.expm1(v)) * 100:.1f}%"
+        return f"走得穩：每天最高價和最低價平均只差 {gap}" if v < 0.03 else f"每天最高價和最低價平均差 {gap}"
     if k == "trend60":
         return "最近 60 天慢慢往上走，走勢很順" if v > 0.5 else "最近 60 天沒有明顯往上" if v > -0.5 else "最近 60 天一路往下"
     if k == "low60" or k == "low20":
         return f"離最近 {k[3:]} 天的最低點 {abs(math.expm1(v)) * 100:.1f}%"
     if k == "high60":
-        return f"離最近 60 天的最高點只差 {abs(math.expm1(v)) * 100:.1f}%"
+        gap = f"{abs(math.expm1(v)) * 100:.1f}%"
+        return f"離最近 60 天的最高點只差 {gap}" if v > -0.05 else f"比最近 60 天的最高點低 {gap}"
     if k == "dhigh60":
         return "昨天剛創 60 天新高" if v == 0 else f"{v + 1:.0f} 天前創 60 天新高"
     if k == "on20":
@@ -883,7 +887,7 @@ def reason_text(k, v):
     if k == "wvma20":
         return "每天的漲跌和成交量很平均，沒有突然爆量" if v < 1 else "最近有幾天突然爆量"
     if k == "amihud":
-        return f"成交熱絡、好買好賣：每成交 1 億元，股價平均只動 {math.exp(v) * 100:.2f}%"
+        return f"成交熱絡、好買好賣：每成交 1 億元，股價平均只動 {math.exp(v) * 100:.2f}%" if math.exp(v) < 0.02 else f"成交比較冷清：每成交 1 億元，股價平均動 {math.exp(v) * 100:.1f}%"
     if k == "cord20":
         return "漲的時候成交量沒有跟著暴增（不是一窩蜂）" if v < 0.2 else "漲的時候成交量也變大"
     if k == "close5":
@@ -906,11 +910,11 @@ _MODEL_CACHE = {}
 
 
 def model_data():
-    """樹、每天學的起點、十年成績。檔案不見或版本不對回傳 None"""
+    """樹、神經網路、每天學的起點、十年成績。檔案不見或版本不對回傳 None"""
     path = str(MODEL_PATH)
     if path not in _MODEL_CACHE:
         js = _read_json(path)
-        ok = isinstance(js, dict) and js.get("v") == MODEL_V and js.get("keys") == KEYS and js.get("trees")
+        ok = isinstance(js, dict) and js.get("v") == MODEL_V and js.get("keys") == KEYS and js.get("trees") and js.get("nets")
         _MODEL_CACHE[path] = js if ok else None
     return _MODEL_CACHE[path]
 
@@ -930,7 +934,7 @@ def us_exam():
 
 
 def tree_score(trees, x):
-    """150 棵樹的分數加起來；x = 35 個線索的名次分數。樹 = [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字"""
+    """每棵樹的分數加起來；x = 35 個線索的名次分數。樹 = [第幾個線索, 切點, 平均, 小於等於走這邊, 大於走這邊] 或一個數字"""
     s = 0.0
     for n in trees:
         while type(n) is list:
@@ -950,6 +954,34 @@ def tree_why(trees, x):
             out[n[0]] += w - v
             n, v = nxt, w
     return out
+
+
+def net_score(net, x):
+    """小型神經網路的分數：35 個線索 → 32 格 → 16 格 → 1 個分數。每一格 = 上一層乘上比重加起來，小於 0 的當成 0。
+    net = 每一層的 [每一格的比重, 每一格的起點]"""
+    for rows, base in net[:-1]:
+        x = [v if v > 0 else 0.0 for v in [sum(map(mul, w, x)) + b for w, b in zip(rows, base)]]
+    rows, base = net[-1]
+    return sum(map(mul, rows[0], x)) + base[0]
+
+
+def net_why(net, x):
+    """每個線索讓神經網路的分數加減多少：從「每個線索都普通」（全部 0）分 NET_STEPS 步走到 x，
+    把每一步「這個線索多一點，分數變多少」平均起來（全部加起來 = 比普通的股票多幾分）"""
+    total = [0.0] * len(x)
+    for s in range(NET_STEPS):
+        t, on = (s + 0.5) / NET_STEPS, []
+        v = [a * t for a in x]
+        for rows, base in net[:-1]:
+            v = [sum(map(mul, w, v)) + b for w, b in zip(rows, base)]
+            on.append([a > 0 for a in v])
+            v = [a if a > 0 else 0.0 for a in v]
+        g = net[-1][0][0]                                 # 從分數往回推，每一格多一點分數變多少
+        for (rows, _), live in zip(reversed(net[:-1]), reversed(on)):
+            use = [(q, w) for q, w, ok in zip(g, rows, live) if ok]
+            g = [sum(q * w[k] for q, w in use) for k in range(len(rows[0]))]
+        total = [a + b for a, b in zip(total, g)]
+    return [a * b / NET_STEPS for a, b in zip(total, x)]
 
 
 def rank_gain(r, h=PRED_H, exam=None):
@@ -998,20 +1030,24 @@ DEFAULT_STRATEGY = "rank30"
 
 # ---------------- 學法：6 種方法同時預測，每天記錄誰比較準 ----------------
 MODELS = [
+    {"key": "duo", "name": "合議",
+     "desc": "「老師傅」和「神經網路」各打一次分數、各佔一半。兩種老師學的方法完全不同，比較不會一起看走眼"},
     {"key": "tree", "name": "老師傅",
-     "desc": "150 棵小決策樹，用 11 年、一千多支上市股票的真實股價訓練好的。平常不會變，有新版才換"},
-    {"key": "mix", "name": "合議", "desc": "「老師傅」和「記性長」一起打分數，取平均"},
+     "desc": "兩組小決策樹（一共 300 棵），用 11 年、一千多支上市股票的真實股價訓練好的。平常不會變，有新版才換"},
+    {"key": "net", "name": "神經網路",
+     "desc": "兩個很小的神經網路（35 個線索 → 32 格 → 16 格 → 1 個分數），跟老師傅用一樣的 11 年資料訓練。平常也不會變"},
     {"key": "steady", "name": "記性長", "hl": 5000,
-     "desc": "每個交易日用剛出來的答案更新一次比重，11 年的經驗幾乎都記得，所以改得很慢"},
+     "desc": "一個線索一個比重，每個交易日用剛出來的答案更新一次；11 年的經驗幾乎都記得，所以改得很慢"},
     {"key": "nimble", "name": "記性短", "hl": 250,
      "desc": "也是每個交易日更新，但是一年前的資料只算一半：市場變了跟得比較快，也比較容易被運氣騙"},
-    {"key": "fixed", "name": "不再學", "desc": "用 11 年資料學一次以後就不再更新（拿來對照：每天學到底有沒有比較準）"},
     {"key": "calm", "name": "只挑最穩的", "desc": "完全不用學，只看最近 60 天誰的波動最小（最簡單的規則，拿來對照模型有沒有用）"},
 ]
 MODEL = {m["key"]: m for m in MODELS}
-DEFAULT_MODEL = "tree"
+DEFAULT_MODEL = "duo"
+OLD_MODELS = {"mix": "合議（老師傅＋記性長）", "fixed": "不再學"}         # v1.43 以前有、現在拿掉的學法（「換過」的紀錄裡可能還有）
 LEARNERS = {m["key"]: m["hl"] for m in MODELS if "hl" in m}      # 每天學的學法：幾個交易日前的資料只算一半
 RIDGE = 30.0                      # 每天學的學法：比重往 0 拉多緊
+NET_STEPS = 16                    # 說明神經網路為什麼看好一支股票：分幾步算
 
 
 def exit_rule(s, held, k, info, chg, top=1):
@@ -1338,7 +1374,7 @@ class HouseFund:
             return b
         self.brain_dirty = True
         new = new_brain()
-        if isinstance(b, dict) and b.get("v") in (5, MODEL_V):
+        if isinstance(b, dict) and b.get("v") in (5, 6, MODEL_V):
             new["hist"] = list(b.get("hist") or [])
             if self.state is not None:
                 self.state["notice"] = "model"
@@ -1831,9 +1867,9 @@ class HouseFund:
         """6 種學法給每支股票的分數"""
         md, lin = model_data(), self.brain["w"].get(P) or self.brain["lin"]["w"]
         dot = lambda w: [sum(map(mul, w, X[c])) for c in codes]
-        s = {"tree": [tree_score(md["trees"], X[c]) for c in codes], "steady": dot(lin["steady"]), "nimble": dot(lin["nimble"]),
-             "fixed": dot(md["lin"]["fixed"]), "calm": [-X[c][KEYS.index("risk60")] for c in codes]}
-        s["mix"] = [a + b for a, b in zip(zscore(s["tree"]), zscore(s["steady"]))]
+        s = {"tree": [tree_score(md["trees"], X[c]) for c in codes], "net": [sum(net_score(n, X[c]) for n in md["nets"]) for c in codes],
+             "steady": dot(lin["steady"]), "nimble": dot(lin["nimble"]), "calm": [-X[c][KEYS.index("risk60")] for c in codes]}
+        s["duo"] = [a + b for a, b in zip(zscore(s["tree"]), zscore(s["net"]))]
         return s
 
     def rank_day(self, i):
@@ -2164,16 +2200,17 @@ class HouseFund:
             return [], ""
         md, ch, x, w = model_data(), self.champ(), X[code], self.brain["w"].get(P) or self.brain["lin"]["w"]
         lin = lambda v: [a * b for a, b in zip(v, x)]
-        if ch in ("tree", "mix"):
+        if ch in ("duo", "tree", "net"):
             c = tree_why(md["trees"], x)
-            if ch == "mix":
-                s = self.model_scores(X, list(X), P)
-                a, b = _sd(s["tree"]) or 1.0, _sd(s["steady"]) or 1.0
-                c = [p / a + q / b for p, q in zip(c, lin(w["steady"]))]
+            if ch != "tree":
+                net = [sum(v) for v in zip(*(net_why(n, x) for n in md["nets"]))]
+                s = self.model_scores(X, list(X), P)               # 兩種分數的單位不同，換成一樣的再加
+                a, b = _sd(s["tree"]) or 1.0, _sd(s["net"]) or 1.0
+                c = [p / a + q / b for p, q in zip(c, net)] if ch == "duo" else net
         elif ch == "calm":
             c = [-v if k == "risk60" else 0.0 for k, v in zip(KEYS, x)]
         else:
-            c = lin(md["lin"]["fixed"] if ch == "fixed" else w[ch])
+            c = lin(w[ch])
         best, seen = [], set()
         for k in sorted(range(len(KEYS)), key=lambda k: -c[k]):
             if c[k] <= 0 or len(best) >= n:
@@ -2587,10 +2624,10 @@ class HouseFund:
             top = sorted(KEYS, key=lambda k: -abs(c[k]))[:6]
             for k in top:
                 diff = (shape.get(k) or [0.0])[-1] - (shape.get(k) or [0.0])[0]
-                same = "跟老師傅想的一樣" if diff * c[k] > 0 and abs(diff) > 0.05 else "跟老師傅想的相反" if abs(diff) > 0.05 else "老師傅不太看這個"
+                same = "跟模型想的一樣" if diff * c[k] > 0 and abs(diff) > 0.05 else "跟模型想的相反" if abs(diff) > 0.05 else "模型不太看這個"
                 lines.append(f"{NAMES[k]}：越大越{'漲' if c[k] > 0 else '跌'}（相關 {c[k] * 100:+.0f} 分，{same}）")
             lines.append(f"（這週剛知道答案的 {len(got)} 天、每天大約 {sum(e['n'] for e in got) // len(got)} 支股票，抱 20 天的漲跌；"
-                         "只有幾天的資料很容易是運氣，所以老師傅不會因為這個就改）")
+                         "只有幾天的資料很容易是運氣，所以老師傅和神經網路不會因為這個就改）")
         sections.append(("五、線索檢討", lines or ["資料還不夠，下週再檢討"]))
 
         lines, days = [], [D for D in sorted(b["w"]) if D <= fri]
@@ -2604,7 +2641,7 @@ class HouseFund:
                 lines.append(f"「{m['name']}」改最多的：" + "、".join(
                     f"{NAMES[KEYS[i]]} {a[i] * 100:+.2f} → {z[i] * 100:+.2f}" for i in ks if abs(z[i] - a[i]) >= 5e-6))
             lines = [x for x in lines if not x.endswith("：")]
-            lines.append("（數字 = 這個線索在當天的排名往上一級，抱 20 天預估多漲幾 %；老師傅的樹不會每天變，有新版才會換）")
+            lines.append("（數字 = 這個線索在當天的排名往上一級，抱 20 天預估多漲幾 %；老師傅和神經網路不會每天變，有新版才會換）")
         sections.append(("六、每天學的學法改了什麼", lines or ["還沒有新的答案，比重沒有變"]))
 
         sections.append(("七、賣法比較", self.strategy_lines(sw)))
