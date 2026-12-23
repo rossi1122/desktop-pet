@@ -1438,6 +1438,231 @@
    "pos": "い形容詞",
    "example": "この問題は易しいです。",
    "example_zh": "這個問題很簡單。"
+  },
+  {
+   "level": "N5",
+   "word": "北",
+   "reading": "きた",
+   "meaning": "北邊",
+   "pos": "名詞",
+   "example": "駅の北に公園があります。",
+   "example_zh": "車站的北邊有公園。"
+  },
+  {
+   "level": "N5",
+   "word": "南",
+   "reading": "みなみ",
+   "meaning": "南邊",
+   "pos": "名詞",
+   "example": "南の国は暖かいです。",
+   "example_zh": "南方的國家很溫暖。"
+  },
+  {
+   "level": "N5",
+   "word": "東",
+   "reading": "ひがし",
+   "meaning": "東邊",
+   "pos": "名詞",
+   "example": "太陽は東から出ます。",
+   "example_zh": "太陽從東邊升起。"
+  },
+  {
+   "level": "N5",
+   "word": "西",
+   "reading": "にし",
+   "meaning": "西邊",
+   "pos": "名詞",
+   "example": "西の空が赤いです。",
+   "example_zh": "西邊的天空是紅色的。"
+  },
+  {
+   "level": "N5",
+   "word": "外",
+   "reading": "そと",
+   "meaning": "外面",
+   "pos": "名詞",
+   "example": "外で遊びましょう。",
+   "example_zh": "我們到外面玩吧。"
+  },
+  {
+   "level": "N5",
+   "word": "中",
+   "reading": "なか",
+   "meaning": "裡面",
+   "pos": "名詞",
+   "example": "箱の中に猫がいます。",
+   "example_zh": "箱子裡面有貓。"
+  },
+  {
+   "level": "N5",
+   "word": "隣",
+   "reading": "となり",
+   "meaning": "隔壁；旁邊",
+   "pos": "名詞",
+   "example": "隣の部屋は静かです。",
+   "example_zh": "隔壁的房間很安靜。"
+  },
+  {
+   "level": "N5",
+   "word": "鳥",
+   "reading": "とり",
+   "meaning": "鳥",
+   "pos": "名詞",
+   "example": "木の上に鳥がいます。",
+   "example_zh": "樹上有鳥。"
+  },
+  {
+   "level": "N5",
+   "word": "動物",
+   "reading": "どうぶつ",
+   "meaning": "動物",
+   "pos": "名詞",
+   "example": "私は動物が好きです。",
+   "example_zh": "我喜歡動物。"
+  },
+  {
+   "level": "N5",
+   "word": "お金",
+   "reading": "おかね",
+   "meaning": "錢",
+   "pos": "名詞",
+   "example": "お金を少し貯めました。",
+   "example_zh": "存了一點錢。"
+  },
+  {
+   "level": "N5",
+   "word": "切手",
+   "reading": "きって",
+   "meaning": "郵票",
+   "pos": "名詞",
+   "example": "手紙に切手を貼ります。",
+   "example_zh": "在信上貼郵票。"
+  },
+  {
+   "level": "N5",
+   "word": "新聞",
+   "reading": "しんぶん",
+   "meaning": "報紙",
+   "pos": "名詞",
+   "example": "父は毎朝新聞を読みます。",
+   "example_zh": "爸爸每天早上看報紙。"
+  },
+  {
+   "level": "N5",
+   "word": "鉛筆",
+   "reading": "えんぴつ",
+   "meaning": "鉛筆",
+   "pos": "名詞",
+   "example": "鉛筆で名前を書きます。",
+   "example_zh": "用鉛筆寫名字。"
+  },
+  {
+   "level": "N5",
+   "word": "辞書",
+   "reading": "じしょ",
+   "meaning": "字典",
+   "pos": "名詞",
+   "example": "分からない言葉を辞書で調べます。",
+   "example_zh": "用字典查不懂的詞。"
+  },
+  {
+   "level": "N5",
+   "word": "宿題",
+   "reading": "しゅくだい",
+   "meaning": "作業",
+   "pos": "名詞",
+   "example": "宿題はもう終わりました。",
+   "example_zh": "作業已經寫完了。"
+  },
+  {
+   "level": "N5",
+   "word": "答える",
+   "reading": "こたえる",
+   "meaning": "回答",
+   "pos": "動詞",
+   "example": "先生の質問に答えます。",
+   "example_zh": "回答老師的問題。"
+  },
+  {
+   "level": "N5",
+   "word": "教える",
+   "reading": "おしえる",
+   "meaning": "教；告訴",
+   "pos": "動詞",
+   "example": "友達に日本語を教えます。",
+   "example_zh": "教朋友日語。"
+  },
+  {
+   "level": "N5",
+   "word": "覚える",
+   "reading": "おぼえる",
+   "meaning": "記住",
+   "pos": "動詞",
+   "example": "毎日単語を三つ覚えます。",
+   "example_zh": "每天記三個單字。"
+  },
+  {
+   "level": "N5",
+   "word": "忘れる",
+   "reading": "わすれる",
+   "meaning": "忘記",
+   "pos": "動詞",
+   "example": "傘を電車に忘れました。",
+   "example_zh": "把傘忘在電車上了。"
+  },
+  {
+   "level": "N5",
+   "word": "洗う",
+   "reading": "あらう",
+   "meaning": "洗",
+   "pos": "動詞",
+   "example": "ご飯の前に手を洗います。",
+   "example_zh": "吃飯前洗手。"
+  },
+  {
+   "level": "N5",
+   "word": "住む",
+   "reading": "すむ",
+   "meaning": "住",
+   "pos": "動詞",
+   "example": "台北に住んでいます。",
+   "example_zh": "住在台北。"
+  },
+  {
+   "level": "N5",
+   "word": "立つ",
+   "reading": "たつ",
+   "meaning": "站立",
+   "pos": "動詞",
+   "example": "駅の前に立っています。",
+   "example_zh": "站在車站前面。"
+  },
+  {
+   "level": "N5",
+   "word": "座る",
+   "reading": "すわる",
+   "meaning": "坐",
+   "pos": "動詞",
+   "example": "どうぞ椅子に座ってください。",
+   "example_zh": "請坐在椅子上。"
+  },
+  {
+   "level": "N5",
+   "word": "静か",
+   "reading": "しずか",
+   "meaning": "安靜的",
+   "pos": "な形容詞",
+   "example": "図書館はとても静かです。",
+   "example_zh": "圖書館非常安靜。"
+  },
+  {
+   "level": "N5",
+   "word": "有名",
+   "reading": "ゆうめい",
+   "meaning": "有名的",
+   "pos": "な形容詞",
+   "example": "この店はとても有名です。",
+   "example_zh": "這家店非常有名。"
   }
  ]
 }

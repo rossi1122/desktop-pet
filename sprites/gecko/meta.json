@@ -92,6 +92,26 @@
   "dig_1": 2,
   "dig_2": 2,
   "dig_3": 2,
+  "warm_rock_0": 3,
+  "warm_rock_1": 3,
+  "warm_rock_2": 3,
+  "warm_rock_3": 3,
+  "bug_watch_0": 0,
+  "bug_watch_1": -1,
+  "bug_watch_2": 0,
+  "bug_watch_3": 0,
+  "shake_0": 0,
+  "shake_1": 0,
+  "shake_2": 0,
+  "shake_3": 0,
+  "lick_drop_0": 0,
+  "lick_drop_1": -1,
+  "lick_drop_2": -1,
+  "lick_drop_3": 0,
+  "mealworm_0": 2,
+  "mealworm_1": 0,
+  "mealworm_2": 0,
+  "mealworm_3": 0,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -1370,6 +1390,350 @@
     37
    ]
   },
+  "warm_rock_0": {
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "warm_rock_1": {
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "warm_rock_2": {
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "warm_rock_3": {
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "bug_watch_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bug_watch_1": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "bug_watch_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bug_watch_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "shake_0": {
+   "hand": [
+    44,
+    47
+   ],
+   "head": [
+    31,
+    9
+   ],
+   "eyes": [
+    31,
+    19
+   ],
+   "neck": [
+    31,
+    35
+   ]
+  },
+  "shake_1": {
+   "hand": [
+    49,
+    43
+   ],
+   "head": [
+    33,
+    9
+   ],
+   "eyes": [
+    33,
+    19
+   ],
+   "neck": [
+    33,
+    35
+   ]
+  },
+  "shake_2": {
+   "hand": [
+    44,
+    47
+   ],
+   "head": [
+    31,
+    9
+   ],
+   "eyes": [
+    31,
+    19
+   ],
+   "neck": [
+    31,
+    35
+   ]
+  },
+  "shake_3": {
+   "hand": [
+    49,
+    43
+   ],
+   "head": [
+    33,
+    9
+   ],
+   "eyes": [
+    33,
+    19
+   ],
+   "neck": [
+    33,
+    35
+   ]
+  },
+  "lick_drop_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "lick_drop_1": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "lick_drop_2": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "lick_drop_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mealworm_0": {
+   "hand": [
+    47,
+    48
+   ],
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    37
+   ]
+  },
+  "mealworm_1": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mealworm_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mealworm_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -2182,6 +2546,44 @@
    "secs": 4
   },
   {
+   "id": "warm_rock",
+   "label": "趴在暖石頭上肚子取暖",
+   "frames": 4,
+   "hold": 16,
+   "once": false,
+   "secs": 10
+  },
+  {
+   "id": "bug_watch",
+   "label": "抬頭看小飛蟲",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "shake",
+   "label": "抖抖身體甩灰塵",
+   "frames": 4,
+   "hold": 3,
+   "once": false,
+   "secs": 2
+  },
+  {
+   "id": "lick_drop",
+   "label": "舔葉子滴下來的水",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "mealworm",
+   "label": "吃麵包蟲嚼嚼",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -2287,6 +2689,30 @@
   "hide_1": null,
   "hide_2": null,
   "hide_3": null,
+  "shake_0": [
+   20,
+   31,
+   23,
+   5
+  ],
+  "shake_1": [
+   22,
+   31,
+   23,
+   5
+  ],
+  "shake_2": [
+   20,
+   31,
+   23,
+   5
+  ],
+  "shake_3": [
+   22,
+   31,
+   23,
+   5
+  ],
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,

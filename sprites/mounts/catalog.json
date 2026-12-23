@@ -10,6 +10,11 @@
   "arrival": "run_in",
   "arrival_name": "從遠方蹦蹦跳跳跑過來",
   "desc": "奶油色的胖兔子，背上鋪著藍綠色小毯子。走路一蹦一蹦，載著你慢慢散步。",
+  "food": [
+   "potato",
+   "berry",
+   "herb"
+  ],
   "ride": 24,
   "frames": {
    "idle": 2,
@@ -25,6 +30,40 @@
     -3,
     -5,
     -2
+   ]
+  }
+ },
+ {
+  "id": "cloud_sheep",
+  "name": "雲朵綿羊",
+  "kind": "fly",
+  "seat": 36,
+  "rider_dx": -6,
+  "rider_scale": 0.68,
+  "added": "2026-12-24",
+  "arrival": "cloud_drift",
+  "arrival_name": "雲朵飄過來散開",
+  "desc": "身體是一大朵軟綿綿的雲，深灰色的小臉、四隻小短腳懸在下面。載著你在空中慢慢飄，邊走邊掉小雲屑。",
+  "food": [
+   "herb",
+   "honey",
+   "berry"
+  ],
+  "ride": 28,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    -1
+   ],
+   "move": [
+    0,
+    -1,
+    -2,
+    -1
    ]
   }
  }

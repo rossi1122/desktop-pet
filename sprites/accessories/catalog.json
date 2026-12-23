@@ -549,5 +549,116 @@
    20
   ],
   "added": "2026-12-23"
+ },
+ {
+  "id": "cloud_hat",
+  "name": "雲朵小帽",
+  "slot": "head",
+  "pivot": [
+   17,
+   20
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "wool_earmuffs",
+  "name": "捲毛耳罩",
+  "slot": "head",
+  "pivot": [
+   16,
+   18
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "raindrop_clip",
+  "name": "雨滴髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   23
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "rainbow_glasses",
+  "name": "彩虹眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "cloud_scarf",
+  "name": "雲朵圍脖",
+  "slot": "neck",
+  "pivot": [
+   16,
+   1
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "moon_pendant",
+  "name": "彎月項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   0
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "hay_bundle",
+  "name": "一束牧草",
+  "slot": "hand",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "story_book",
+  "name": "營火故事書",
+  "slot": "hand",
+  "pivot": [
+   16,
+   20
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "cotton_cloud",
+  "name": "雲朵棉花糖",
+  "slot": "hand",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "knit_set",
+  "name": "毛線球與棒針",
+  "slot": "hand",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-24"
+ },
+ {
+  "id": "photo_frame",
+  "name": "冒險相框",
+  "slot": "hand",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-24",
+  "event": true
  }
 ]

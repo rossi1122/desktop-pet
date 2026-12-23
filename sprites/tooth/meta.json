@@ -99,6 +99,26 @@
   "braces_1": -1,
   "braces_2": 0,
   "braces_3": 0,
+  "gum_0": 0,
+  "gum_1": 0,
+  "gum_2": 0,
+  "gum_3": 0,
+  "cup_hat_0": 4,
+  "cup_hat_1": 3,
+  "cup_hat_2": 4,
+  "cup_hat_3": 3,
+  "brush_sword_0": 0,
+  "brush_sword_1": 0,
+  "brush_sword_2": 0,
+  "brush_sword_3": 0,
+  "floss_count_0": 0,
+  "floss_count_1": 0,
+  "floss_count_2": 0,
+  "floss_count_3": 0,
+  "abacus_0": 0,
+  "abacus_1": 0,
+  "abacus_2": 0,
+  "abacus_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -1565,6 +1585,302 @@
     35
    ]
   },
+  "gum_0": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "gum_1": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "gum_2": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "gum_3": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cup_hat_0": {
+   "hand": [
+    62,
+    50
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "cup_hat_1": {
+   "hand": [
+    62,
+    49
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "cup_hat_2": {
+   "hand": [
+    62,
+    50
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "cup_hat_3": {
+   "hand": [
+    62,
+    49
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "brush_sword_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_sword_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_sword_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_sword_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_count_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_count_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_count_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_count_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "abacus_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "abacus_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "abacus_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "abacus_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -2441,6 +2757,43 @@
   {
    "id": "braces",
    "label": "戴牙套亮晶晶",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "gum",
+   "label": "嚼無糖口香糖吹泡泡",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "cup_hat",
+   "label": "漱口杯當帽子",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "brush_sword",
+   "label": "拿牙刷當劍揮一揮",
+   "frames": 4,
+   "hold": 8,
+   "once": true
+  },
+  {
+   "id": "floss_count",
+   "label": "數牙線還剩多少",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "abacus",
+   "label": "打小算盤數牙齒",
    "frames": 4,
    "hold": 10,
    "once": false,

@@ -45,7 +45,7 @@ from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGro
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit,
-                               QComboBox, QTimeEdit, QToolTip, QCheckBox)
+                               QComboBox, QTimeEdit, QToolTip, QCheckBox, QProgressBar)
 
 try:
     from PySide6.QtMultimedia import QMediaDevices
@@ -249,7 +249,7 @@ DEFAULT_SETTINGS = {
     "sit_minutes": 60,
     "_sit 說明": "久坐提醒：連續用電腦 sit_minutes 分鐘（中間沒有離開超過 3 分鐘）就提醒起來走走，沒起來 20 分鐘後再說一次；0 = 關閉",
     "countdowns": [],
-    "_countdowns 說明": "倒數日：例如 [{\"name\": \"口試\", \"date\": \"2027-01-15\"}]，每天第一次見面告訴你還剩幾天；右鍵 → 生活提醒 → 新增／管理倒數日 也可以加",
+    "_countdowns 說明": "倒數日：例如 [{\"name\": \"口試\", \"date\": \"2027-01-15\", \"start\": \"2026-12-24\"}]（start 是開始準備的日子，用來畫進度條，可以不寫），每天第一次見面告訴你還剩幾天；右鍵 → 生活提醒 → 新增／管理倒數日 也可以加",
     "morning_line": True,
     "_morning_line 說明": "每天第一次見面時說一句鼓勵的話（每天一句，都是原創的）",
     "diary_enabled": True,
@@ -1763,6 +1763,24 @@ def countdown_items(today=None, items=None):
         name = str(c.get("name", "")).strip()[:20] or "重要的日子"
         out.append((name, (day - today).days, day.isoformat()))
     return sorted(out, key=lambda x: (x[1] < 0, abs(x[1])))
+
+
+def countdown_progress(name, date, today=None, items=None):
+    """v1.47 倒數日進度條：從「開始日」到那一天，已經過了幾成（0～1）；沒有設定開始日 → None"""
+    today = today or datetime.date.today()
+    for c in (S.get("countdowns") if items is None else items) or []:
+        if str(c.get("name", "")).strip()[:20] != name or str(c.get("date", ""))[:10] != date:
+            continue
+        try:
+            start = datetime.date.fromisoformat(str(c.get("start", ""))[:10])
+            end = datetime.date.fromisoformat(date)
+        except (ValueError, AttributeError):
+            return None
+        total = (end - start).days
+        if total <= 0:
+            return 1.0
+        return max(0.0, min(1.0, (today - start).days / total))
+    return None
 
 
 def countdown_text(name, days):
@@ -5763,14 +5781,24 @@ class CountdownDialog(MovableCard):
         self.date_edit.setDate(QDate.currentDate().addDays(7))
         row.addWidget(self.date_edit)
         lay.addLayout(row)
+        row2 = QHBoxLayout()                                 # v1.47：開始日（算進度條用，預設今天）
+        row2.addWidget(QLabel("從哪一天開始準備："))
+        self.start_edit = QDateEdit()
+        self.start_edit.setCalendarPopup(True)
+        self.start_edit.setDisplayFormat("yyyy-MM-dd")
+        self.start_edit.setDate(QDate.currentDate())
+        row2.addWidget(self.start_edit, 1)
+        lay.addLayout(row2)
         add = QPushButton("新增")
-        add.clicked.connect(lambda: self.add(self.name_edit.text(), self.date_edit.date().toString("yyyy-MM-dd")))
+        add.clicked.connect(lambda: self.add(self.name_edit.text(), self.date_edit.date().toString("yyyy-MM-dd"),
+                                             self.start_edit.date().toString("yyyy-MM-dd")))
         close = secondary(QPushButton("關閉"))
         close.clicked.connect(self.reject)
         button_row(lay, add, close)
         self.refresh()
 
     def refresh(self):
+        self.bars = {}
         while self.v.count():
             it = self.v.takeAt(0)
             w = it.widget()
@@ -5788,23 +5816,42 @@ class CountdownDialog(MovableCard):
             h.setContentsMargins(0, 0, 0, 0)
             lab = QLabel(f"<b>{countdown_text(name, days)}</b><br><span style='color:#6A5A40; font-size:12px;'>{date}</span>")
             lab.setTextFormat(Qt.RichText)
-            h.addWidget(lab, 1)
+            col = QVBoxLayout()
+            col.addWidget(lab)
+            prog = countdown_progress(name, date)
+            if prog is not None:                             # 進度條：準備了幾成
+                bar = QProgressBar()
+                bar.setRange(0, 100)
+                bar.setValue(int(round(prog * 100)))
+                bar.setFormat("已經過了 %p%")
+                bar.setFixedHeight(16)
+                bar.setStyleSheet("QProgressBar { border: 1px solid #B89A70; border-radius: 6px; background: #FFF7E6;"
+                                  " text-align: center; font-size: 11px; color: #5A4632; }"
+                                  " QProgressBar::chunk { background: #F2B65C; border-radius: 5px; }")
+                col.addWidget(bar)
+                self.bars[(name, date)] = bar.value()
+            h.addLayout(col, 1)
             rm = secondary(QPushButton("刪除"))
             rm.clicked.connect(lambda _=False, n=name, dd=date: self.remove(n, dd))
             h.addWidget(rm)
             self.v.addWidget(line)
         self.v.addStretch()
 
-    def add(self, name, date):
+    def add(self, name, date, start=None):
         name = str(name).strip()[:20]
         try:
             datetime.date.fromisoformat(date)
         except ValueError:
             return False
+        try:
+            start = datetime.date.fromisoformat(str(start)[:10]).isoformat() if start else datetime.date.today().isoformat()
+        except ValueError:
+            start = datetime.date.today().isoformat()
+        start = min(start, date)
         if not name:
             self.pet.speak("倒數日要取個名字喔！", 3)
             return False
-        items = list(S.get("countdowns") or []) + [{"name": name, "date": date}]
+        items = list(S.get("countdowns") or []) + [{"name": name, "date": date, "start": start}]
         save_setting("countdowns", items)
         self.name_edit.clear()
         self.refresh()
@@ -5867,8 +5914,9 @@ def add_life_menu(menu, pet):
         a.triggered.connect(lambda on, k=key: save_setting(k, bool(on)))
         lm.addAction(a)
     lm.addSeparator()
-    for name, days, _ in countdown_items()[:5]:
-        a = QAction(countdown_text(name, days), lm)
+    for name, days, date in countdown_items()[:5]:
+        prog = countdown_progress(name, date)
+        a = QAction(countdown_text(name, days) + (f"（已經過了 {int(round(prog * 100))}%）" if prog is not None else ""), lm)
         a.setEnabled(False)
         lm.addAction(a)
     cd = QAction("新增／管理倒數日…", lm)
@@ -6572,6 +6620,9 @@ TRANSITIONS = {
     "campfire":  {"name": "營火燒旺", "switch": 64, "end": 128},     # v1.40
     "scroll":    {"name": "地圖卷軸", "switch": 56, "end": 116},
     "parachute": {"name": "降落傘", "switch": 34, "end": 150},
+    "magic_hat": {"name": "魔術帽", "switch": 62, "end": 124},      # v1.47
+    "stage":     {"name": "舞台布幕", "switch": 52, "end": 112},
+    "star_iris": {"name": "星星遮罩", "switch": 44, "end": 98},
 }
 
 
@@ -8865,6 +8916,7 @@ def add_house_menu(menu, pet):
 POSTCARD_KINDS = {"mountain": "雲霧山脈", "sea": "黃昏海邊", "snow": "雪原小屋", "dune": "沙丘綠洲", "forest": "螢火蟲森林"}
 POSTCARD_HOUR = 17                  # 傍晚 5 點以後寄來
 POSTCARD_KEEP = 120
+POSTCARD_PRIZE = "photo_frame"      # v1.47 集滿 5 種風景送的配件
 POSTCARD_LINES = {"mountain": "今天爬到好高的山上，雲在腳底下飄～", "sea": "海邊的夕陽好漂亮，浪花一直跑來跟我玩",
                   "snow": "雪原上有一間冒煙的小屋，裡面好暖和", "dune": "走了好久的沙丘，終於找到一個小綠洲！",
                   "forest": "森林裡的螢火蟲一閃一閃，像會飛的小星星"}
@@ -8953,7 +9005,11 @@ class PostcardDialog(MovableCard):
     def __init__(self, pet):
         super().__init__(None)
         cards = load_json(STATE_FILE, {}).get("postcards", [])
+        kinds = len({c.get("kind") for c in cards if isinstance(c, dict)} & set(POSTCARD_KINDS))
+        self.kinds = kinds
+        prize = "（已經拿到冒險相框）" if kinds >= len(POSTCARD_KINDS) else "，集滿送冒險相框"
         lay = dialog_frame(self, f"明信片冊<br><span style='font-size:13px; font-weight:normal;'>收到 {len(cards)} 張・"
+                                 f"風景 {kinds} / {len(POSTCARD_KINDS)} 種{prize}・"
                                  f"每天傍晚 {POSTCARD_HOUR} 點後寄來一張</span>", None, 440)
         box = QWidget()
         grid = QGridLayout(box)
@@ -8995,6 +9051,57 @@ def story_text(day, char):
     hero = STORY_HEROES.get(char, "寵物")
     return (f"從前從前，{hero}走到了{rnd.choice(STORY_PLACES)}，遇到了{rnd.choice(STORY_MEETS)}。"
             f"他們{rnd.choice(STORY_DEEDS)}，{rnd.choice(STORY_ENDS)}")
+
+
+# v1.47 營火故事書：聽過的故事都收起來，可以重看（同一天同一隻只收一次）
+STORY_KEEP = 365
+
+
+def stories():
+    st = load_json(STATE_FILE, {})
+    out = st.get("stories", [])
+    return [x for x in out if isinstance(x, dict) and x.get("text")] if isinstance(out, list) else []
+
+
+def save_story(day, char, text):
+    """收進故事書；已經收過（同一天、同一隻）→ False"""
+    st = load_json(STATE_FILE, {})
+    book = st.get("stories") if isinstance(st.get("stories"), list) else []
+    d = day.isoformat()
+    if any(x.get("date") == d and x.get("char") == char for x in book if isinstance(x, dict)):
+        return False
+    st["stories"] = (book + [{"date": d, "char": char, "text": text}])[-STORY_KEEP:]
+    save_json(STATE_FILE, st)
+    return True
+
+
+class StoryBookDialog(MovableCard):
+    """營火故事書：聽過的故事，最新的在最上面"""
+    def __init__(self, pet):
+        super().__init__(None)
+        book = stories()
+        icon = pet.acc_items["story_book"]["pm"] if "story_book" in getattr(pet, "acc_items", {}) else None
+        lay = dialog_frame(self, f"營火故事書<br><span style='font-size:13px; font-weight:normal;'>收了 {len(book)} 篇・"
+                                 "晚上在營火旁聽故事就會自動收進來</span>", icon, 460)
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 6, 0)
+        self.count = len(book)
+        for x in reversed(book):
+            who = char_name(x.get("char", "")) if x.get("char") in CHARACTERS else ""
+            lab = QLabel(f"<span style='color:#8A7A5A; font-size:11px;'>{html.escape(str(x.get('date', '')))}・{who}說的</span><br>"
+                         f"<span style='font-size:13px;'>{html.escape(str(x['text']))}</span>")
+            lab.setTextFormat(Qt.RichText)
+            lab.setWordWrap(True)
+            lab.setStyleSheet("background:#FFF7E6; border:1px solid #E2CFA8; border-radius:8px; padding:6px;")
+            v.addWidget(lab)
+        if not book:
+            v.addWidget(QLabel("還沒有故事…晚上 6 點以後，右鍵 → 冒險 → 營火說故事"))
+        v.addStretch()
+        lay.addWidget(FitScroll(box, 0.62), 1)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
 
 
 # 每日三件事
@@ -9136,7 +9243,13 @@ FLY_LIFT = 0.45                     # 飛行坐騎離地多高（寵物大小的
 # 每隻坐騎自己的出現方式：frames＝出現動畫幾格（30 FPS），畫法是 MountArrival.paint_arrival_<方式>
 ARRIVALS = {
     "run_in": {"name": "從遠方蹦蹦跳跳跑過來", "frames": 84},
+    "cloud_drift": {"name": "雲朵飄過來散開", "frames": 100},          # v1.47 雲朵綿羊
 }
+# v1.47 坐騎餵食、騎乘小旅行
+MOUNT_LOVE_MAX = 10                 # 親密度最多 10 顆愛心
+MOUNT_FEED_PER_DAY = 3              # 每隻坐騎一天最多餵 3 次
+MOUNT_SPEED_PER_LOVE = 0.04         # 每 1 顆愛心走快 4%（滿了快 40%）
+RIDE_TRIP_SECS = 600                # 騎著坐騎滿 10 分鐘 → 小旅行回來帶一個食材（一天一次）
 MOUNT_LINES = {"gecko": "哇！可以騎著散步了，守宮的小短腿終於可以休息～",
                "cat": "喵！牠好軟喔，可以讓我坐上去嗎？",
                "tooth": "好高喔！齒坐上去了，牙齒也要繫好安全帶！"}
@@ -9172,7 +9285,22 @@ def mount_state(st=None):
     ms.setdefault("owned", {})
     ms.setdefault("riding", "")
     ms.setdefault("last_arrival", "")
+    ms.setdefault("love", {})                                  # v1.47 親密度：{id: 幾顆愛心}
+    ms.setdefault("fed", {})                                   # {"date": 今天, id: 今天餵了幾次}
+    ms.setdefault("trip", {})                                  # {"date": 今天, "secs": 今天騎了幾秒, "done": 小旅行拿過了沒}
     return ms
+
+
+def mount_love(mid, ms=None):
+    ms = mount_state() if ms is None else ms
+    try:
+        return max(0, min(MOUNT_LOVE_MAX, int(ms.get("love", {}).get(mid, 0))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def love_hearts(n):
+    return "♥" * n + "♡" * (MOUNT_LOVE_MAX - n)
 
 
 def save_mount_state(ms):
@@ -9329,6 +9457,65 @@ class MountArrival(QWidget):
                         step=t // 4, opacity=min(1.0, 0.35 + t / 12))
 
 
+    def paint_cloud(self, p, cx, cy, r, alpha=1.0):
+        """一朵原創的像素風小雲（三顆圓＋淡藍邊）"""
+        if r <= 0 or alpha <= 0:
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(max(0.0, min(1.0, alpha)))
+        for dx, dy, k in ((-0.7, 0.15, 0.62), (0.0, -0.2, 0.85), (0.72, 0.12, 0.6)):
+            p.setPen(QPen(QColor(150, 170, 210), max(1.0, SIZE / 64)))
+            p.setBrush(QColor(248, 250, 255))
+            p.drawEllipse(QPointF(cx + dx * r, cy + dy * r), r * k, r * k * 0.86)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255))
+        p.drawEllipse(QPointF(cx - 0.1 * r, cy - 0.35 * r), r * 0.4, r * 0.25)
+        p.restore()
+
+    def paint_arrival_cloud_drift(self, p, t):
+        """雲朵飄過來散開：幾朵小雲從左右兩邊慢慢飄過來，在中間擠成一大團、晃一晃，
+        然後「噗」一聲往四面八方散開，雲朵綿羊就站在裡面輕輕浮著"""
+        cx, base = self.w_ / 2, self.h_ - self.ms * 0.5           # 雲擠在一起的地方＝綿羊出現的地方
+        meet, burst = 46, 62                                 # 第幾格擠在一起、第幾格散開
+        starts = [(-0.15, 0.35), (1.15, 0.3), (-0.1, 0.8), (1.1, 0.78), (0.5, -0.15)]
+        ends = [(-0.16, -0.05), (0.16, -0.08), (-0.2, 0.12), (0.2, 0.1), (0.0, -0.2)]
+        r0 = self.ms * 0.2
+        if t < burst:
+            k = min(1.0, t / meet)
+            ease = 1 - (1 - k) ** 3
+            wob = math.sin(t * 0.5) * self.ms * 0.02 if t >= meet else 0.0
+            for n, ((sx, sy), (ex, ey)) in enumerate(zip(starts, ends)):
+                x0, y0 = sx * self.w_, sy * self.h_
+                x1, y1 = cx + ex * self.ms, base + ey * self.ms
+                x = x0 + (x1 - x0) * ease + math.sin(t * 0.12 + n) * self.ms * 0.03 * (1 - k)
+                y = y0 + (y1 - y0) * ease + wob * (1 if n % 2 else -1)
+                self.paint_cloud(p, x, y, r0 * (0.7 + 0.5 * ease), min(1.0, 0.3 + t / 14))
+            if t >= meet:                                     # 中間越來越鼓
+                puff = (t - meet) / (burst - meet)
+                self.paint_cloud(p, cx, base, self.ms * (0.3 + 0.12 * puff), 1.0)
+            return
+        u = min(1.0, (t - burst) / (self.total - burst - 8))  # 0 → 1：散開
+        bob = math.sin(t * 0.12) * self.ms * 0.03
+        self.draw_mount(p, cx, self.h_ - self.ms * 0.06 + bob, scale=0.75 + 0.25 * min(1.0, u * 1.6),
+                        state="idle", step=t // 14, opacity=min(1.0, 0.2 + u * 1.5))
+        for n in range(8):                                    # 往外飄、越來越淡的雲朵
+            a = n * math.pi / 4 + 0.3
+            dist = self.ms * (0.25 + 0.75 * u)
+            self.paint_cloud(p, cx + math.cos(a) * dist * 1.3, base + math.sin(a) * dist * 0.6,
+                             r0 * (0.9 + 0.4 * u), 1 - u)
+        if u < 0.6:                                           # 散開時一閃一閃的小星星
+            p.save()
+            p.setPen(QPen(QColor(255, 220, 120), max(1.0, SIZE / 40)))
+            for n in range(5):
+                a = n * 1.26 + t * 0.05
+                x, y = cx + math.cos(a) * self.ms * 0.55 * (0.5 + u), base + math.sin(a) * self.ms * 0.35 * (0.5 + u)
+                s_ = self.ms * 0.04 * (1 - u)
+                p.drawLine(QPointF(x - s_, y), QPointF(x + s_, y))
+                p.drawLine(QPointF(x, y - s_), QPointF(x, y + s_))
+            p.restore()
+
+
 class MountCodexDialog(MovableCard):
     """坐騎圖鑑：拿到的看得到樣子和日期；還沒拿到的只有影子和？？？"""
     def __init__(self, pet):
@@ -9356,6 +9543,9 @@ class MountCodexDialog(MovableCard):
             if got:
                 txt = (f"<b>{m['name']}</b>　<span style='font-size:11px;'>{MOUNT_KINDS.get(m.get('kind'), '')}</span><br>"
                        f"<span style='font-size:12px;'>{m.get('desc', '')}</span><br>"
+                       f"<span style='color:#D0607A; font-size:12px;'>親密度 {love_hearts(mount_love(m['id'], ms))}</span>"
+                       + (f"<span style='font-size:11px;'>　最愛吃：{'、'.join(INGREDIENTS.get(k, k) for k in m.get('food', []))}</span>"
+                          if m.get("food") else "") + "<br>"
                        f"<span style='color:#8A7A5A; font-size:11px;'>{CodexDialog.date_text(owned[m['id']])}"
                        f"・出現方式：{m.get('arrival_name', '')}</span>")
             else:
@@ -9389,6 +9579,19 @@ def add_mount_menu(menu, pet):
         a.setEnabled(pet.hatch is None)
         a.triggered.connect(lambda _=False, mid=m["id"]: pet.ride(mid))
         mm.addAction(a)
+    if pet.mount:                                               # v1.47 餵食：親密度越高跑越快
+        mid = pet.mount["id"]
+        left = pet.feed_left(mid)
+        fd = QAction(f"餵「{pet.mount['name']}」吃東西（親密度 {love_hearts(mount_love(mid))}・今天還能餵 {left} 次）", mm)
+        fd.setEnabled(left > 0 and not pet.hatch)
+        fd.triggered.connect(lambda: pet.feed_mount())
+        mm.addAction(fd)
+    if mine:
+        secs, done = pet.ride_trip_info()
+        tp = QAction("騎乘小旅行：今天的已經完成，明天再出發！" if done else
+                     f"騎乘小旅行：今天騎了 {secs // 60} / {RIDE_TRIP_SECS // 60} 分鐘（滿了帶一個食材回來）", mm)
+        tp.setEnabled(False)
+        mm.addAction(tp)
     off = QAction("下來走路", mm)
     off.setEnabled(pet.mount is not None)
     off.triggered.connect(lambda: pet.dismount())
@@ -10963,16 +11166,30 @@ class Pet(QWidget):
         save_json(STATE_FILE, st)
         self.speak(f"寄了一張「{POSTCARD_KINDS[card['kind']]}」的明信片給你！\n（右鍵 → 冒險 → 明信片冊）", 7,
                    on_click=lambda: show_dialog(PostcardDialog(self)))
+        self.check_postcard_set(st["postcards"])
         return card
+
+    def check_postcard_set(self, cards=None):
+        """v1.47 明信片集滿 5 種風景 → 送一個原創的「冒險相框」配件（只送一次）"""
+        cards = load_json(STATE_FILE, {}).get("postcards", []) if cards is None else cards
+        kinds = {c.get("kind") for c in cards if isinstance(c, dict)}
+        if not set(POSTCARD_KINDS) <= kinds or POSTCARD_PRIZE not in self.acc_items or POSTCARD_PRIZE in self.inventory():
+            return False
+        self.collect_gift(POSTCARD_PRIZE)
+        self.fanfare(self.acc_items[POSTCARD_PRIZE]["pm"],
+                     f"明信片集滿 {len(POSTCARD_KINDS)} 種風景了！送你一個「{self.acc_items[POSTCARD_PRIZE]['name']}」\n（右鍵 → 背包 可以拿在手上）")
+        return True
 
     def can_tell_story(self, now=None):
         now = now or datetime.datetime.now()
         return self.campfire is not None or now.hour >= 18 or now.hour < 5
 
     def tell_story(self, day=None):
-        text = story_text(day or datetime.date.today(), self.character)
+        day = day or datetime.date.today()
+        text = story_text(day, self.character)
         self.idle_time = 0
-        self.speak("🔥 " + text, 14)
+        new = save_story(day, self.character, text)               # v1.47 聽過的故事收進故事書
+        self.speak("🔥 " + text + ("\n（收進故事書了：右鍵 → 冒險 → 營火故事書）" if new else ""), 14)
         return text
 
     def check_three(self, now=None):
@@ -11092,6 +11309,85 @@ class Pet(QWidget):
         self.fanfare(pm, f"收服了坐騎「{m['name']}」！\n{MOUNT_LINES.get(self.character, '')}")
         self.ride(mid, quiet=True)
         return True
+
+    # ---------- v1.47 坐騎餵食、騎乘小旅行 ----------
+    def mount_speed(self):
+        """騎著坐騎時走路的速度：親密度越高跑越快"""
+        if not self.mount:
+            return 1.0
+        return 1.0 + MOUNT_SPEED_PER_LOVE * mount_love(self.mount["id"])
+
+    def feed_left(self, mid, day=None, ms=None):
+        day = (day or datetime.date.today()).isoformat()
+        ms = mount_state() if ms is None else ms
+        fed = ms.get("fed", {})
+        used = int(fed.get(mid, 0)) if fed.get("date") == day else 0
+        return max(0, MOUNT_FEED_PER_DAY - used)
+
+    def feed_mount(self, mid=None, day=None):
+        """拿料理鍋的食材餵坐騎：最愛吃的 +2 顆愛心，其他 +1；一天最多 3 次。回傳餵了哪個食材（沒餵成 → None）"""
+        mid = mid or (self.mount["id"] if self.mount else None)
+        ms = mount_state()
+        m = next((x for x in self.mount_catalog if x["id"] == mid), None)
+        if not m or mid not in ms["owned"]:
+            return None
+        dstr = (day or datetime.date.today()).isoformat()
+        if self.feed_left(mid, day, ms) <= 0:
+            self.speak(f"「{m['name']}」今天已經吃很飽了，明天再餵吧～", 4)
+            return None
+        bag = self.adv["bag"]
+        have = [k for k in INGREDIENTS if bag.get(k, 0) > 0]
+        if not have:
+            self.speak("背包裡沒有食材耶…散步時撿一些再來餵牠吧！", 4)
+            return None
+        fav = [k for k in m.get("food", []) if k in have]
+        ing = fav[0] if fav else have[0]
+        bag[ing] -= 1
+        if bag[ing] <= 0:
+            bag.pop(ing, None)
+        self.save_adv()
+        love = min(MOUNT_LOVE_MAX, mount_love(mid, ms) + (2 if fav else 1))
+        ms["love"][mid] = love
+        fed = ms["fed"] if ms["fed"].get("date") == dstr else {"date": dstr}
+        fed[mid] = int(fed.get(mid, 0)) + 1
+        ms["fed"] = fed
+        save_mount_state(ms)
+        if self.state in ("idle", "walk"):
+            self.set_state("happy", 1.2)
+        self.speak(f"餵「{m['name']}」吃了{INGREDIENTS[ing]}！" + ("是牠最愛吃的！" if fav else "") +
+                   f"\n親密度 {love_hearts(love)}" + ("（滿了！跑得最快）" if love >= MOUNT_LOVE_MAX else ""), 5)
+        return ing
+
+    def ride_trip_info(self, day=None):
+        """今天騎了幾秒、小旅行拿過了沒"""
+        dstr = (day or datetime.date.today()).isoformat()
+        tr = mount_state().get("trip", {})
+        if tr.get("date") != dstr:
+            return 0, False
+        return int(tr.get("secs", 0)), bool(tr.get("done"))
+
+    def check_ride_trip(self, now=None, day=None):
+        """騎著坐騎散步，一天累積滿 10 分鐘 → 小旅行回來，帶一個隨機食材（一天一次）。每分鐘叫一次"""
+        now = time.time() if now is None else now
+        last, self.ride_last = getattr(self, "ride_last", None), now
+        if not self.mount or not S["mounts_enabled"] or self.hatch or last is None:
+            return None
+        gap = max(0.0, min(90.0, now - last))                    # 電腦睡著回來不會一次算好幾小時
+        dstr = (day or datetime.date.today()).isoformat()
+        ms = mount_state()
+        tr = ms["trip"] if ms["trip"].get("date") == dstr else {"date": dstr, "secs": 0, "done": False}
+        tr["secs"] = int(tr.get("secs", 0) + gap)
+        got = None
+        if tr["secs"] >= RIDE_TRIP_SECS and not tr.get("done"):
+            tr["done"] = True
+            got = self.random_ingredient()
+        ms["trip"] = tr
+        save_mount_state(ms)
+        if got:
+            self.add_ingredient(got)
+            self.fanfare(item_pm(f"ing_{got}", 64),
+                         f"騎著「{self.mount['name']}」小旅行回來了！\n路上撿到「{INGREDIENTS[got]}」（右鍵 → 冒險 → 料理鍋）")
+        return got
 
     def paint_mount(self, p, layer):
         """畫坐騎的後面或前面那一層（往左走時左右翻過來）"""
@@ -11398,7 +11694,8 @@ class Pet(QWidget):
                     self.roll -= 1
                     x = max(geo.left(), min(x + self.direction * SIZE / 64 * 2.2, geo.right() - SIZE))
                 if self.state == "walk":
-                    x += self.direction * WALK_SPEED * (1.6 if self.busy else 1) * (1.7 if self.buff_on("speed") else 1)
+                    x += (self.direction * WALK_SPEED * (1.6 if self.busy else 1) * (1.7 if self.buff_on("speed") else 1)
+                          * self.mount_speed())
                     if x <= geo.left():
                         x, self.direction = geo.left(), 1
                         if self.want_climb():
@@ -14172,6 +14469,144 @@ class Pet(QWidget):
             self.dust = max(1, 16 - (t - land))
             self.paint_dust(p)
 
+    # ---------- v1.47 換場：魔術帽、舞台布幕、星星遮罩 ----------
+    def paint_top_hat(self, q, brim_y, tilt=0.0):
+        """原創的深紫色魔術帽（64 格座標）：帽冠＋紅色緞帶＋寬帽沿，brim_y＝帽沿在第幾列"""
+        q.save()
+        q.translate(32, brim_y)
+        q.rotate(tilt)
+        q.setPen(QPen(QColor(40, 26, 56), 1))
+        q.setBrush(QColor(78, 52, 108))
+        q.drawRect(QRectF(-17, -48, 34, 46))                  # 帽冠
+        q.setPen(Qt.NoPen)
+        q.setBrush(QColor(104, 74, 140))
+        q.drawRect(QRectF(-14, -46, 5, 42))                   # 亮面
+        q.setBrush(QColor(206, 70, 76))
+        q.drawRect(QRectF(-17, -12, 34, 6))                   # 紅色緞帶
+        q.setBrush(QColor(250, 214, 110))
+        q.drawRect(QRectF(8, -12, 4, 6))                      # 小金扣
+        q.setPen(QPen(QColor(40, 26, 56), 1))
+        q.setBrush(QColor(66, 44, 92))
+        q.drawEllipse(QRectF(-27, -5, 54, 8))                 # 帽沿
+        q.restore()
+
+    def paint_trans_magic_hat(self, p):
+        """魔術帽：一頂原創魔術帽從天上落下蓋住舊角色，左右晃一晃、冒星星，掀起來就換成新角色，帽子飛走"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["magic_hat"]["switch"], TRANSITIONS["magic_hat"]["end"]
+        drop, lift = 22, sw + 6                               # 第幾格蓋好、第幾格開始掀
+        if t >= lift:
+            self.paint_character(p)
+        elif t < drop:
+            self.paint_character(p)
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        if t < drop:
+            brim = -10 + 98 * (1 - (1 - t / drop) ** 2)       # 落下來
+            tilt = 0.0
+        elif t < lift:
+            brim, tilt = 88.0, math.sin((t - drop) * 0.45) * 6 * min(1.0, (lift - t) / 10)
+            if (t // 4) % 2 == 0:                             # 帽子旁邊冒出的小星星
+                for i in range(3):
+                    a = (t * 0.2 + i * 2.1)
+                    self.fx_sparkle(q, 32 + math.cos(a) * 26, 50 + math.sin(a) * 10, 2, QColor(250, 214, 110))
+        else:
+            u = (t - lift) / max(1, end - lift)
+            brim, tilt = 88 - 110 * u * u, -20 * u            # 掀起來往上飛走
+            for i in range(6):                                 # 彩色紙花
+                ph = min(1.0, u * 1.5)
+                x = 32 + (i - 2.5) * 9 * ph
+                y = 70 - 30 * ph + 40 * ph * ph * (0.5 + 0.1 * i)
+                col = (QColor(236, 96, 80), QColor(250, 214, 110), QColor(74, 170, 164))[i % 3]
+                q.fillRect(QRectF(x, y, 2, 2), col)
+        if brim > -60:
+            self.paint_top_hat(q, brim, tilt)
+        q.end()
+        self.draw_fx(p, fx)
+
+    def paint_trans_stage(self, p):
+        """舞台布幕：紅色布幕從兩邊拉上，「謝幕」之後再拉開，站在舞台上的已經是新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["stage"]["switch"], TRANSITIONS["stage"]["end"]
+        if t < sw:
+            k = min(1.0, t / (sw - 12))
+            w = 33 * (1 - (1 - k) ** 2)
+        else:
+            k = min(1.0, max(0.0, (t - sw - 8) / (end - sw - 20)))
+            w = 33 * (1 - k * k)
+        self.paint_character(p)
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        q.setPen(Qt.NoPen)
+        q.setBrush(QColor(120, 30, 40))                        # 上面的布簾（一直都在）
+        q.drawRect(QRectF(0, 20, 64, 5))
+        for x in range(0, 64, 8):
+            q.drawEllipse(QRectF(x, 22, 8, 6))
+        q.fillRect(QRectF(0, 20, 64, 1), QColor(250, 214, 110))
+        if w > 0.5:
+            for side in (0, 1):
+                x0 = 0 if side == 0 else 64 - w
+                q.setBrush(QColor(176, 40, 52))
+                q.drawRect(QRectF(x0, 25, w, 63))
+                q.setPen(QPen(QColor(130, 26, 38), 1))      # 布的皺褶
+                n = max(1, int(w // 6))
+                for j in range(1, n + 1):
+                    xx = x0 + w * j / (n + 1)
+                    q.drawLine(QPointF(xx, 26), QPointF(xx + (1 if side else -1), 87))
+                q.setPen(Qt.NoPen)
+                q.setBrush(QColor(214, 76, 86))
+                q.drawRect(QRectF(x0 + (w - 2 if side == 0 else 0), 25, 2, 63))
+                ty = 58                                        # 金色綁帶
+                q.fillRect(QRectF(x0, ty, w, 2), QColor(250, 214, 110))
+        if sw - 6 <= t < sw + 14:                              # 拉上的那一下：上面掉下幾顆金色亮片
+            for i in range(5):
+                self.fx_sparkle(q, 8 + i * 12, 30 + ((t + i * 5) % 20), 1, QColor(250, 214, 110))
+        q.end()
+        self.draw_fx(p, fx)
+
+    def star_path(self, cx, cy, r):
+        path = QPainterPath()
+        for i in range(10):
+            a = -math.pi / 2 + i * math.pi / 5
+            rr = r if i % 2 == 0 else r * 0.45
+            pt = QPointF(cx + math.cos(a) * rr, cy + math.sin(a) * rr)
+            if i == 0:
+                path.moveTo(pt)
+            else:
+                path.lineTo(pt)
+        path.closeSubpath()
+        return path
+
+    def paint_trans_star_iris(self, p):
+        """星星遮罩：一顆星星形狀的窗把舊角色越縮越小到中間，停一下，再從中間放大出新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["star_iris"]["switch"], TRANSITIONS["star_iris"]["end"]
+        big = SIZE * 1.6
+        if t < sw:
+            k = min(1.0, t / (sw - 6))
+            r = big * (1 - k) ** 1.6
+        else:
+            k = min(1.0, max(0.0, (t - sw - 6) / (end - sw - 14)))
+            r = big * k ** 1.6
+        cx, cy = SIZE / 2, SIZE * 0.55
+        if r > 1:
+            p.save()
+            p.setClipPath(self.star_path(cx, cy, r))
+            self.paint_character(p)
+            p.restore()
+            p.save()
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(250, 214, 110), max(1.0, SIZE / 40)))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(self.star_path(cx, cy, r))
+            p.restore()
+        if abs(t - sw) < 10:                                   # 縮到最小的時候：中間一顆一閃一閃的小星星
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            self.fx_sparkle(q, 32, 24 + 64 * 0.55, 3 - abs(t - sw) // 4, QColor(250, 214, 110))
+            q.end()
+            self.draw_fx(p, fx)
+
     def paint_hatch(self, p):
         t = self.hatch["t"]
         if t < 18:                                       # 舊角色淡出，蛋「啵」一聲變出來
@@ -14400,6 +14835,9 @@ def add_adventure_menu(menu, pet):
     sty.setEnabled(pet.can_tell_story())
     sty.triggered.connect(lambda: pet.tell_story())
     am.addAction(sty)
+    sb = QAction(f"營火故事書（{len(stories())} 篇）", am)
+    sb.triggered.connect(lambda: show_dialog(StoryBookDialog(pet)))
+    am.addAction(sb)
     rp = QAction("猜拳（贏了得晶石）", am)
     rp.triggered.connect(lambda: show_dialog(RpsDialog(pet)))
     am.addAction(rp)
@@ -15027,6 +15465,7 @@ def main():
         QTimer.singleShot(12000, pet.check_gift)
         g_timer = QTimer(app)
         g_timer.timeout.connect(pet.check_gift)
+        g_timer.timeout.connect(pet.check_ride_trip)               # v1.47 騎乘小旅行：每分鐘算一次騎了多久
         g_timer.start(60 * 1000)
         QTimer.singleShot(9000, pet.check_mount_arrival)          # 坐騎送上門：開機後一次，之後每 10 分鐘看一下（一天最多一隻）
         mt_timer = QTimer(app)
