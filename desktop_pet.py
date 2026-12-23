@@ -8736,8 +8736,10 @@ class UsRankDialog(MovableCard):
                ("玩 5 年還在賠錢的機會", *(f"{e[k]['lose'] * 100:.0f}%" for k in ("me", "rnd", "idx"))), ("最深跌過", *(f"{e[k]['dd'] * 100:.0f}%" for k in ("me", "rnd", "idx")))]
         lay.addWidget(house_label(f"<b>用以前的真實股價照遊戲規則模擬</b>（{e['first']}～{e['last']} 年，1,000 美元開始）<table><tr style='color:#8A6A5E;'>{head}</tr>"
                                   + "".join(f"<tr>{cell}{r[0]}</td>{cell}<b>{r[1]}</b></td>{cell}{r[2]}</td>{cell}{r[3]}</td></tr>" for r in val) + "</table>", 13))
-        lay.addWidget(house_label(f"・這個方法是考過二十幾種以後挑出來的，成績一定偏好。用一半年份挑方法、拿另一半年份考，大約是每個月 {e['honest'] * 100:+.1f}%，照這樣存到 10 萬美元大約 {e['years']} 年<br>"
-                                  "・換成中小型公司就不行（一半的公司賺、另一半賠），所以只挑大公司；早年倒掉的公司查不到股價，也會讓成績偏好<br>"
+        w = e["world"]
+        lay.addWidget(house_label(f"・這是考過很多種以後挑出來的，成績一定偏好。上線以後再拿 {w['n']} 個沒看過的市場考：平均每個月 {w['me'] * 100:+.2f}%，隨便挑 {w['rnd'] * 100:+.2f}%，{w['win']} 個比較好，日本和加拿大沒有用<br>"
+                                  f"・比較老實的估計是每個月 {e['honest'] * 100:+.1f}% 左右，照這樣存到 10 萬美元大約 {e['years']} 年<br>"
+                                  "・換成中小型公司就不行（一半的公司賺、另一半賠）；早年倒掉的公司查不到股價，也會讓成績偏好<br>"
                                   "・只抱 2 家公司，漲跌會很大，腰斬是有可能的。都是以前的成績，不是保證", 13))
         lay.addWidget(house_label(US_NOTE, 11, "#A08878"))
         ok = QPushButton("關閉")
@@ -10183,7 +10185,7 @@ class Pet(QWidget):
             self.speak("美股支線的大盤保險打開了：S&P 500 低於平均的時候先不買新的", 8)
         else:
             self.speak("美股支線的大盤保險關掉了，照常買" + (f"（下次看 {when}）" if when else "")
-                       + f"\n提醒：用以前的股價模擬，關掉以後每個月從 {e['me']['month'] * 100:+.1f}% 變 {e['off']['month'] * 100:+.1f}%，玩 5 年還在賠錢的機會從 {e['me']['lose'] * 100:.0f}% 變 {e['off']['lose'] * 100:.0f}%", 15)
+                       + f"\n提醒：美國以前的股價，關掉以後玩 5 年還在賠錢的機會從 {e['me']['lose'] * 100:.0f}% 變 {e['off']['lose'] * 100:.0f}%。它是大空頭才有用的保險，平常有沒有開差不多", 15)
 
     def set_us_slots(self, n):
         save_setting("us_house_slots", n)
