@@ -1,81 +1,106 @@
 """
 寵物買房基金・美股支線：模擬交易遊戲（計算的部分，沒有畫面，方便測試）
 
-使用者 2026-12-23 決定：買房基金分成台股、美股兩條支線，美股的初始基金是 1,000 美元。
-  - 跟台股支線（house_fund.py）完全分開：自己的錢（美元）、自己的紀錄、自己的房子。
-    本金 1,000 美元，之後不再放錢；目標 100,000 美元（跟台股一樣是 100 倍）；沒有時間限制
+使用者的規定：
+  - 2026-12-23：買房基金分成台股、美股兩條支線，美股的初始基金是 1,000 美元，之後不再放錢；目標 100,000 美元（跟台股一樣是 100 倍）
+  - 2026-12-24：「我都是要只能買個股不能買etf之類的」→ 只能買個別公司的股票。能買的公司都寫在 us_stocks.json：
+    S&P 500 裡的公司，拿掉不動產信託（REIT）和同一家公司的第二種股票；名單裡沒有的一律不能買
+
+怎麼挑、怎麼賣（考過二十幾種做法選出來的，成績和限制見 docs/HOUSE_FUND_RESEARCH.md 第十四節）：
   - 每個美股交易日的美東 10:30（台灣時間夏天 22:30、冬天 23:30）看一次，要買賣就在這時候一起做完
+  - 挑「過去半年（126 個交易日）漲最多」的，最多同時抱 2 支（錢平分，只買整數股）
+  - 買了先抱滿 60 個交易日，之後名次掉到後面一半才賣
+  - 大盤保險：S&P 500 低於最近 200 天的平均，就先不買新的（手上的照原本的賣法）；可以關掉
   - 電腦沒開 → 一樣交易：用那天美東 10:30 的真實股價補做
-  - 買的是追蹤 S&P 500（美國 500 家大公司）的 ETF，只買整數股。兩種玩法，使用者自己選：
-      hold   一直抱：SPYM（跟 S&P 500 一樣），買了就不動
-      trend  趨勢 2 倍：每週看一次 4 個趨勢指標，3 個以上往上就抱 SSO（2 倍 S&P 500），
-             只剩 1 個以下就換回 SPYM，剛好 2 個就不動
-  - 扣真實成本：手續費（元大複委託，查到的說法不一樣，用比較貴的：0.1%＋每筆 3 美元，可以改）、賣出的規費、
-    買賣價差、股息先扣 30% 稅
+  - 扣真實成本：手續費（元大複委託，查到的說法不一樣，用比較貴的：0.1%＋每筆 3 美元，可以改）、賣出的規費、買賣價差、
+    股息先扣 30% 稅
   - 剩不到 100 美元 → 直接開始下一輪；每週一份小報告
 
-為什麼不像台股一樣挑個股：用真實股價考過 8 種做法（類股輪動、動能股、趨勢加倍、分散組合、把台股的模型拿去挑
-美國大公司和中小型公司…），挑個股的全部輸給「直接買 S&P 500」。方法和成績見 docs/HOUSE_FUND_RESEARCH.md 第十四節。
-
-資料只用 Yahoo Finance（query1／query2.finance.yahoo.com）。
+跟台股支線（house_fund.py）完全分開：自己的錢（美元）、自己的紀錄、自己的房子。
+資料只用 Yahoo Finance（query1／query2.finance.yahoo.com），一次可以問 20 支，一天大約 30 次。
 這是遊戲：不連券商、不會真的下單，也不是投資建議。
 """
+import bisect
 import copy
 import datetime
 import functools
-import json
 import math
 import threading
+import time
 from pathlib import Path
 
 import house_fund
 from house_fund import TW_TZ, _read_json, _write_json, mmdd, now_tw, stage_of, to_date, week_id, week_monday, ymd
 
+LIST_PATH = Path(__file__).resolve().with_name("us_stocks.json")
 HOSTS = ("query1.finance.yahoo.com", "query2.finance.yahoo.com")
-DAILY_URL = "https://{host}/v8/finance/chart/{code}?range=2y&interval=1d&events=div%2Csplits"      # 兩年的每日股價＋配息、分割
-HOUR_URL = "https://{host}/v8/finance/chart/{code}?range={span}&interval=60m"                      # 每小時一根（9:30、10:30…）：補做的時候看美東 10:30 的價格
-NOW_URL = "https://{host}/v7/finance/spark?symbols={codes}&range=1d&interval=5m"                   # 現在的價格，一次可以問好幾支
+CLOSE_URL = "https://{host}/v8/finance/spark?symbols={codes}&range={span}&interval=1d"               # 每天的收盤價，一次 20 支
+NOW_URL = "https://{host}/v7/finance/spark?symbols={codes}&range=1d&interval=5m"                    # 現在的價格，一次 20 支
+HOUR_URL = "https://{host}/v8/finance/chart/{code}?range={span}&interval=60m"                       # 每小時一根（9:30、10:30…）：補做的時候看美東 10:30 的價格
+DAILY_URL = "https://{host}/v8/finance/chart/{code}?range={span}&interval=1d&events=div%2Csplits"   # 一支股票的開高低收、配息、分割（手上的才問）
 HTTP = house_fund.http_json                 # 測試時換成假的，不會真的連線
+SLEEP = time.sleep
+GAP_SEC = 0.6                               # 連續查好幾次的時候，每次間隔幾秒
+MANY = 20                                   # Yahoo 一次最多問 20 支
 
 START_CASH = 1000                           # 美元
 GOAL = 100000
 BROKE_BELOW = 100
-INDEX = "^GSPC"                             # 看趨勢用的 S&P 500 指數
-ONE, TWO = "SPYM", "SSO"                    # 1 倍、2 倍
-NAMES = {ONE: "S&P 500 ETF", TWO: "2 倍 S&P 500 ETF"}
-STYLES = [
-    {"key": "hold", "name": "一直抱", "desc": "買追蹤 S&P 500 的 SPYM，買了就一直抱著",
-     "how": "買了就不動，只有存到夠多股息的時候會再加買"},
-    {"key": "trend", "name": "趨勢 2 倍", "desc": "美股往上的時候抱 2 倍的 SSO，轉弱就換回 1 倍的 SPYM",
-     "how": "每週第一個交易日看 4 個趨勢指標：3 個以上往上就抱 2 倍，只剩 1 個以下就換回 1 倍，剛好 2 個就不動"},
-]
-STYLE = {s["key"]: s for s in STYLES}
-DEFAULT_STYLE = "hold"
-DEFAULT_CFG = {"style": DEFAULT_STYLE, "fee_pct": 0.001, "fee_usd": 3.0}
+INDEX = "^GSPC"                             # 大盤保險看的 S&P 500 指數（只看，不能買）
+SLOTS = 2                                   # 最多同時抱幾支
+LOOK = 126                                  # 看過去幾個交易日的漲幅（大約半年）
+MIN_HOLD = 60                               # 先抱滿幾個交易日
+KEEP = 0.5                                  # 之後名次掉出前面幾成才賣
+NEED = 253                                  # 上市滿一年的才挑
+GUARD_AVG = 200                             # 大盤保險：跟最近幾天的平均比
+MIN_PRICE = 5                               # 不到 5 美元的不碰
+MIN_PART = 0.15                             # 手上已經有一支、剩的錢不到 15%：先不買第二支
+DEFAULT_CFG = {"slots": SLOTS, "guard": True, "fee_pct": 0.001, "fee_usd": 3.0}
 SLIP = 0.0005                               # 買賣價差：買貴 0.05%、賣便宜 0.05%
 SEC_RATE, TAF_RATE = 0.0000206, 0.000195    # 賣出時美國收的規費：證管會照金額、FINRA 照股數
 DIV_TAX = 0.30                              # 台灣人領美股股息先扣 30% 稅
-ADD_SHARE, ADD_FEE = 0.10, 0.02             # 閒錢（大多是股息）到總資產的 10%，而且手續費不到 2% 才加買
-UP_VOTES, DOWN_VOTES = 3, 1                 # 幾個指標往上才抱 2 倍、剩幾個就換回 1 倍（中間不動，才不會一直換）
-LOOKS = [("avg", "現在比最近 200 天平均"), ("year", "現在比一年前"), ("half", "現在比半年前"), ("cross", "最近 50 天平均比 200 天平均")]
-NEED_CLOSES = 253                           # 看一年前要 253 個交易日
+KEEP_DAYS = 320                             # 電腦裡留幾天的收盤價
+ENOUGH = 100                                # 至少要有幾支排得出名次，才算資料到齊
+THIN = 30                                   # 存檔裡不到幾天的股價（新加進名單、上次漏抓）→ 整段重抓
 
 TRADE_AT = 10 * 60 + 30                     # 美東時間（分鐘）
 CLOSE_LEFT = 5                              # 離收盤不到 5 分鐘：不搶，收盤以後用 10:30 的價格補做
 SETTLE = 15                                 # 收盤後 15 分鐘，當天的收盤價才算數
 RETRY_MIN = (2, 3, 5, 10, 20, 30, 60, 120, 240)      # 連不到、Yahoo 還沒有資料：幾分鐘後再試，越來越久
-MAX_GAP = 0.45                              # 跟前一天差超過 45%：資料怪怪的（例如分割還沒更新），先不要買賣
-OLD_DAYS = 7                                # S&P 500 最新的收盤價比這天早超過 7 天：太舊了，當作還不知道趨勢
+JUMP = 0.15                                 # 跟昨天收盤差超過 15%：先看看是不是分割，候選的就跳過不買
+GONE_DAYS = 10                              # 手上的股票連續 10 個交易日沒有股價（被買走、下市）→ 用最後的價格結算
 KEEP_HIST, KEEP_TRADES, KEEP_REPORTS = 1500, 400, 30
 WEEKDAY = "一二三四五六日"
 
-# 用以前的真實股價照這個遊戲的規則模擬（算法見 docs/HOUSE_FUND_RESEARCH.md 第十四節）
+# 用 S&P 500 當時的成分股、照這個遊戲的規則模擬（算法和限制見 docs/HOUSE_FUND_RESEARCH.md 第十四節）
 EVIDENCE = {
-    "first": 1988, "last": 2026,            # S&P 500 含息指數；2 倍用每天漲跌 × 2、扣利息和內扣費用（跟真的 SSO 2006～2026 年每月只差 0.02%）
-    "hold": {"month": 0.0079, "five": 1.72, "lose": 0.159, "dd": 0.55, "years": 48.5, "turns": 0.0},
-    "trend": {"month": 0.0107, "five": 1.94, "lose": 0.167, "dd": 0.58, "years": 36.2, "turns": 1.26},
-    "other": 9, "other_dd": (0.36, 0.58),   # 沒看過的 9 個國家：最深跌幅的中間值（一直抱、趨勢 2 倍）
+    "first": 2001, "last": 2026, "me": {"month": 0.0234, "five": 3.07, "lose": 0.06, "dd": 0.60},
+    "rnd": {"month": 0.0062, "five": 1.50, "lose": 0.20, "dd": 0.48}, "idx": {"month": 0.0071, "five": 1.75, "lose": 0.07, "dd": 0.55},
+    "honest": 0.0148, "years": 26,                     # honest = 用一半年份挑方法、拿另一半年份考；years = 照它存到 10 萬要幾年
+    "off": {"month": 0.0145, "lose": 0.22},            # 沒有大盤保險
 }
+
+
+# ---------------- 可以買的公司 ----------------
+@functools.lru_cache(maxsize=1)
+def stock_list():
+    """us_stocks.json → {代號: (名字, 做什麼的)}；找不到檔案就是空的（什麼都不買）"""
+    d = _read_json(LIST_PATH)
+    rows = d.get("stocks") if isinstance(d, dict) else None
+    return {x[0]: (x[1], x[2]) for x in rows or [] if isinstance(x, list) and len(x) == 3}
+
+
+def name_of(code):
+    return stock_list().get(code, (code, ""))[0]
+
+
+def yahoo(code):
+    """波克夏在 Yahoo 寫成 BRK-B，我們寫 BRK.B"""
+    return code.replace(".", "-").replace("^", "%5E")
+
+
+def ours(symbol):
+    return symbol.replace("-", ".")
 
 
 # ---------------- 美東時間、美股的交易日 ----------------
@@ -177,27 +202,34 @@ def _result(js):
     return res[0] if res and isinstance(res[0], dict) else {}
 
 
-def parse_daily(js, now):
-    """兩年的每日股價 → {"days": 有開盤的日子, "bar": {日期: [開, 高, 低, 收]}, "div": {日期: 每股配息}, "split": {日期: 1 股變幾股}}。
-    還沒收盤的那一天不算；Yahoo 有時候前一天會先空著（日子在、數字沒有），那天就只在 days 裡"""
-    r, upto = _result(js), last_done(now)
-    q = ((r.get("indicators") or {}).get("quote") or [{}])[0]
-    out = {"days": [], "bar": {}, "div": {}, "split": {}}
-    for i, t in enumerate(r.get("timestamp") or []):
-        D = ymd(et_time(t).date())
-        if D > upto:
+@functools.lru_cache(maxsize=4096)
+def us_day(t):
+    """Unix 秒數 → 美國日期（好幾百支股票的時間都一樣，記起來比較快）"""
+    return ymd(et_time(t).date())
+
+
+def parse_closes(js, now):
+    """好幾支每天的收盤價 → {代號: {日期: 收盤}}（價格已經換算過分割；還沒收盤的那一天不算）"""
+    out, upto = {}, last_done(now)
+    for sym, r in (js or {}).items():
+        if isinstance(r, dict):
+            pairs = ((us_day(t), c) for t, c in zip(r.get("timestamp") or [], r.get("close") or []))
+            out[ours(sym)] = {D: round(float(c), 4) for D, c in pairs if c and D <= upto}
+    return out
+
+
+def parse_now(js):
+    """現在的價格 → {代號: {"price", "prev" 前一天收盤, "date" 美國日期, "mins" 美東幾分, "at" 台灣時間}}"""
+    out = {}
+    for r in ((js or {}).get("spark") or {}).get("result") or []:
+        m = ((r.get("response") or [{}])[0] or {}).get("meta") or {}
+        if not m.get("regularMarketPrice") or not m.get("regularMarketTime"):
             continue
-        out["days"].append(D)
-        row = [(q.get(k) or [None] * (i + 1))[i] for k in ("open", "high", "low", "close")]
-        if row[3]:
-            out["bar"][D] = [round(float(x or row[3]), 4) for x in row]
-    ev = r.get("events") or {}
-    for e in (ev.get("dividends") or {}).values():
-        if e.get("amount"):
-            out["div"][ymd(et_time(e["date"]).date())] = float(e["amount"])
-    for e in (ev.get("splits") or {}).values():
-        if e.get("numerator") and e.get("denominator"):
-            out["split"][ymd(et_time(e["date"]).date())] = float(e["numerator"]) / float(e["denominator"])
+        et = et_time(m["regularMarketTime"])
+        tw = datetime.datetime.fromtimestamp(m["regularMarketTime"], TW_TZ)
+        out[ours(r.get("symbol") or m.get("symbol") or "")] = {
+            "price": float(m["regularMarketPrice"]), "prev": m.get("previousClose") or m.get("chartPreviousClose"),
+            "date": ymd(et.date()), "mins": et.hour * 60 + et.minute, "at": tw.strftime("%Y%m%d %H:%M")}
     return out
 
 
@@ -212,51 +244,26 @@ def parse_hours(js):
     return out
 
 
-def parse_now(js):
-    """現在的價格 → {代號: {"price", "prev" 前一天收盤, "date" 美國日期, "mins" 美東幾分, "at" 台灣時間}}"""
-    out = {}
-    for r in ((js or {}).get("spark") or {}).get("result") or []:
-        m = ((r.get("response") or [{}])[0] or {}).get("meta") or {}
-        if not m.get("regularMarketPrice") or not m.get("regularMarketTime"):
-            continue
-        et = et_time(m["regularMarketTime"])
-        tw = datetime.datetime.fromtimestamp(m["regularMarketTime"], TW_TZ)
-        out[r.get("symbol") or m.get("symbol")] = {
-            "price": float(m["regularMarketPrice"]), "prev": m.get("previousClose") or m.get("chartPreviousClose"),
-            "date": ymd(et.date()), "mins": et.hour * 60 + et.minute, "at": tw.strftime("%Y%m%d %H:%M")}
+def parse_daily(js):
+    """一支股票 → {"bar": {日期: [開, 高, 低, 收]}, "div": {日期: 每股配息}, "split": {日期: 1 股變幾股}}"""
+    r = _result(js)
+    q = ((r.get("indicators") or {}).get("quote") or [{}])[0]
+    out = {"bar": {}, "div": {}, "split": {}}
+    for i, t in enumerate(r.get("timestamp") or []):
+        row = [(q.get(k) or [None] * (i + 1))[i] for k in ("open", "high", "low", "close")]
+        if row[3]:
+            out["bar"][us_day(t)] = [float(x or row[3]) for x in row]
+    ev = r.get("events") or {}
+    for e in (ev.get("dividends") or {}).values():
+        if e.get("amount"):
+            out["div"][us_day(e["date"])] = float(e["amount"])
+    for e in (ev.get("splits") or {}).values():
+        if e.get("numerator") and e.get("denominator"):
+            out["split"][us_day(e["date"])] = float(e["numerator"]) / float(e["denominator"])
     return out
 
 
-# ---------------- 趨勢、成本 ----------------
-def trend(closes):
-    """S&P 500 每天的收盤價（舊 → 新）→ 4 個指標各往上還是往下；資料不夠回傳 None"""
-    if len(closes) < NEED_CLOSES:
-        return None
-    c, avg200 = closes[-1], sum(closes[-200:]) / 200
-    gap = {"avg": c / avg200 - 1, "year": c / closes[-253] - 1, "half": c / closes[-127] - 1, "cross": sum(closes[-50:]) / 50 / avg200 - 1}
-    return {"close": round(c, 2), "gap": {k: round(v, 5) for k, v in gap.items()}, "votes": sum(v > 0 for v in gap.values())}
-
-
-def trend_lines(t):
-    """4 個指標（白話）"""
-    return [f"{'✓' if t['gap'][k] > 0 else '✗'} {name}{'高' if t['gap'][k] > 0 else '低'} {abs(t['gap'][k]) * 100:.1f}%" for k, name in LOOKS]
-
-
-def trend_text(t):
-    return f"4 個趨勢指標有 {t['votes']} 個往上" if t else "趨勢資料還沒到齊"
-
-
-def why_text(why, look=None):
-    """為什麼買、為什麼換、為什麼不動（白話）"""
-    n = (look or {}).get("votes", 0)
-    return {"hold": "玩法「一直抱」：買了就不動，跟著美國 500 家大公司一起長大",
-            "up": f"4 個趨勢指標有 {n} 個往上（{UP_VOTES} 個以上）→ 抱 2 倍",
-            "down": f"4 個趨勢指標{f'只剩 {n} 個' if n else '沒有一個'}往上（{DOWN_VOTES} 個以下）→ 抱 1 倍就好",
-            "mid": "4 個趨勢指標剛好一半往上：看不出方向，照原本的不動（剛開始的話先抱 1 倍）",
-            "nodata": "趨勢的資料還沒到齊，先抱 1 倍，下一個交易日再看",
-            "add": "領到的股息存夠多了（手續費不到 2%），拿去加買"}.get(why, "")
-
-
+# ---------------- 成本 ----------------
 def fee(amount, cfg):
     return round(amount * cfg["fee_pct"] + cfg["fee_usd"], 2)
 
@@ -289,88 +296,62 @@ def usd(v, sign=False, cents=True):
     return ("+" if v > 0 else "") * bool(sign) + ("-" if v < 0 else "") + text
 
 
-# ---------------- 一個帳戶（真的那一個，和陪著比的兩個假帳戶，規則都一樣）----------------
-def new_account(D):
-    return {"cash": float(START_CASH), "lots": [], "style": "", "lean": 0, "week": "", "start": D}
+# ---------------- 白話 ----------------
+def guard_text(g, short=False):
+    """大盤保險現在看到什麼"""
+    if not g:
+        return "還不知道 S&P 500 的平均"
+    gap = g["close"] / g["avg"] - 1
+    return ("S&P 500 " if short else f"S&P 500 {mmdd(g['date'])} 收 {g['close']:,.0f}，") + f"比最近 {GUARD_AVG} 天的平均{'低' if g['below'] else '高'} {abs(gap) * 100:.1f}%"
 
 
-def shares_of(a):
-    return sum(x["shares"] for x in a["lots"])
+def rank_text(rank, n):
+    return f"第 {rank} 名（共 {n} 家）" if rank else "已經不在名單裡"
 
 
-def account_value(a, price, cfg):
-    """現金＋現在賣掉拿得回來的錢；price = {代號: 價格}"""
-    s = sell_result(shares_of(a), price[a["lots"][0]["code"]], cfg)["net"] if a["lots"] else 0.0
-    return round(a["cash"] + max(s, 0.0), 2)
-
-
-def want(a, style, D, t):
-    """今天要抱哪一支 → (代號, 為什麼)。趨勢 2 倍：每週只看一次；剛換玩法、還沒看過也會看"""
-    if style != "trend":
-        a.update(style="hold", lean=1)
-        return ONE, "hold"
-    wk = week_id(week_monday(to_date(D)))
-    if a["style"] == "trend" and a["lean"] and a["week"] == wk:
-        return (TWO if a["lean"] == 2 else ONE), "wait"
-    if t is None:                                            # 趨勢資料還沒到齊：先照原本的（剛開始就先抱 1 倍），明天再看
-        return (TWO if a["lean"] == 2 else ONE), "nodata"
-    why = "up" if t["votes"] >= UP_VOTES else "down" if t["votes"] <= DOWN_VOTES else "mid"
-    lean = {"up": 2, "down": 1}.get(why) or (a["lean"] if a["style"] == "trend" else 0) or 1
-    a.update(style="trend", week=wk, lean=lean)
-    return (TWO if lean == 2 else ONE), why
-
-
-def buy(a, code, price, cfg, info):
-    """用全部的現金買；info = 日期、時間那些要一起記的。買不起 1 股回傳 None"""
-    p = plan_buy(a["cash"], price, cfg)
-    if not p:
-        return None
-    lot = dict(info, code=code, name=NAMES[code], price=round(price, 4), dividend=0.0, divs=[], splits=[], **p)
-    a["cash"] = round(a["cash"] - p["cost"], 2)
-    a["lots"].append(lot)
-    return lot
-
-
-def sell_all(a, price, cfg, info):
-    """全部賣掉（分好幾次買的，每一次各算一筆；手續費只收一次，照股數分）"""
-    lots, a["lots"] = a["lots"], []
-    all_ = sum(x["shares"] for x in lots)
-    r, out = sell_result(all_, price, cfg), []
-    for x in lots:
-        k = x["shares"] / all_
-        net = round(r["net"] * k, 2)
-        out.append(dict(x, sell_price=round(price, 4), sell_px=r["px"], sell_amount=round(r["amount"] * k, 2), sell_fee=round(r["fee"] * k, 2),
-                        tax=round(r["tax"] * k, 2), net=net, pnl=round(net + x["dividend"] - x["cost"], 2),
-                        pnl_pct=(net + x["dividend"]) / x["cost"] - 1, **{"sell_" + q if q in ("date", "at", "est") else q: v for q, v in info.items()}))
-    a["cash"] = round(a["cash"] + r["net"], 2)
+def why_lines(x):
+    """為什麼挑它（x = 買的時候記下來的那幾個數字）"""
+    out = [f"過去半年漲 {x['half'] * 100:.0f}%，在 {x['n']} 家大公司裡排第 {x['rank']}"]
+    part = [f"{n}{'漲' if x[k] >= 0 else '跌'} {abs(x[k]) * 100:.0f}%" for k, n in (("m1", "最近一個月"), ("m3", "最近三個月")) if x.get(k) is not None]
+    if part:
+        out.append("、".join(part))
+    if x.get("off") is not None:
+        out.append("正在一年來的最高點" if x["off"] < 0.005 else f"離一年來的最高點還差 {x['off'] * 100:.0f}%")
     return out
 
 
+def sold_text(why, rank, n):
+    if why == "gone":
+        return f"已經 {GONE_DAYS} 個交易日沒有股價（可能被買走或下市），用最後的價格結算"
+    if why == "broke":
+        return f"基金剩不到 {BROKE_BELOW} 美元，這一輪結束，全部賣掉"
+    return f"抱滿 {MIN_HOLD} 個交易日以後，" + (f"過去半年的漲幅掉到{rank_text(rank, n)}，在後面一半" if rank else f"不能再排名了（離開名單，或股價不到 {MIN_PRICE} 美元）")
+
+
+# ---------------- 存檔 ----------------
 def new_state(now):
-    """從下一個還沒開始看的交易日開始（今天美東 10:30 以前更新的話，今天就會買）"""
+    """從下一個還沒開始看的交易日開始（今天美東 10:30 以前更新的話，今天就會看）"""
     et = et_time(now)
     D = ymd(et.date())
-    if is_open(D) and et.hour * 60 + et.minute >= close_at(D) - CLOSE_LEFT:
-        last = D                                             # 今天已經來不及了
-    else:
-        last = step_day(D, -1)
-    return dict(new_account(step_day(last, 1)), v=1, round=1, created=ymd(now.date()), last_day=last, no=0, trades=[], paid=[],
-                stage=0, best_stage=0, peak=float(START_CASH), goal_done="", rounds=[{"round": 1, "start": step_day(last, 1), "end": ""}],
-                value_hist=[], look=None, last_trade=None, reports={}, paper={s["key"]: new_account(step_day(last, 1)) for s in STYLES})
+    late = is_open(D) and et.hour * 60 + et.minute >= close_at(D) - CLOSE_LEFT      # 今天已經來不及了
+    last = D if late else step_day(D, -1)
+    start = step_day(last, 1)
+    return {"v": 2, "round": 1, "cash": float(START_CASH), "lots": [], "trades": [], "paid": [], "no": 0, "created": ymd(now.date()),
+            "start": start, "last_day": last, "stage": 0, "best_stage": 0, "peak": float(START_CASH), "goal_done": "",
+            "rounds": [{"round": 1, "start": start, "end": ""}], "value_hist": [], "last_trade": None, "reports": {}, "blocked": False}
 
 
 def blank_view(now=None):
-    v = new_state(now or now_tw())
-    return add_info(v, dict(DEFAULT_CFG))
-
-
-def add_info(v, cfg):
-    v.update(_line="us", _style=cfg["style"], _cfg=dict(cfg))
-    return v
+    return dict(new_state(now or now_tw()), _line="us")
 
 
 def bag(st):
     return list((st or {}).get("lots") or [])
+
+
+def last_known(a, k, back=6):
+    """第 k 天的收盤價；那天空著就往前找幾天"""
+    return next((a[i] for i in range(k, max(k - back, -1), -1) if a[i]), None) if k >= 0 else None
 
 
 class UsFund:
@@ -380,30 +361,39 @@ class UsFund:
         self.dir = Path(folder)
         self.cfg_func = cfg or (lambda: dict(DEFAULT_CFG))
         self.lock = threading.RLock()
+        self.why = "new"                                     # 為什麼從頭開始：new 第一次玩、stocks 從 v1.45.0 的 ETF 版換過來、broken 存檔壞掉
         st = _read_json(self.dir / "state.json")
-        self.state = st if isinstance(st, dict) and st.get("v") == 1 else None
+        self.state = st if isinstance(st, dict) and st.get("v") == 2 else None
+        if isinstance(st, dict) and st.get("v") == 1:        # v1.45.0 買的是 ETF：使用者說只能買個股 → 舊的收起來，從 1,000 美元重新開始
+            self.archive("etf", st)
+            self.why = "stocks"
         mk = _read_json(self.dir / "market.json")
-        good = isinstance(mk, dict) and isinstance(mk.get("data"), dict) and isinstance(mk.get("tries"), dict) and all(
-            isinstance(x, dict) and isinstance(x.get("bar"), dict) and isinstance(x.get("days"), list) for x in mk["data"].values())
-        self.mk = mk if good else {"data": {}, "tries": {}}  # 壞掉的話重抓就好
+        good = isinstance(mk, dict) and mk.get("v") == 2 and all(isinstance(mk.get(k), t) for k, t in (("days", list), ("px", dict), ("ev", dict), ("tries", dict)))
+        self.mk = mk if good else {"v": 2, "days": [], "px": {}, "ev": {}, "tries": {}, "upto": ""}      # 壞掉的話重抓就好
         self.mk_dirty = False
-        self.hours, self.now_cache = {}, None                # 這一次 run 裡問過的，不用再問一次
-        self.quote = {}                                      # 最新問到的價格（只放在記憶體，資產總覽用）
+        self.hours, self.bars = {}, {}                       # 這一次 run 裡問過的，不用再問一次
+        self.quote, self.cuts = {}, {}                       # 最新問到的價格（只放在記憶體，資產總覽用）；(代號, 哪一天) → (分割比例, 什麼時候問的)
         self.view = None
         try:
             self.refresh_view()
         except Exception as err:                             # 存檔看不懂：收到 archive/ 重新開始，不能讓寵物打不開
             print("[美股支線] 存檔壞掉了，收起來重新開始：", type(err).__name__, err)
             self.archive("broken")
-            self.state = self.view = None
+            self.state, self.view, self.why = None, None, "broken"
 
     def cfg(self):
         c = dict(DEFAULT_CFG)
         c.update({k: v for k, v in (self.cfg_func() or {}).items() if v is not None})
-        c["style"] = c["style"] if c["style"] in STYLE else DEFAULT_STYLE
+        c["slots"] = c["slots"] if c["slots"] in (1, 2, 3) else SLOTS
         return c
 
-    # ---------- 存檔 ----------
+    def archive(self, tag, st=None):
+        """存檔複製一份到 archive/（不會刪掉）"""
+        try:
+            _write_json(self.dir / "archive" / f"state-{tag}.json", st or self.state)
+        except OSError as err:
+            print("[美股支線] 封存舊存檔失敗：", err)
+
     def save(self):
         if self.state is not None:
             _write_json(self.dir / "state.json", self.state)
@@ -413,17 +403,11 @@ class UsFund:
         self.refresh_view()
 
     def refresh_view(self):
-        v = add_info(copy.deepcopy(self.state), self.cfg()) if self.state else None
+        v = dict(copy.deepcopy(self.state), _line="us") if self.state else None
         if v:
             v["_total"] = self.overview(v)["total"]          # 手機通知用的總資產
+            v["_blocked"] = bool(self.blocked())
         self.view = v
-
-    def archive(self, tag):
-        """現在的存檔複製一份到 archive/（不會刪掉）"""
-        try:
-            _write_json(self.dir / "archive" / f"state-{tag}.json", self.state)
-        except OSError as err:
-            print("[美股支線] 封存舊存檔失敗：", err)
 
     def restart(self, now=None):
         """歸零重新開始（舊的紀錄搬到 archive/，不會刪掉）。背景正在做事時回傳 False"""
@@ -452,18 +436,9 @@ class UsFund:
         if self.mk["tries"].pop(key, None):
             self.mk_dirty = True
 
-    def closes(self, code, before=None):
-        """每天的收盤價（舊 → 新）；before = 只要這一天以前的"""
-        bar = (self.mk["data"].get(code) or {}).get("bar") or {}
-        return [bar[D][3] for D in sorted(bar) if before is None or D < before]
-
-    def close(self, code, D):
-        return (((self.mk["data"].get(code) or {}).get("bar") or {}).get(D) or [None] * 4)[3]
-
-    def stale(self, now):
-        """最新一個收盤的日子，三支的收盤價到齊了沒"""
-        E = last_done(now)
-        return any(self.close(c, E) is None for c in (INDEX, ONE, TWO))
+    def fresh(self, now):
+        """最新一個收盤的日子，全部股票的收盤價抓過了沒"""
+        return (self.mk.get("upto") or "") >= last_done(now)
 
     def todo(self, now):
         """還沒做的交易日裡最早的一天，現在能不能做 → (日期, "past" 補做／"live" 用現在的價格)；沒有就是 (None, "")"""
@@ -477,26 +452,26 @@ class UsFund:
 
     def due(self, now=None):
         now = now or now_tw()
-        if self.state is None or (self.stale(now) and self.can_try("daily", now)):
+        if not stock_list():                                 # 名單檔不見了：什麼都不做，等更新補回來
+            return False
+        if self.state is None or (not self.fresh(now) and self.can_try("daily", now)):
             return True
         D, how = self.todo(now)
         if how == "past":
-            return self.known(D) and self.can_try("hours", now)
-        return how == "live" and self.can_try("live", now) or bool(self.pending_weeks(now))
+            return D <= (self.mk.get("upto") or "") and self.can_try("past", now)
+        return how == "live" and self.can_try("live", now) and len(self.mk["days"]) >= NEED or bool(self.pending_weeks(now))
 
     def run(self, now=None):
         now = now or now_tw()
         with self.lock:
-            ev, self.hours, self.now_cache = [], {}, None
+            ev, self.hours, self.bars = [], {}, {}
             if self.state is None:
                 self.state = new_state(now)
-                ev.append({"type": "open", "first": self.state["start"]})
-            before = json.dumps(self.state, sort_keys=True, default=str)
+                ev.append({"type": "open", "first": self.state["start"], "why": self.why})
             self.update(now)
             ev += self.advance(now)
             ev += self.weekly(now)
-            if ev or self.mk_dirty or not (self.dir / "state.json").exists() or json.dumps(self.state, sort_keys=True, default=str) != before:
-                self.save()
+            self.save()
             return ev
 
     def next_time(self, now=None):
@@ -514,86 +489,339 @@ class UsFund:
                 if i == len(HOSTS) - 1:
                     raise
 
-    @staticmethod
-    def safe(code):
-        return code.replace("^", "%5E")
+    def ask_many(self, url, codes, parse, **kw):
+        """好幾百支分成一次 20 支問，中間休息一下"""
+        out = {}
+        for i in range(0, len(codes), MANY):
+            if i:
+                SLEEP(GAP_SEC)
+            try:
+                out.update(parse(self.ask(url, codes=",".join(yahoo(c) for c in codes[i:i + MANY]), **kw)))
+            except Exception as err:
+                if getattr(err, "code", 0) != 404:           # 404 = 這一批全部都下市了，Yahoo 沒有資料（不是斷線）
+                    raise
+        return out
 
     def update(self, now):
-        """每天收盤以後抓一次：S&P 500 指數和兩支 ETF 兩年的每日股價、配息、分割"""
-        if not self.stale(now) or not self.can_try("daily", now):
+        """每天收盤以後抓一次全部股票的收盤價：平常只抓最近 5 天，第一次、或電腦關很久就抓兩年"""
+        if self.fresh(now) or not self.can_try("daily", now):
             return
-        E = last_done(now)
+        E, mk, held, redo = last_done(now), self.mk, {x["code"] for x in self.state["lots"]}, []
+        codes, closes = [INDEX] + sorted(set(stock_list()) | held), lambda js: parse_closes(js, now)
+        near = bool(mk.get("upto")) and (to_date(E) - to_date(mk["upto"])).days <= 4       # 只差幾天：抓 5 天就接得起來，還有重疊的日子可以核對
         try:
-            got = {c: parse_daily(self.ask(DAILY_URL, code=self.safe(c)), now) for c in (INDEX, ONE, TWO)}
+            idx = self.ask_many(NOW_URL, [INDEX], parse_now).get(INDEX) or {}
+            if (idx.get("date") or "") < E:                  # 指數那天沒有開盤（臨時休市）、或還沒更新：先不用問全部的股票
+                self.note_try("daily", now)
+                return
+            SLEEP(GAP_SEC)
+            got = self.ask_many(CLOSE_URL, codes, closes, span="5d" if near else "2y")
+            if near:                                         # 跟存的對一下：分割以後，Yahoo 會把以前的價格全部換算 → 那幾支整個重抓；新加進名單的也是
+                old = {D: i for i, D in enumerate(mk["days"])}
+                for c in codes:
+                    a, b = mk["px"].get(c) or [], got.get(c) or {}
+                    if b and (len(a) - a.count(None) < THIN or any(D in old and a[old[D]] and abs(v / a[old[D]] - 1) > 0.02 for D, v in b.items())):
+                        redo.append(c)
+                if redo:
+                    SLEEP(GAP_SEC)
+                    got.update(self.ask_many(CLOSE_URL, redo, closes, span="2y"))
+            miss = sum(E in x for x in got.values()) < len(got) / 2
+            shut = miss and idx["date"] > E and not self.traded(E)    # 後面的日子都有了、就是沒有那一天 = 臨時休市（例如國喪）
+            if miss and not shut:                            # 有開盤，只是 Yahoo 最新一天先空著：用報價補上
+                SLEEP(GAP_SEC)
+                for c, x in self.ask_many(NOW_URL, codes, parse_now).items():
+                    v = x["price"] if x["date"] == E else x["prev"] if x["date"] > E and step_day(x["date"], -1) == E else None
+                    if v and c in got:
+                        got[c].setdefault(E, round(float(v), 4))
+            ev = self.events(now, set(redo) & held if near else held)
         except Exception as err:
-            print("[美股支線] 每日股價讀取失敗：", err)
+            print("[美股支線] 每日收盤價讀取失敗：", err)
             self.note_try("daily", now)
             return
-        if all(got[c]["bar"] for c in got):                  # 看不懂或空的就不要換掉舊的
-            for c in got:                                    # 前幾天 Yahoo 空著、我們用報價補過的，留著
-                was = (self.mk["data"].get(c) or {}).get("bar") or {}
-                got[c]["bar"].update({D: was[D] for D in got[c]["days"][-10:] if D not in got[c]["bar"] and D in was})
-            self.mk["data"], self.mk_dirty = got, True
-            self.rebase()
-        if self.stale(now):                                  # Yahoo 有時候最新一天先空著：用現在的報價補上
-            q = self.prices(now) or {}
-            for c in (INDEX, ONE, TWO):
-                x, bar = q.get(c), (self.mk["data"].get(c) or {}).get("bar")
-                if not x or bar is None or bar.get(E):
-                    continue
-                v = x["price"] if x["date"] == E else x["prev"] if x["date"] > E and step_day(x["date"], -1) == E else None
-                if v:
-                    bar[E] = [round(float(v), 4)] * 4
-                    self.mk_dirty = True
-        if self.stale(now):
-            self.note_try("daily", now)
-        else:
+        self.merge(got, redo, ev)
+        if shut or sum(E in x for x in got.values()) >= len(got) / 2:
+            self.mk["upto"] = E
             self.went_ok("daily")
+        else:                                                # 大部分還是沒有最新那一天：等一下再抓
+            self.note_try("daily", now)
+        self.mk_dirty = True
 
-    def prices(self, now):
-        """現在的價格（S&P 500 和兩支 ETF 一次問完）；連不到回傳 None"""
-        if self.now_cache is None:
+    def traded(self, D):
+        """D 那天美股有沒有開盤：指數的每日圖裡有沒有那一天（收盤價還空著也算有）"""
+        r = _result(self.ask(DAILY_URL, code=yahoo(INDEX), span="5d"))
+        return D in {us_day(t) for t in r.get("timestamp") or []}
+
+    def merge(self, got, redo, ev):
+        """{代號: {日期: 收盤}} 併進存檔：每一支都對齊同一排日期（redo = 整段重抓的，舊的不要）；手上的股票照分割換算股數"""
+        mk = self.mk
+        days = sorted(set(mk["days"]).union(*(x for x in got.values())))[-KEEP_DAYS:]
+        old, new, px = {D: i for i, D in enumerate(mk["days"])}, {D: i for i, D in enumerate(days)}, {}
+        was = [old.get(D, -1) for D in days]                 # 每一天在舊的日期表裡是第幾個
+        for c in {INDEX, *stock_list(), *(x["code"] for x in self.state["lots"])}:
+            a = None if c in redo else mk["px"].get(c)
+            px[c] = [a[i] if i >= 0 else None for i in was] if a else [None] * len(days)
+            for D, v in (got.get(c) or {}).items():
+                if D in new:
+                    px[c][new[D]] = v
+        self.mk = dict(mk, days=days, px=px, ev=ev)
+        self.mk_dirty = True
+        self.rebase()
+
+    def events(self, now, must):
+        """手上的（和剛賣掉的）股票：配息、分割。must = 以前的價格剛被換算過的，一定要問到分割比例，不然股數會對不上（問不到就丟出錯誤，等一下整個重來）"""
+        codes = {x["code"] for x in self.state["lots"]} | {t["code"] for t in self.state["trades"][-4:]
+                                                            if (et_time(now).date() - to_date(t["sell_date"])).days <= 10}
+        ev = {c: x for c, x in self.mk["ev"].items() if c in codes}
+        for c in sorted(codes):
             try:
-                self.now_cache = parse_now(self.ask(NOW_URL, codes=",".join(self.safe(c) for c in (INDEX, ONE, TWO))))
+                d = self.daily(c, "1y")
+                ev[c] = {"div": d["div"], "split": d["split"]}
             except Exception as err:
-                print("[美股支線] 即時股價讀取失敗：", err)
-                self.now_cache = {}
-            for c, x in self.now_cache.items():
-                self.quote[c] = x
-        return self.now_cache or None
+                if c in must and getattr(err, "code", 0) != 404:      # 404 = 已經下市，Yahoo 沒有這支了
+                    raise
+                print("[美股支線] 配息和分割讀取失敗：", err)
+        return ev
 
-    def at_1030(self, code, D, now):
-        """以前某一天美東 10:30 的價格：每小時的資料（Yahoo 留兩年）；沒有的話用開盤價和當天均價估算"""
+    def daily(self, code, span):
+        if code not in self.bars:
+            self.bars[code] = parse_daily(self.ask(DAILY_URL, code=yahoo(code), span=span))
+        return self.bars[code]
+
+    def rebase(self):
+        """分割以後，Yahoo 會把以前的價格全部換成新的算法：手上的股數和買進價也要跟著換"""
+        for x in self.state["lots"]:
+            for D, k in sorted((self.mk["ev"].get(x["code"]) or {}).get("split", {}).items()):
+                if D > x["date"] and D not in x["splits"]:
+                    x["shares"] = round(x["shares"] * k, 4)
+                    for q in ("price", "px", "last"):
+                        x[q] = x[q] / k
+                    x["splits"].append(D)
+
+    def past_price(self, code, D, now):
+        """以前某一天美東 10:30 的價格：每小時的資料（Yahoo 留兩年）；沒有的話用開盤價和當天均價估算；再沒有就用收盤價"""
+        days = (et_time(now).date() - to_date(D)).days
+        span = next((s for n, s in ((4, "5d"), (27, "1mo"), (85, "3mo"), (360, "1y")) if days <= n), "2y")
         if code not in self.hours:
-            days = (et_time(now).date() - to_date(D)).days
-            span = next((s for n, s in ((4, "5d"), (27, "1mo"), (85, "3mo"), (360, "1y")) if days <= n), "2y")
             try:
-                self.hours[code] = parse_hours(self.ask(HOUR_URL, code=self.safe(code), span=span))
+                self.hours[code] = parse_hours(self.ask(HOUR_URL, code=yahoo(code), span=span))
             except Exception as err:
                 print("[美股支線] 以前的股價讀取失敗：", err)
                 self.hours[code] = {}
         if self.hours[code].get(D):
             return self.hours[code][D]
-        bar = ((self.mk["data"].get(code) or {}).get("bar") or {}).get(D)
-        return (bar[0] + (bar[1] + bar[2] + bar[3]) / 3) / 2 if bar else None
+        try:
+            b = self.daily(code, "1y")["bar"].get(D)
+        except Exception as err:
+            print("[美股支線] 以前的股價讀取失敗：", err)
+            b = None
+        return (b[0] + (b[1] + b[2] + b[3]) / 3) / 2 if b else self.close(code, D)
+
+    # ---------- 排名、大盤保險 ----------
+    def close(self, code, D):
+        mk = self.mk                                         # 背景更新是整個換新的：先拿好同一份，畫面同時在看也不會對錯天
+        a, i = mk["px"].get(code), bisect.bisect_left(mk["days"], D)
+        return a[i] if a and i < len(a) and mk["days"][i] == D else None
+
+    def before(self, D=None, mk=None):
+        """D 那天早上看得到的最後一天，在日期表裡是第幾個；D = None → 最新"""
+        days = (mk or self.mk)["days"]
+        return (bisect.bisect_left(days, D) if D else len(days)) - 1
+
+    def ranking(self, D=None):
+        """D 那天早上的排名（只用前一天以前的收盤價）→ [(過去半年漲幅, 代號, 最新收盤)]，漲最多的在前面。只排名單裡的公司"""
+        mk = self.mk
+        k, px, out = self.before(D, mk), mk["px"], []
+        if k < NEED - 1:
+            return out
+        for c in stock_list():
+            a = px.get(c)
+            if not a:
+                continue
+            new, old = last_known(a, k), last_known(a, k - LOOK)
+            if new and old and new >= MIN_PRICE and any(a[:k - NEED + 2]):
+                out.append((new / old - 1, c, new))
+        return sorted(out, key=lambda x: (-x[0], x[1]))
+
+    def facts(self, code, R, D=None):
+        """選股卡、排名表要寫的數字"""
+        a, k = self.mk["px"][code], self.before(D)
+        i = next(j for j, x in enumerate(R) if x[1] == code)
+        new, top = R[i][2], max(v for v in a[max(k - 251, 0):k + 1] if v)
+        chg = lambda n: (new / last_known(a, k - n) - 1) if last_known(a, k - n) else None
+        return {"rank": i + 1, "n": len(R), "half": R[i][0], "m1": chg(21), "m3": chg(63), "off": 1 - new / top}
+
+    def guard(self, D=None):
+        """大盤保險：D 那天早上知道的 S&P 500 跟最近 200 天平均比 → {"date", "close", "avg", "below"}；資料不夠 = {}"""
+        mk = self.mk
+        k, a = self.before(D, mk), mk["px"].get(INDEX) or []
+        c = [(v, i) for i, v in enumerate(a[:k + 1]) if v][-GUARD_AVG:]
+        if len(c) < GUARD_AVG:
+            return {}
+        avg = sum(v for v, _ in c) / GUARD_AVG
+        return {"date": mk["days"][c[-1][1]], "close": c[-1][0], "avg": round(avg, 2), "below": c[-1][0] < avg}
+
+    def blocked(self, D=None):
+        """大盤保險現在擋著嗎 → 看到什麼（沒擋 = 空的）"""
+        g = self.guard(D) if self.cfg()["guard"] else {}
+        return g if g.get("below") else {}
 
     # ---------- 交易 ----------
-    def rebase(self):
-        """ETF 分割以後，Yahoo 會把以前的價格全部換成新的算法：手上的股數和買進價也要跟著換"""
-        accs = [self.state] + list(self.state["paper"].values())
-        for a in accs:
-            for x in a["lots"]:
-                for D, k in sorted(((self.mk["data"].get(x["code"]) or {}).get("split") or {}).items()):
-                    if D > x["date"] and D not in x["splits"]:
-                        x["shares"] = round(x["shares"] * k, 4)
-                        x["price"], x["px"] = x["price"] / k, x["px"] / k
-                        x["splits"].append(D)
+    def advance(self, now):
+        """一天一天往前做；電腦沒開的日子用那天美東 10:30 的價格補做，今天的用現在的價格"""
+        st, ev = self.state, []
+        while stock_list():
+            D, how = self.todo(now)
+            if not how or not self.can_try(how, now):
+                return ev
+            if how == "past" and D > (self.mk.get("upto") or ""):
+                return ev
+            if how == "past" and (D not in self.mk["days"] or self.before(D) < NEED - 1):      # 那天沒有開盤（臨時休市），或電腦關了好幾個月、太久以前的排不出名次：跳過
+                if D in self.mk["days"] or D < self.mk["days"][0]:
+                    for x in st["lots"]:                     # 太久以前的也算抱了一天
+                        x["held"] += 1
+                st["last_day"] = D
+                continue
+            got = self.day(D, now, how == "live")
+            if got is None:                                  # 連不到、今天其實沒開盤、資料還沒到齊：等一下再看
+                self.note_try(how, now)
+                return ev
+            self.went_ok(how)
+            ev += got
+            st["last_day"] = D
+        return ev
 
-    def dividends(self, a, D):
+    def split_on(self, code, D):
+        """D 那天是不是剛好分割 → 1 股變幾股（不是 = 1）。同一支 10 分鐘內不重複問"""
+        k, t = self.cuts.get((code, D)) or (1, 0)
+        if k == 1 and not 0 <= now_tw().timestamp() - t < 600:
+            k = parse_daily(self.ask(DAILY_URL, code=yahoo(code), span="5d"))["split"].get(D, 1)
+            self.cuts[code, D] = k, now_tw().timestamp()
+        return k
+
+    def quotes(self, codes, lots):
+        """問現在的價格，記下來給資產總覽用 → ({代號: 報價}, 手上今天剛好分割的那幾支)。
+        分割當天，報價已經是新的、存的收盤價和股數還是舊的（收盤後才一起換）：先照舊的算法寫，總資產才不會突然少一大半"""
+        q, cut = self.ask_many(NOW_URL, codes, parse_now) if codes else {}, set()
+        for x in lots:
+            v, a = q.get(x["code"]), self.mk["px"].get(x["code"]) or []
+            if v and abs(v["price"] / (last_known(a, len(a) - 1) or x["last"]) - 1) > JUMP:
+                k = self.split_on(x["code"], v["date"])
+                if k != 1:
+                    v.update(price=v["price"] * k, prev=None)
+                    cut.add(x["code"])
+        self.quote.update(q)
+        return q, cut
+
+    def day(self, D, now, live):
+        """做完一個交易日：該賣的賣、空位補滿、記下總資產。None = 現在還做不了"""
+        st, cfg, R = self.state, self.cfg(), self.ranking(D)
+        n = len(R)
+        if n < ENOUGH:
+            return None
+        lots, pos, block, k = st["lots"], {c: i + 1 for i, (_, c, _) in enumerate(R)}, self.blocked(D), self.before(D)
+        seen = lambda x, back=6: last_known(self.mk["px"].get(x["code"]) or [], k, back)
+        last = lambda x: seen(x) or x["last"]
+        gone = [x for x in lots if x["gone"] + 1 >= GONE_DAYS and not seen(x, GONE_DAYS)]
+        out = [x for x in lots if x not in gone and x["held"] + 1 >= MIN_HOLD and seen(x) and pos.get(x["code"], n + 1) / n > KEEP]      # 沒有股價的先不賣，等它回來或結算
+        empty = cfg["slots"] - len(lots) + len(out) + len(gone)
+        wish, best = [], []
+        if empty > 0:                                        # 先用昨天的收盤價挑出買得起的，一次問 20 支才夠
+            room = (st["cash"] + sum(x["shares"] * last(x) for x in out + gone)) / empty
+            best = [c for _, c, p in R if p <= room * 1.1 and c not in {x["code"] for x in lots}][:MANY - len(lots)]
+            wish = [] if block else best
+        if live:
+            try:
+                q, cut = self.quotes([x["code"] for x in lots] + wish, lots)
+            except Exception as err:
+                print("[美股支線] 即時股價讀取失敗：", err)
+                return None
+            px = {c: x["price"] for c, x in q.items() if x["date"] == D}
+            if cut or not px and (lots or wish):             # 手上的今天剛好分割：收盤後股數換算好再補做；沒有今天的價格 = 今天沒開盤
+                return None
+            price = lambda c: px.get(c)
+        else:
+            price = lambda c: self.past_price(c, D, now)
+        at = now.strftime("%Y%m%d %H:%M") if live else tw_time(D).strftime("%Y%m%d %H:%M")
+        self.final_marks(D)
+        ev, sold, bought, divs = [], [], [], self.dividends(D)
+        for x in lots:
+            has = (x["code"] in px) if live else self.close(x["code"], D)
+            x["held"], x["gone"] = x["held"] + 1, 0 if has else x["gone"] + 1
+        before = self.worth(lambda x: (px.get(x["code"]) if live else self.close(x["code"], D)) or last(x))
+        for x in gone + out:
+            p = x["last"] if x in gone else price(x["code"])
+            if p:                                            # 剛好暫停交易、沒有價格：明天再賣
+                sold.append(self.sell(x, p, D, at, live, "gone" if x in gone else "rank", pos.get(x["code"], 0), n))
+        while wish and len(lots) < cfg["slots"] and (not lots or st["cash"] >= MIN_PART * (st["cash"] + sum(x["cost"] for x in lots))):
+            x = self.buy_next(wish, price, D, at, live, R)
+            if not x:
+                break
+            bought.append(x)
+        for x in lots:
+            x["last"] = (px.get(x["code"]) if live else self.close(x["code"], D)) or x["last"]
+        after = self.worth(lambda x: x["last"])
+        if divs:
+            st["paid"] = (st["paid"] + divs)[-200:]
+            ev.append({"type": "dividend", "list": divs, "net": sum(x["net"] for x in divs), "live": live, "date": D, "at": at})
+        if sold or bought:
+            e = {"type": "trade", "live": live, "date": D, "at": at, "sold": copy.deepcopy(sold), "bought": copy.deepcopy(bought), "before": before, "after": after,
+                 "cash": st["cash"], "own": len(lots), "guard": block or None}
+            st["last_trade"] = e
+            ev.append(e)
+        if block and len(lots) < cfg["slots"] and not st["blocked"]:      # 剛被大盤保險擋住：說一聲就好，不用天天說
+            ev.append({"type": "guard", "guard": block, "live": live, "date": D, "wish": best[:empty]})
+        st["blocked"] = bool(block)
+        return ev + self.mark(D, after, at, live)
+
+    def worth(self, price):
+        """現金＋手上每一支現在賣掉拿得回來的錢；price(那一支) → 價格"""
+        cfg = self.cfg()
+        return round(self.state["cash"] + sum(max(sell_result(x["shares"], price(x), cfg)["net"], 0.0) for x in self.state["lots"]), 2)
+
+    def buy_next(self, wish, price, D, at, live, R):
+        """照名次往下找：買得起、有價格、今天沒有突然大漲大跌的第一支"""
+        st, cfg = self.state, self.cfg()
+        room, have = st["cash"] / (cfg["slots"] - len(st["lots"])), {x["code"] for x in st["lots"]}
+        for c in wish:
+            p = None if c in have else price(c)
+            if not p or abs(p / (last_known(self.mk["px"][c], self.before(D)) or p) - 1) > JUMP:
+                continue
+            plan = plan_buy(room, p, cfg)
+            if not plan:
+                continue
+            st["no"] += 1
+            name, what = stock_list()[c]
+            x = dict(plan, code=c, name=name, what=what, price=round(p, 4), date=D, at=at, est=not live, held=0, gone=0, last=p, dividend=0.0, divs=[], splits=[],
+                     round=st["round"], no=st["no"], why=self.facts(c, R, D))
+            if not live:                                     # 補做：以前的價格已經照後來的分割換算過，那些分割不能再算一次；後來的配息也一起記下來
+                try:
+                    d = self.daily(c, "1y")
+                    x["splits"] = [X for X in d["split"] if X > D]
+                    self.mk = dict(self.mk, ev=dict(self.mk["ev"], **{c: {"div": d["div"], "split": d["split"]}}))
+                    self.mk_dirty = True
+                except Exception as err:
+                    print("[美股支線] 配息和分割讀取失敗：", err)
+            st["cash"] = round(st["cash"] - plan["cost"], 2)
+            st["lots"].append(x)
+            return x
+        return None
+
+    def sell(self, x, p, D, at, live, why, rank, n):
+        st = self.state
+        r = sell_result(x["shares"], p, self.cfg())
+        st["no"] += 1
+        t = dict(x, sell_date=D, sell_at=at, sell_est=not live, sell_price=round(p, 4), sell_px=r["px"], sell_amount=r["amount"], sell_fee=r["fee"], tax=r["tax"], net=r["net"],
+                 pnl=round(r["net"] + x["dividend"] - x["cost"], 2), pnl_pct=(r["net"] + x["dividend"]) / x["cost"] - 1, sold=st["no"], why_sold=sold_text(why, rank, n))
+        st["cash"] = round(st["cash"] + r["net"], 2)
+        st["lots"].remove(x)
+        st["trades"] = (st["trades"] + [t])[-KEEP_TRADES:]
+        return t
+
+    def dividends(self, D):
         """D 那天（含）以前除息、還沒算過的股息：扣 30% 稅以後變成現金；除息那天以前就買了才領得到"""
-        out = []
-        for x in a["lots"] + [t for t in a.get("trades", [])[-4:] if t["sell_date"] <= D]:
-            for X, per in sorted(((self.mk["data"].get(x["code"]) or {}).get("div") or {}).items()):
+        st, out = self.state, []
+        for x in st["lots"] + [t for t in st["trades"][-4:] if t["round"] == st["round"]]:
+            for X, per in sorted((self.mk["ev"].get(x["code"]) or {}).get("div", {}).items()):
                 if x["date"] < X <= min(D, x.get("sell_date") or D) and X not in x["divs"]:
                     net = round(x["shares"] * per * (1 - DIV_TAX), 2)
                     x["divs"].append(X)
@@ -601,110 +829,14 @@ class UsFund:
                     if x.get("sell_date"):                   # 剛賣掉才知道有配息：補進那一筆的賺賠
                         x["pnl"] = round(x["pnl"] + net, 2)
                         x["pnl_pct"] = (x["net"] + x["dividend"]) / x["cost"] - 1
-                    a["cash"] = round(a["cash"] + net, 2)
-                    out.append({"date": X, "code": x["code"], "shares": x["shares"], "per": per, "net": net})
+                    st["cash"] = round(st["cash"] + net, 2)
+                    out.append({"date": X, "code": x["code"], "name": x["name"], "shares": x["shares"], "per": per, "net": net})
         return out
 
-    def known(self, D):
-        """D 已經收盤：知道它有沒有開盤了嗎（每日資料裡有它，或已經有更晚的日子）"""
-        days = (self.mk["data"].get(INDEX) or {}).get("days") or []
-        return bool(days) and (D in days or days[-1] > D)
-
-    def advance(self, now):
-        """一天一天往前做；電腦沒開的日子用那天美東 10:30 的價格補做，今天的用現在的價格"""
-        st, ev = self.state, []
-        while True:
-            D, how = self.todo(now)
-            if not how:
-                return ev
-            if how == "live":
-                if not self.can_try("live", now):
-                    return ev
-                q = self.prices(now)
-                if not q or any(c not in q or q[c]["date"] != D or not self.sane(c, D, q[c]["price"]) for c in (ONE, TWO)):
-                    self.note_try("live", now)               # 連不到、今天其實沒開盤、資料怪怪的：等一下再看
-                    return ev
-                self.fill_prev(D, q)
-                px, at = {c: q[c]["price"] for c in (ONE, TWO)}, now.strftime("%Y%m%d %H:%M")
-                self.went_ok("live")
-            else:
-                if not self.known(D):
-                    return ev
-                if D not in self.mk["data"][INDEX]["days"]:  # 那天沒有開盤（臨時休市）
-                    st["last_day"] = D
-                    continue
-                if not self.can_try("hours", now):
-                    return ev
-                px, at = {c: self.at_1030(c, D, now) for c in (ONE, TWO)}, tw_time(D).strftime("%Y%m%d %H:%M")
-                if None in px.values():
-                    self.note_try("hours", now)
-                    return ev
-                self.went_ok("hours")
-            ev += self.day(D, px, at, how == "live")
-            st["last_day"] = D
-
-    def sane(self, code, D, price):
-        """跟最近的收盤價差太多：可能是分割，Yahoo 還沒換算好"""
-        c = self.closes(code, D)
-        return not c or abs(price / c[-1] - 1) <= MAX_GAP
-
-    def fill_prev(self, D, q):
-        """前一天的收盤價 Yahoo 還空著：用報價裡的「前一天收盤」補上，看趨勢才不會少一天"""
-        P = step_day(D, -1)
-        for c in (INDEX, ONE, TWO):
-            d = self.mk["data"].get(c) or {}
-            if P in (d.get("days") or []) and P not in d["bar"] and (q.get(c) or {}).get("prev"):
-                d["bar"][P] = [round(float(q[c]["prev"]), 4)] * 4
-                self.mk_dirty = True
-
-    def day(self, D, px, at, live):
-        """做完一個交易日：配息 → 看趨勢 → 要不要買賣 → 記下總資產"""
-        st, cfg = self.state, self.cfg()
-        self.final_marks(D)                                  # 前一天的總資產改用收盤價算
-        t = self.trend_at(D)
-        info, ev = {"date": D, "at": at, "est": not live}, []
-        for key, a in list(st["paper"].items()) + [("", st)]:
-            real = a is st
-            style = cfg["style"] if real else key
-            divs = self.dividends(a, D)
-            code, why = want(a, style, D, t)
-            have = a["lots"][0]["code"] if a["lots"] else ""
-            before, sold, lot, add = account_value(a, px, cfg), [], None, False
-            if have and have != code and plan_buy(sell_result(shares_of(a), px[have], cfg)["net"] + a["cash"], px[code], cfg):
-                sold = sell_all(a, px[have], cfg, info)
-            if not a["lots"]:
-                lot = buy(a, code, px[code], cfg, dict(info, why=why))
-            elif a["cash"] >= before * ADD_SHARE and cfg["fee_usd"] + a["cash"] * cfg["fee_pct"] <= a["cash"] * ADD_FEE:
-                lot, add = buy(a, code, px[code], cfg, dict(info, why="add")), True
-            if not real:
-                continue
-            for x in sold:
-                st["no"] += 1
-                x.update(sold=st["no"], round=st["round"], why_sold=why)
-            st["trades"] = (st["trades"] + sold)[-KEEP_TRADES:]
-            if lot:
-                st["no"] += 1
-                lot["no"] = st["no"]
-            if divs:
-                st["paid"] = (st["paid"] + divs)[-200:]
-                ev.append({"type": "dividend", "list": divs, "net": sum(x["net"] for x in divs), "live": live, "date": D, "at": at})
-            seen = dict(t, date=D, lean=a["lean"], why=why) if why in ("up", "down", "mid") else None
-            st["look"] = seen or st["look"]
-            now_v = account_value(a, px, cfg)
-            base = {"live": live, "date": D, "at": at, "before": before, "after": now_v, "cash": a["cash"], "why": why, "style": style, "look": seen}
-            if sold or lot:
-                e = dict(base, type="switch" if sold else "add" if add else "buy", sold=copy.deepcopy(sold), pos=copy.deepcopy(lot))
-                st["last_trade"] = e
-                ev.append(e)
-            elif seen:
-                ev.append(dict(base, type="look", pos=copy.deepcopy(a["lots"][0]) if a["lots"] else None))
-        ev += self.mark(D, account_value(st, px, cfg), 0)
-        return ev
-
-    def mark(self, D, value, final):
+    def mark(self, D, value, at, live):
         """記下 D 的總資產；蓋到下一階段、存到目標、賠光都在這裡看"""
         st, ev = self.state, []
-        st["value_hist"] = ([x for x in st["value_hist"] if x[0] != D] + [[D, value, final]])[-KEEP_HIST:]
+        st["value_hist"] = ([x for x in st["value_hist"] if x[0] != D] + [[D, value, 0 if live else 1]])[-KEEP_HIST:]
         st["peak"], st["stage"] = max(st["peak"], value), stage_of(value)
         if st["stage"] > st["best_stage"]:
             st["best_stage"] = st["stage"]
@@ -713,82 +845,81 @@ class UsFund:
             st["goal_done"] = D
             ev.append({"type": "goal", "value": value})
         if value < BROKE_BELOW:
+            for x in list(st["lots"]):                       # 手上的也賣掉，買賣紀錄才完整
+                self.sell(x, x["last"], D, at, live, "broke", 0, 0)
             st["rounds"][-1]["end"] = D
             st["round"] += 1
             st["rounds"].append({"round": st["round"], "start": D, "end": ""})
-            st.update(cash=float(START_CASH), lots=[], lean=0, week="", stage=0, best_stage=0)
+            st.update(cash=float(START_CASH), lots=[], stage=0, best_stage=0)
             st["value_hist"][-1] = [D, float(START_CASH), 1]
             ev.append({"type": "broke", "round": st["round"]})
         return ev
 
     def final_marks(self, D):
         """已經收盤的日子：總資產改用收盤價算（10:30 記的只是當時的價格）"""
-        st = self.state
-        h = st["value_hist"]
-        if h and not h[-1][2] and h[-1][0] < D:
-            code = st["lots"][0]["code"] if st["lots"] else ONE
-            c = self.close(code, h[-1][0])
-            if c or not st["lots"]:
-                h[-1] = [h[-1][0], account_value(st, {code: c}, self.cfg()), 1]
+        h = self.state["value_hist"]
+        if h and not h[-1][2] and h[-1][0] < D and h[-1][0] in self.mk["days"]:
+            for x in self.state["lots"]:
+                x["last"] = self.close(x["code"], h[-1][0]) or x["last"]
+            h[-1] = [h[-1][0], self.worth(lambda x: x["last"]), 1]
 
     # ---------- 資產總覽（畫面用，隨時可以問）----------
     def look(self):
-        """問 Yahoo 現在的價格（視窗打開的時候在背景問）→ 有沒有問到"""
-        self.now_cache = None
-        return bool(self.prices(now_tw()))
+        """問 Yahoo 手上每一支現在的價格（視窗打開的時候在背景問）→ 有沒有問到"""
+        lots = bag(self.view)
+        try:
+            return bool(self.quotes(sorted({x["code"] for x in lots}), lots)[0])
+        except Exception as err:
+            print("[美股支線] 即時股價讀取失敗：", err)
+            return False
 
-    def newest(self, code, lot):
-        """這支 ETF 最新知道的價格 → {"date" 美國日期, "at" 台灣時間, "price", "ref" 前一天收盤, "src"}"""
-        out = [(lot["date"], 0, lot["price"], None, lot["at"], "buy")]
-        bar = (self.mk["data"].get(code) or {}).get("bar") or {}
-        ds = sorted(bar)
-        if ds and ds[-1] >= lot["date"]:
-            out.append((ds[-1], close_at(ds[-1]) + 1, bar[ds[-1]][3], bar[ds[-2]][3] if len(ds) > 1 else None, "", "close"))
-        q = self.quote.get(code)
+    def newest(self, x):
+        """手上這支最新知道的價格 → {"date" 美國日期, "at" 台灣時間, "price", "ref" 前一天收盤, "src"}"""
+        out, mk = [(x["date"], 0, x["price"], None, x["at"], "buy")], self.mk
+        a, days = mk["px"].get(x["code"]) or [], mk["days"]
+        k = next((i for i in range(len(a) - 1, -1, -1) if a[i]), None)
+        if k is not None and days[k] >= x["date"]:
+            out.append((days[k], close_at(days[k]) + 1, a[k], last_known(a, k - 1), "", "close"))
+        q = self.quote.get(x["code"])
         if q:
-            out.append((q["date"], q["mins"], q["price"], q["prev"], q["at"], "close" if q["mins"] >= close_at(q["date"]) else "live"))
-        D, _, price, ref, at, src = max(out, key=lambda x: x[:2])
+            ref = q["prev"] or last_known(a, bisect.bisect_left(days, q["date"]) - 1)
+            out.append((q["date"], q["mins"], q["price"], ref, q["at"], "close" if q["mins"] >= close_at(q["date"]) else "live"))
+        D, _, price, ref, at, src = max(out, key=lambda v: v[:2])
         return {"date": D, "price": price, "ref": ref, "at": at, "src": src}
 
     def overview(self, v=None, now=None):
         """總資產 = 現金 + 股票現值（現在賣掉拿得回多少，已經扣掉手續費和規費）"""
         now, cfg = now or now_tw(), self.cfg()
         v = v or self.view or blank_view(now)
-        lots, cash = bag(v), float(v["cash"])
+        cash, first = float(v["cash"]), v["rounds"][-1]["start"]
         o = {"cash": cash, "stock": 0.0, "unreal": 0.0, "unreal_pct": 0.0, "list": [], "day": ymd(et_time(now).date()),
-             "sold": sum(t.get("round", 1) == v["round"] for t in v["trades"]), "divs": sum(x["net"] for x in v["paid"] if x["date"] >= v["rounds"][-1]["start"])}
-        cost = sum(x["cost"] for x in lots)
+             "sold": sum(t["round"] == v["round"] for t in v["trades"]), "divs": sum(x["net"] for x in v["paid"] if x["date"] >= first)}
+        R = {c: i + 1 for i, (_, c, _) in enumerate(self.ranking())} if v["lots"] else {}
+        cost = sum(x["cost"] for x in v["lots"])
         o["real"] = round(cash + cost - START_CASH, 2)       # 賣掉的、領到的股息都已經變成現金了
-        if lots:
-            code, n = lots[0]["code"], sum(x["shares"] for x in lots)
-            x = self.newest(code, lots[-1])
-            r = sell_result(n, x["price"], cfg)
-            chg = x["price"] - x["ref"] if x["ref"] else None
-            o.update(stock=r["net"], day=x["date"], unreal=round(r["net"] - cost, 2), unreal_pct=r["net"] / cost - 1)
-            o["list"] = [dict(x, code=code, name=NAMES.get(code, code), shares=n, avg=cost / n, bought=lots[0]["date"], value=round(n * x["price"], 2), net=r["net"],
-                              cost=cost, unreal=o["unreal"], unreal_pct=o["unreal_pct"], chg=chg, chg_pct=chg / x["ref"] if chg is not None else None,
-                              div=sum(q["dividend"] for q in lots), held=self.days_held(lots[0]["date"], x["date"]))]
+        for x in v["lots"]:
+            q = self.newest(x)
+            r = sell_result(x["shares"], q["price"], cfg)
+            chg = q["price"] - q["ref"] if q["ref"] else None
+            o["list"].append(dict(q, code=x["code"], name=x["name"], what=x.get("what", ""), shares=x["shares"], avg=x["cost"] / x["shares"], bought=x["date"], held=x["held"],
+                                  value=round(x["shares"] * q["price"], 2), net=r["net"], cost=x["cost"], div=x["dividend"], unreal=round(r["net"] - x["cost"], 2),
+                                  unreal_pct=r["net"] / x["cost"] - 1, chg=chg, chg_pct=chg / q["ref"] if chg is not None else None, rank=R.get(x["code"], 0), n=len(R)))
+        if o["list"]:
+            o["stock"], o["day"] = round(sum(x["net"] for x in o["list"]), 2), max(x["date"] for x in o["list"])
+            o["unreal"], o["unreal_pct"] = round(o["stock"] - cost, 2), o["stock"] / cost - 1
         o["total"] = round(cash + o["stock"], 2)
         o["gain"] = round(o["total"] - START_CASH, 2)
-        old = [x[1] for x in v["value_hist"] if v["rounds"][-1]["start"] <= x[0] < o["day"]]
+        old = [x[1] for x in v["value_hist"] if first <= x[0] < o["day"]]
         old = old[-1] if old else float(START_CASH)
         o["today"], o["today_pct"] = round(o["total"] - old, 2), o["total"] / old - 1
         return o
 
-    @staticmethod
-    def days_held(a, b):
-        n, D = 0, a
-        while D < b and n < 5000:
-            D, n = step_day(D, 1), n + 1
-        return n
-
     def series(self, v, total, day):
         """金額走勢：每個交易日記一點（這一輪），最後是現在"""
         start = v["rounds"][-1]["start"]
-        sold = {t["sell_date"]: t for t in v["trades"]}
-        P = step_day(start, -1)
-        out = [{"date": P, "value": float(START_CASH), "trade": None}]
-        out += [{"date": D, "value": x, "trade": sold.get(D)} for D, x, _ in v["value_hist"] if D >= start]
+        sells = lambda D: [t for t in v["trades"] if t["sell_date"] == D]
+        out = [{"date": step_day(start, -1), "value": float(START_CASH), "trade": None}]
+        out += [{"date": D, "value": x, "trade": (sells(D) or [None])[-1], "also": sells(D)[:-1]} for D, x, _ in v["value_hist"] if D >= start]
         if len(out) > 1 and day >= out[-1]["date"]:
             if day == out[-1]["date"]:
                 out[-1] = dict(out[-1], value=total)
@@ -796,38 +927,24 @@ class UsFund:
                 out.append({"date": day, "value": total, "trade": None})
         return out
 
-    def trend_at(self, D):
-        """D 那天早上看到的趨勢（只用前一天以前的收盤價）；資料不夠或太舊 = None"""
-        known = [X for X in (self.mk["data"].get(INDEX) or {}).get("bar") or {} if X < D]
-        return trend(self.closes(INDEX, D)) if known and (to_date(D) - to_date(max(known))).days <= OLD_DAYS else None
-
-    def trend_now(self):
-        """最新的 4 個趨勢指標（畫面用；一直抱的玩法也看得到）"""
-        t = trend(self.closes(INDEX))
-        return dict(t, date=max(self.mk["data"][INDEX]["bar"])) if t else None
-
-    def styles(self, v=None):
-        """上線以後兩種玩法各變成多少（假帳戶，跟真的同一天開始、規則一樣）"""
-        v, cfg = v or self.view, self.cfg()
-        out = {}
-        for key, a in ((v or {}).get("paper") or {}).items():
-            out[key] = account_value(a, {x["code"]: self.newest(x["code"], x)["price"] for x in a["lots"]}, cfg)
-        return out
+    def index_gain(self, v=None):
+        """同一段時間 S&P 500 指數漲多少（只是拿來比；不能買）；還不知道 = None"""
+        v, mk = v or self.view, self.mk
+        a, days = mk["px"].get(INDEX) or [], mk["days"]
+        i = bisect.bisect_left(days, v["rounds"][-1]["start"]) - 1 if v else -1
+        first, new = last_known(a, i) if 0 <= i < len(a) else None, last_known(a, len(a) - 1)
+        return new / first - 1 if first and new and len(a) - 1 > i else None
 
     # ---------- 每週小報告 ----------
     def pending_weeks(self, now):
         """星期五收盤以後（台灣時間星期六早上 8 點起）、交易也都做完的那幾週"""
-        st = self.state
-        out = []
+        st, out = self.state, []
         for mon in sorted({week_monday(to_date(x[0])) for x in st["value_hist"][-120:]}):
             days = [D for D in (ymd(mon + datetime.timedelta(days=i)) for i in range(5)) if is_open(D)]
             sat = datetime.datetime.combine(mon + datetime.timedelta(days=5), datetime.time(8), TW_TZ)
-            if days and week_id(mon) not in st["reports"] and now >= sat and st["last_day"] >= days[-1] and not self.stale_day(days[-1]):
+            if days and week_id(mon) not in st["reports"] and now >= sat and st["last_day"] >= days[-1] and (self.mk.get("upto") or "") >= days[-1]:
                 out.append(mon)
         return out
-
-    def stale_day(self, D):
-        return any(self.close(c, D) is None for c in (INDEX, ONE, TWO)) and D in ((self.mk["data"].get(INDEX) or {}).get("days") or [])
 
     def weekly(self, now):
         st, ev = self.state, []
@@ -855,34 +972,32 @@ class UsFund:
         old = [x for D, x in sorted(hist.items()) if D < days[0] and D >= st["rounds"][-1]["start"]]
         a, z = old[-1] if old else float(START_CASH), hist[inside[-1]]
         lines = [f"買房基金：{usd(a)} → {usd(z)}（{usd(z - a, True)}，{(z / a - 1) * 100:+.2f}%）"]
-        i0, i1 = self.closes(INDEX, days[0])[-1:], self.close(INDEX, inside[-1])
+        i0, i1 = last_known(self.mk["px"].get(INDEX) or [], self.before(days[0])), self.close(INDEX, inside[-1])
         if i0 and i1:
-            lines.append(f"S&P 500 這週 {(i1 / i0[0] - 1) * 100:+.2f}%" + ("（基金的第一天是買進那天才開始，所以會不一樣）" if not old else ""))
+            lines.append(f"S&P 500 這週 {(i1 / i0 - 1) * 100:+.2f}%")
+        whole = self.index_gain(st)
+        if whole is not None:
+            lines.append(f"從開始到現在：基金 {(z / START_CASH - 1) * 100:+.1f}%，S&P 500 指數 {whole * 100:+.1f}%")
         lines.append(f"房子進度：{house_fund.STAGES[stage_of(z)][1]}（{usd(z, cents=False)} / {usd(GOAL, cents=False)}，比本金 {usd(z - START_CASH, True)}）")
-        out = [("一、這週的成績", lines)]
-        lines = []
+        out, lines, o = [("一、這週的成績", lines)], [], self.overview(st, now)
         for t in st["trades"]:
             if week(t["sell_date"]):
-                lines.append(f"{mmdd(t['sell_date'])} 賣 {t['code']} {t['shares']:g} 股 @ {t['sell_price']:,.2f}：{usd(t['pnl'], True)}（{t['pnl_pct'] * 100:+.1f}%）")
+                lines += [f"{mmdd(t['sell_date'])} 賣 {t['code']} {t['name']} {t['shares']:g} 股 @ {t['sell_price']:,.2f}：{usd(t['pnl'], True)}（{t['pnl_pct'] * 100:+.1f}%）", "　" + t["why_sold"]]
         for x in st["lots"]:
             if week(x["date"]):
-                lines.append(f"{mmdd(x['date'])} 買 {x['code']} {x['name']} {x['shares']:g} 股 @ {x['price']:,.2f}，一共花 {usd(x['cost'])}")
+                lines += [f"{mmdd(x['date'])} 買 {x['code']} {x['name']} {x['shares']:g} 股 @ {x['price']:,.2f}，一共花 {usd(x['cost'])}"] + ["　" + q for q in why_lines(x["why"])]
         got = [x for x in st["paid"] if week(x["date"])]
         if got:
             lines.append(f"領到股息 {usd(sum(x['net'] for x in got))}（已經扣 30% 稅）")
-        o = self.overview(st, now)
         for x in o["list"]:
-            lines.append(f"手上：{x['code']} {x['name']} {x['shares']:g} 股，成本 {usd(x['cost'])}，現在賣掉拿得回 {usd(x['net'])}（{x['unreal_pct'] * 100:+.1f}%）")
-        out.append(("二、買賣和手上的股票", lines or ["這週沒有買賣，手上也沒有股票"]))
-        t = self.trend_now()
-        lines = ([f"{trend_text(t)}（S&P 500 收 {t['close']:,.0f}）"] + ["　" + x for x in trend_lines(t)]) if t else ["趨勢資料還沒到齊"]
-        s = STYLE[cfg["style"]]
-        lines.append(f"現在的玩法「{s['name']}」：{s['how']}")
-        out.append(("三、美股的趨勢", lines))
-        p = self.styles(st)
-        out.append(("四、兩種玩法比一比（同一天開始、同樣的手續費）", [
-            f"{x['name']}：{usd(START_CASH, cents=False)} → {usd(p[x['key']])}（{(p[x['key']] / START_CASH - 1) * 100:+.1f}%）" + ("　← 現在用" if x["key"] == cfg["style"] else "")
-            for x in STYLES if x["key"] in p] + ["才幾週的差別大多是運氣，要看好幾年"]))
+            lines.append(f"手上：{x['code']} {x['name']} {x['shares']:g} 股，抱了 {x['held']} 天，現在賣掉{'賺' if x['unreal'] >= 0 else '賠'} {usd(abs(x['unreal']))}（{x['unreal_pct'] * 100:+.1f}%），現在{rank_text(x['rank'], x['n'])}")
+        out.append(("二、買賣和手上的股票", lines or ["手上沒有股票"]))
+        R, g, lines = self.ranking(), self.guard(), []
+        for i, (h, c, p) in enumerate(R[:5]):
+            lines.append(f"第 {i + 1} 名 {c} {name_of(c)}：過去半年 {h * 100:+.0f}%，{usd(p)}")
+        out.append(("三、現在過去半年漲最多的前 5 名", lines or ["股價還沒到齊"]))
+        if g:
+            out.append(("四、大盤保險", [guard_text(g) + ("：先不買新的，手上的照原本的賣法" if g["below"] and cfg["guard"] else "，可以買" if not g["below"] else "。保險關著，照常買")]))
         out.append(("五、下週", [f"下次看：{when_text(next_look(st['last_day'], now))}（美東 10:30）。電腦沒開也會用當時的價格補做"]))
         return {"week": week_id(mon), "title": f"美股支線｜{house_fund.wk_title(mon)}小報告（{mmdd(days[0])}～{mmdd(days[-1])}）", "sections": out,
                 "created": ymd(now.date()), "value": z, "line": "us"}

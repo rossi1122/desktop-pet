@@ -256,8 +256,8 @@ def trade_message(view, evs):
 def _us_line(us):
     """小報告、測試通知裡的美股支線（一行）"""
     own, total = bag(us), _total(us)
-    n = sum(x["shares"] for x in own)
-    return f"美股支線 {_money(us, total)}（比本金 {(total / house_us.START_CASH - 1) * 100:+.1f}%），" + (f"手上 {own[0]['code']} {n:g} 股" if own else "手上沒有股票")
+    have = "手上 " + "、".join(f"{x['code']} {_shares(x, 'buy')} 股" for x in own) if own else "手上沒有股票"
+    return f"美股支線 {_money(us, total)}（比本金 {(total / house_us.START_CASH - 1) * 100:+.1f}%），{have}" + ("（大盤保險擋著，先不買新的）" if us.get("_blocked") else "")
 
 
 def week_message(view, week, us=None):

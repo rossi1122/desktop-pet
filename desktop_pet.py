@@ -42,7 +42,7 @@ from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockFi
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
                            QRadialGradient, QPolygonF)
-from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog, QRadioButton,
+from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit,
                                QComboBox, QTimeEdit, QToolTip, QCheckBox)
@@ -225,9 +225,11 @@ DEFAULT_SETTINGS = {
     "house_us_insurance": False,
     "_house_us_insurance 說明": "美股保險：true = S&P 500 低於最近 200 天的平均時，先不買新的股票（手上的照原本的賣法）；預設關閉。右鍵 → 寵物買房基金 → 台股支線 → 美股保險 可以打開，也看得到用以前的股價模擬的好處和壞處",
     "us_house_enabled": True,
-    "_us_house_enabled 說明": "買房基金的美股支線：跟台股分開的另一份錢（1,000 美元開始），每個美股交易日美東 10:30（台灣時間夏天 22:30、冬天 23:30）看一次",
-    "us_house_style": "auto",
-    "_us_house_style 說明": "美股支線的玩法：hold = 一直抱 S&P 500（SPYM）；trend = 趨勢 2 倍（美股往上的時候抱 2 倍的 SSO，轉弱換回 SPYM）；auto = 用程式的預設（現在是 hold）",
+    "_us_house_enabled 說明": "買房基金的美股支線：跟台股分開的另一份錢（1,000 美元開始），只買 S&P 500 裡的個別公司，不買 ETF；每個美股交易日美東 10:30（台灣時間夏天 22:30、冬天 23:30）看一次",
+    "us_house_slots": 2,
+    "_us_house_slots 說明": "美股支線最多同時抱幾支股票：1、2（預設）、3，錢平分。改了以後手上的不會馬上賣掉",
+    "us_house_guard": True,
+    "_us_house_guard 說明": "美股支線的大盤保險：true（預設）= S&P 500 低於最近 200 天的平均時，先不買新的股票（手上的照原本的賣法）；false = 照常買",
     "us_house_fee_pct": 0.1,
     "_us_house_fee_pct 說明": "美股手續費（%）：元大複委託大多是 0.1%",
     "us_house_fee_usd": 3,
@@ -6621,7 +6623,9 @@ US_NOTE = "模擬交易遊戲（遊戲幣），不會真的下單，也不是投
 
 
 def us_cfg():
-    return {"style": str(S.get("us_house_style") or "auto"), "fee_pct": float(S["us_house_fee_pct"]) / 100, "fee_usd": float(S["us_house_fee_usd"])}
+    slots = str(S.get("us_house_slots"))
+    return {"slots": int(slots) if slots in ("1", "2", "3") else house_us.SLOTS, "guard": bool(S["us_house_guard"]),
+            "fee_pct": float(S["us_house_fee_pct"]) / 100, "fee_usd": float(S["us_house_fee_usd"])}
 
 
 def us_view(pet):
@@ -8517,10 +8521,19 @@ def us_next(pet):
     return f"{house_us.when_text(pet.house_us.next_time())}" if S["house_enabled"] and S["us_house_enabled"] else ""
 
 
-def trend_table(t):
-    """4 個趨勢指標排成兩行兩列"""
-    x = [html.escape(q) for q in house_us.trend_lines(t)]
-    return "<table>" + "".join(f"<tr><td style='padding:0 18px 0 0;'>{a}</td><td>{b}</td></tr>" for a, b in zip(x[::2], x[1::2])) + "</table>"
+def us_guard_line(pet, short=False):
+    """大盤保險現在的狀態（一行白話；short = 矮螢幕，不寫是哪一天、多少點）"""
+    fund = pet.house_us
+    g = fund.guard()
+    if not g:
+        return ""
+    head = "大盤保險關著：" if not fund.cfg()["guard"] else "大盤保險擋著，先不買新的：" if g["below"] else "大盤保險：可以買，"
+    return head + house_us.guard_text(g, short)
+
+
+def card_room(dlg):
+    """螢幕可以用的高度"""
+    return (dlg.screen() or QApplication.primaryScreen()).availableGeometry().height()
 
 
 class UsAssetPanel(AssetPanel):
@@ -8554,79 +8567,90 @@ class UsAssetPanel(AssetPanel):
         return "含股息" if o["divs"] else f"{o['sold']} 筆"
 
     def show_holding(self, o, soft):
-        when = us_next(self.pet)
-        self.hold.setText("".join(self.hold_html(x, soft) for x in o["list"]) or "手上沒有股票" + (f"：{when} 買第一支" if when else ""))
+        fund, when = self.pet.house_us, us_next(self.pet)
+        room = max(fund.cfg()["slots"] - len(o["list"]), 0) if when else 0
+        wait = "先不買新的，S&P 500 回到平均以上才買" if fund.blocked() else f"{when} 挑新的"
+        note = f"<span style='{soft}'>{us_price_note(max(o['list'], key=lambda x: (x['date'], x['at'])), self.failed)}" + (f"｜還可以再買 {room} 支：{wait}" if room else "") + "</span>" if o["list"] else ""
+        self.hold.setText("<hr style='background:#E3D9BD; height:1px; border:none;'>".join(self.hold_html(x, soft) for x in o["list"]) + note
+                          if o["list"] else "手上沒有股票" + (f"：{wait}" if when else ""))
 
     def hold_html(self, x, soft, short=False):
         arrow = "" if x["chg"] is None else "▲" if x["chg"] > 0.004 else "▼" if x["chg"] < -0.004 else "－"
         move = "" if x["chg"] is None else (f"<span style='color:{usd_color(x['chg'])}; font-weight:bold;'>{arrow} {abs(x['chg']):,.2f}（{pct_text(x['chg_pct'])}）</span>")
-        div = f"、領過股息 {house_us.usd(x['div'])}" if x["div"] else ""
-        rows = [(f"<span style='font-size:17px; font-weight:bold;'>{x['code']} {html.escape(x['name'])}</span>",
-                 f"<span style='font-size:17px; font-weight:bold;'>US${x['price']:,.2f}</span>&nbsp; {move}"),
-                (f"{x['shares']:g} 股｜成本均價 {x['avg']:,.2f}｜{house_fund.mmdd(x['bought'])} 買，抱了 {x['held']} 天", f"損益 {usd_html(x['unreal'], x['unreal_pct'])}"),
-                (f"<span style='{soft}'>市值 {house_us.usd(x['value'])}{div}，現在賣掉拿得回 {house_us.usd(x['net'])}</span>",
-                 f"<span style='{soft}'>{us_price_note(x, self.failed)}</span>")]
+        what = f"<span style='{soft}'>&nbsp;{html.escape(x['what'])}</span>" if x["what"] else ""
+        rank = f"｜第 {x['rank']} 名" if x["rank"] else "｜不在名單裡"
+        rows = [(f"<span style='font-size:16px; font-weight:bold;'>{x['code']} {html.escape(x['name'])}</span>{what}",
+                 f"<span style='font-size:16px; font-weight:bold;'>US${x['price']:,.2f}</span>&nbsp; {move}"),
+                (f"{x['shares']:g} 股｜均價 {x['avg']:,.2f}｜{house_fund.mmdd(x['bought'])} 買，抱 {x['held']} 天{rank}", f"損益 {usd_html(x['unreal'], x['unreal_pct'])}")]
         return "".join(f"<table width='100%' cellspacing='0' cellpadding='1'><tr><td>{a}</td><td align='right'>{b}</td></tr></table>" for a, b in rows)
 
 
 class UsMoneyChart(MoneyChart):
     """美股支線的金額走勢：每個交易日記一點"""
     def tip_text(self, i):
-        x, t = self.series[i], self.series[i]["trade"]
+        x = self.series[i]
         if i == 0:
             return f"從本金 {house_us.usd(house_us.START_CASH, cents=False)} 開始"
-        sold = f"賣掉 {t['code']} {t['name']}：{house_us.usd(t['pnl'], True)}（{t['pnl_pct'] * 100:+.1f}%）\n" if t else ""
-        return (f"{house_fund.day_label(x['date'])}　{sold}基金 {house_us.usd(x['value'])}（比本金 {house_us.usd(x['value'] - house_us.START_CASH, True)}）")
+        sold = "".join(f"賣掉 {t['code']} {t['name']}：{house_us.usd(t['pnl'], True)}（{t['pnl_pct'] * 100:+.1f}%）\n" for t in x.get("also", []) + [x["trade"]] if t)
+        return f"{house_fund.day_label(x['date'])}　{sold}基金 {house_us.usd(x['value'])}（比本金 {house_us.usd(x['value'] - house_us.START_CASH, True)}）"
 
 
 class UsHouseDialog(AssetDialog):
-    """買房基金・美股支線：資產總覽、玩法、美股的趨勢、買賣紀錄、金額走勢小圖"""
+    """買房基金・美股支線：資產總覽、怎麼挑股票、大盤保險、買賣紀錄、金額走勢小圖"""
     def __init__(self, pet):
         super().__init__(pet, "寵物買房基金・美股支線")
         v = us_view(pet)
-        room = (self.screen() or QApplication.primaryScreen()).availableGeometry().height()
-        small, self.tight = room < 770, room < 760               # 螢幕比較矮：房子和走勢圖畫小一點；更矮的話 4 個趨勢指標只寫一行
-        self.assets = UsAssetPanel(pet, 4 if room >= 900 else 2 if small else 3, self.tight)
+        room, own = card_room(self), len(house_us.bag(v))
+        small, tight = room < 780 + 40 * own, room < 760         # 螢幕比較矮：房子和走勢圖畫小一點；更矮的話少寫幾行（排名那個視窗都有）
+        self.tight = tight
+        self.assets = UsAssetPanel(pet, 4 if room >= 900 else 2 if small else 3, tight)
         lay = self.head("us")
         lay.addWidget(self.assets)
         self.info = house_label(self.info_text(), 13)
         lay.addWidget(self.info)
         trades, series = v["trades"], self.series()
-        if trades or len(series) > 2:
+        if (trades or len(series) > 2) and not (tight and own > 2):      # 很矮的螢幕又抱 3 支：放不下走勢圖
             row = QHBoxLayout()
             row.setSpacing(16)
             if trades:
-                rows = "".join(f"<tr><td style='padding:1px 10px 1px 0;'>{house_fund.mmdd(t['sell_date'])}</td><td style='padding:1px 10px 1px 0;'>賣 {t['code']}</td>"
-                               f"<td align='right'>{usd_html(t['pnl'])}</td></tr>" for t in reversed(trades[-6:]))
-                row.addWidget(house_label("<b>最近的交易</b><table>" + rows + "</table>", 13), 0, Qt.AlignTop)
+                rows = "".join(f"<tr><td style='padding:1px 8px 1px 0;'>{house_fund.mmdd(t['sell_date'])}</td><td style='padding:1px 8px 1px 0;'>{t['code']} {html.escape(t['name'])}</td>"
+                               f"<td align='right'>{usd_html(t['pnl'])}</td></tr>" for t in reversed(trades[-(4 if tight else 6):]))
+                row.addWidget(house_label("<b>最近賣掉的</b><table>" + rows + "</table>", 13), 0, Qt.AlignTop)
             col = QVBoxLayout()
             col.setSpacing(2)
-            col.addWidget(house_label("<b>金額走勢</b>（每個交易日記一點，最後是現在）", 13))
-            self.chart = UsMoneyChart(series, 80 if self.tight else 96 if small else 130)
+            col.addWidget(house_label("<b>金額走勢</b>（每個交易日記一點）", 13))
+            self.chart = UsMoneyChart(series, 64 if tight else 96 if small else 130)
             col.addWidget(self.chart)
             row.addLayout(col, 1)
             lay.addLayout(row)
-        rep, sty, ok = secondary(QPushButton("每週小報告")), secondary(QPushButton("換玩法")), QPushButton("關閉")
+        rep, rank, ok = secondary(QPushButton("每週小報告")), secondary(QPushButton("排名和怎麼挑")), QPushButton("關閉")
         rep.clicked.connect(lambda: show_dialog(ReportDialog(pet, None, "us")))
-        sty.clicked.connect(lambda: show_dialog(UsStyleDialog(pet)))
+        rank.clicked.connect(lambda: show_dialog(UsRankDialog(pet)))
         ok.clicked.connect(self.accept)
         lay.addWidget(house_label(("" if small else "現值和損益都已經扣掉現在賣出的手續費，所以真的賣掉時金額接得起來。") + US_NOTE, 11, "#A08878"))
-        button_row(lay, rep, sty, ok)
+        button_row(lay, rep, rank, ok)
         self.watch(pet.us_quotes)
 
     def info_text(self):
         fund, when = self.pet.house_us, us_next(self.pet)
-        style, t = house_us.STYLE[fund.cfg()["style"]], fund.trend_now()
-        out = [f"玩法：「{style['name']}」" + (f"｜下次看 {when}（美東 10:30）" if when else "")]
-        if t:
-            out.append(f"美股的趨勢（{house_fund.mmdd(t['date'])} 收盤）：{house_us.trend_text(t)}" + ("" if self.tight else trend_table(t)))
-        elif fund.mk["tries"].get("daily"):
+        out = [f"只買個股：過去半年漲最多的 {fund.cfg()['slots']} 家大公司" + (f"｜下次看 {when}" if when else "")]
+        line, R = us_guard_line(self.pet, self.tight), fund.ranking()
+        if line:
+            out.append(line)
+        if R and not self.tight:
+            out.append("現在前 3 名：" + "、".join(f"{c} {html.escape(house_us.name_of(c))} {h * 100:+.0f}%" for h, c, _ in R[:3]))
+        if not house_us.stock_list():
+            out.append("找不到公司名單 us_stocks.json：請按右鍵 → 設定 → 立即檢查更新。名單回來以前，美股支線先暫停")
+        elif not R and fund.mk["tries"].get("daily"):
             out.append("連不到 Yahoo Finance，過幾分鐘會自己再試（之後會用當時的股價補做）")
-        elif when:
-            out.append("正在連 Yahoo Finance 抓 S&P 500 的股價…")
+        elif not R and when:
+            out.append(f"正在連 Yahoo Finance 抓 {len(house_us.stock_list())} 家公司的股價（第一次大約 1 分鐘）…")
         if not when:
             out.append("美股支線目前關著：右鍵 → 寵物買房基金 → " + ("美股支線 → 打開美股支線" if S["house_enabled"] else "打開遊戲"))
-        return "".join(x if x.endswith("</table>") or i == len(out) - 1 else x + "<br>" for i, x in enumerate(out))
+        gain = fund.index_gain() if fund.view and fund.view["value_hist"] else None
+        if gain is not None and not self.tight:
+            out.append(f"從開始到現在，S&P 500 指數 {gain * 100:+.1f}%（只是拿來比）")
+        return "<br>".join(out)
 
     def series(self):
         o = self.assets.o
@@ -8645,92 +8669,80 @@ class UsHouseDialog(AssetDialog):
 
 
 class UsTradeCard(MovableCard):
-    """美股支線的買賣：買進、換成 2 倍、換回 1 倍、拿股息加買"""
+    """美股支線的買賣：賣掉哪幾支、買了哪幾支、為什麼"""
     def __init__(self, pet, ev):
         super().__init__(None)
         self.setWindowTitle("美股支線")
-        pos, sold, soft = ev["pos"], ev["sold"], "#8A6A5E"
-        name = "加買" if ev["type"] == "add" else "買進" if not sold else "換成 2 倍" if pos["code"] == house_us.TWO else "換回 1 倍"
+        sold, bought, soft = ev["sold"], ev["bought"], "#8A6A5E"
         when = tw_when(ev["at"]) + ("" if ev["live"] else "（補做）")
-        lay = dialog_frame(self, f"美股支線・{name}<br><span style='font-size:13px; font-weight:normal;'>{when}</span>",
-                           house_pixmap(house_fund.stage_of(ev["after"]), 2) if sold else plane_pixmap(3), 430)
+        lay = dialog_frame(self, f"美股支線・{'、'.join(n for n, x in (('賣出', sold), ('買進', bought)) if x)}<br><span style='font-size:13px; font-weight:normal;'>{when}</span>",
+                           house_pixmap(house_fund.stage_of(ev["after"]), 2) if sold else plane_pixmap(3), 440)
+        n, low = len(sold) + len(bought), card_room(self) < 760
+        tight, mini = n > (1 if low else 2), n > (2 if low else 3)       # 一次好幾支：每支少寫一點（更多支就各寫兩行），螢幕才放得下
 
         def table(rows):
-            return house_label("<table>" + "".join(f"<tr><td style='padding:2px 14px 2px 0; color:{soft};'>{a}</td><td>{b}</td></tr>" for a, b in rows) + "</table>")
-        if sold:
-            pnl, cost = sum(t["pnl"] for t in sold), sum(t["cost"] for t in sold)
-            lay.addWidget(house_label(f"先賣掉 <b>{sold[0]['code']} {html.escape(sold[0]['name'])}</b>", 15))
-            lay.addWidget(table([("賣出價", f"{sold[0]['sell_price']:,.2f} 美元 × {sum(t['shares'] for t in sold):g} 股"),
-                                 ("成本", f"手續費 {house_us.usd(sum(t['sell_fee'] for t in sold))}、規費 {house_us.usd(sum(t['tax'] for t in sold))}"),
-                                 ("這一次", usd_html(pnl, pnl / cost, 18))]))
-            lay.addWidget(house_label("再買進", 15))
-        lay.addWidget(house_label(stock_title(pos["code"], pos["name"])))
-        cfg = us_cfg()
-        lay.addWidget(table([("買進價", f"{pos['price']:,.2f} 美元 × {pos['shares']:g} 股"),
-                             ("手續費", f"{house_us.usd(pos['fee'])}（{cfg['fee_pct'] * 100:g}%" + (f"＋每筆 {cfg['fee_usd']:g} 美元）" if cfg["fee_usd"] else "）")),
-                             ("一共花", f"<b>{house_us.usd(pos['cost'])}</b>，現金剩 {house_us.usd(ev['cash'])}")]))
-        lay.addWidget(house_label(f"<b>為什麼</b><br>{html.escape(house_us.why_text(ev['why'], ev.get('look')))}"))
-        if ev.get("look"):
-            lay.addWidget(house_label(trend_table(ev["look"]), 13))
-        style = house_us.STYLE[ev["style"]]
-        lay.addWidget(house_label(f"玩法「{style['name']}」" + ("，" if sold else f"：{style['how']}。") + "每一次都可能賠", 13))      # 換倍數的卡片比較長，規則上面已經寫了
-        lay.addWidget(house_label(f"買房基金（美股支線）：<b>{house_us.usd(ev['after'], cents=False)}</b> / {house_us.usd(house_us.GOAL, cents=False)}"))
+            return house_label("<table>" + "".join(f"<tr><td style='padding:1px 14px 1px 0; color:{soft};'>{a}</td><td>{b}</td></tr>" for a, b in rows) + "</table>")
+        for t in sold:
+            name = f"賣掉 <b>{t['code']} {html.escape(t['name'])}</b>"
+            if mini:
+                lay.addWidget(house_label(f"<span style='font-size:16px;'>{name}　{usd_html(t['pnl'], t['pnl_pct'])}</span><br>{t['sell_price']:,.2f} 美元 × {t['shares']:g} 股，抱了 {t['held']} 天", 13))
+                continue
+            lay.addWidget(house_label(name, 17))
+            lay.addWidget(table([("賣出價", f"{t['sell_price']:,.2f} 美元 × {t['shares']:g} 股（{house_fund.mmdd(t['date'])} 買 @ {t['price']:,.2f}，抱了 {t['held']} 天）"),
+                                 ("這一筆", usd_html(t["pnl"], t["pnl_pct"], 18))]))
+            lay.addWidget(house_label("為什麼賣：" + html.escape(t["why_sold"]), 13))
+        for x in bought:
+            why, name = [html.escape(q) for q in house_us.why_lines(x["why"])], f"買進 <b>{x['code']} {html.escape(x['name'])}</b>"
+            if mini:
+                lay.addWidget(house_label(f"<span style='font-size:16px;'>{name}</span>　{html.escape(x.get('what') or '')}<br>{x['price']:,.2f} 美元 × {x['shares']:g} 股，一共花 {house_us.usd(x['cost'])}<br>{why[0]}", 13))
+                continue
+            lay.addWidget(house_label(name if tight else f"買進<br>{stock_title(x['code'], x['name'])}", 17))
+            lay.addWidget(table(([("做什麼", html.escape(x["what"]))] if x.get("what") else [])
+                                + [("買進價", f"{x['price']:,.2f} 美元 × {x['shares']:g} 股"), ("一共花", f"<b>{house_us.usd(x['cost'])}</b>（含手續費 {house_us.usd(x['fee'])}）")]))
+            lay.addWidget(house_label("為什麼買：" + "；".join(why[:1] if tight else why), 13))
+        if bought:
+            lay.addWidget(house_label(f"之後怎麼賣：先抱滿 {house_us.MIN_HOLD} 個交易日（大約 3 個月），名次掉到後面一半才賣。每一次都可能賠", 13))
+        elif ev.get("guard"):
+            lay.addWidget(house_label("先不買新的：大盤保險擋著，" + html.escape(house_us.guard_text(ev["guard"])), 13))
+        lay.addWidget(house_label(f"基金 <b>{house_us.usd(ev['after'], cents=False)}</b> / {house_us.usd(house_us.GOAL, cents=False)}｜現金 {house_us.usd(ev['cash'])}"))
         lay.addWidget(HouseBar(ev["after"]))
         if not ev["live"]:
             lay.addWidget(house_label("電腦沒開或連不到網路：用那天美東 10:30 的真實股價補做", 12, soft))
         house_buttons(self, lay, pet, "us")
 
 
-class UsStyleDialog(MovableCard):
-    """美股支線的兩種玩法：規則、用以前的股價模擬的成績、上線以後各變成多少；點了就換"""
+class UsRankDialog(MovableCard):
+    """美股支線現在的排名、怎麼挑怎麼賣、以前的成績"""
     def __init__(self, pet):
         super().__init__(None)
-        self.setWindowTitle("美股支線的玩法")
-        self.pet = pet
-        lay = dialog_frame(self, "美股支線的玩法<br><span style='font-size:13px; font-weight:normal;'>都是買追蹤 S&P 500 的 ETF，差別在要不要用 2 倍</span>",
-                           house_pixmap(4, 2), 540)
-        self.pick, cur = {}, pet.house_us.cfg()["style"]
-        for s in house_us.STYLES:
-            b = self.pick[s["key"]] = QRadioButton(f"{s['name']}：{s['desc']}".replace("&", "&&"))      # 單獨的 & 會變成快速鍵的底線
-            b.setStyleSheet("QRadioButton { font-size: 15px; font-weight: bold; }")
-            b.setChecked(s["key"] == cur)
-            b.clicked.connect(lambda _=False, k=s["key"]: self.choose(k))
-            lay.addWidget(b)
-            how = house_label(s["how"], 13, "#6A4E44")
-            how.setContentsMargins(20, 0, 0, 0)
-            lay.addWidget(how)
-        e, live = house_us.EVIDENCE, pet.house_us.styles()
-        rows = [("平均每個月", *(f"{e[k]['month'] * 100:+.2f}%" for k in self.pick)),
-                ("玩 5 年，中間的成績", *(f"{e[k]['five']:.2f} 倍" for k in self.pick)),
-                ("玩 5 年還在賠錢的機會", *(f"{e[k]['lose'] * 100:.0f}%" for k in self.pick)),
-                ("最深跌過", *(f"{e[k]['dd'] * 100:.0f}%" for k in self.pick)),
-                ("照這個速度存到 10 萬", *(f"大約 {e[k]['years']:.0f} 年" for k in self.pick)),
-                ("一年大約換幾次", *(f"{e[k]['turns']:.1f} 次" if e[k]["turns"] else "不用換" for k in self.pick))]
-        if live:
-            rows.append(("上線到現在（假帳戶）", *(house_us.usd(live[k]) for k in self.pick)))
-        cell = "<td style='padding:2px 22px 2px 0;'>"
-        lay.addWidget(house_label(f"<b>用以前的真實股價照遊戲規則模擬</b>（S&P 500，{e['first']}～{e['last']} 年，1,000 美元開始）<table><tr style='color:#8A6A5E;'><td></td>"
-                                  + "".join(f"{cell}{house_us.STYLE[k]['name']}</td>" for k in self.pick) + "</tr>"
-                                  + "".join(f"<tr>{cell}{r[0]}</td>{cell}<b>{r[1]}</b></td>{cell}<b>{r[2]}</b></td></tr>" for r in rows) + "</table>", 13))
-        lay.addWidget(house_label("・「趨勢 2 倍」在別的國家也大多比較會長大，但是碰到大跌會跌得深很多"
-                                  f"（{e['other']} 個沒看過的國家，最深跌幅的中間值從 {e['other_dd'][0] * 100:.0f}% 變 {e['other_dd'][1] * 100:.0f}%），沒有通過事先寫好的標準，所以預設是「一直抱」<br>"
-                                  "・挑個股（漲最多的股票、把台股的模型拿去挑美股）都輸給直接買 S&P 500，所以美股支線不挑個股<br>"
-                                  "・這些都是以前的成績，不是保證", 13))
-        self.status = house_label("", 13, "#5A3A2E")
-        lay.addWidget(self.status)
+        self.setWindowTitle("美股支線的排名")
+        fund = pet.house_us
+        cfg, R, e, top = fund.cfg(), fund.ranking(), house_us.EVIDENCE, 10 if card_room(self) >= 760 else 6      # 螢幕矮就少列幾家
+        own = {x["code"] for x in house_us.bag(fund.view)}
+        lay = dialog_frame(self, "美股支線：排名和怎麼挑<br><span style='font-size:13px; font-weight:normal;'>只買個別公司，不買 ETF</span>", house_pixmap(4, 2), 540)
+        lay.addWidget(house_label(f"・從 S&P 500 的 {len(house_us.stock_list())} 家大公司裡，挑<b>過去半年漲最多</b>的 {cfg['slots']} 支，錢平分、只買整數股<br>"
+                                  f"・買了先抱滿 {house_us.MIN_HOLD} 個交易日，之後名次掉到後面一半才賣<br>"
+                                  f"・大盤保險：S&P 500 低於最近 {house_us.GUARD_AVG} 天的平均，就先不買新的（{'開著' if cfg['guard'] else '關著'}）", 13))
+        cell = "<td style='padding:1px 16px 1px 0;'>"
+        rows = "".join(f"<tr>{cell}{i + 1}</td>{cell}<b>{c}</b> {html.escape(house_us.name_of(c))}{'（手上有）' if c in own else ''}</td>{cell}{html.escape(house_us.stock_list()[c][1])}</td>"
+                       f"<td align='right' style='padding:1px 16px 1px 0;'>{h * 100:+.0f}%</td><td align='right'>{p:,.2f}</td></tr>" for i, (h, c, p) in enumerate(R[:top]))
+        lay.addWidget(house_label((f"<b>現在的前 {top} 名</b>（{house_fund.mmdd(fund.mk['days'][-1])} 收盤，一共排了 {len(R)} 家）<table><tr style='color:#8A6A5E;'><td></td><td>公司</td><td>做什麼</td>"
+                                   f"<td align='right' style='padding-right:16px;'>過去半年</td><td align='right'>股價（美元）</td></tr>{rows}</table>") if R else "股價還沒到齊：打開寵物、連上網路，大約 1 分鐘就會有", 13))
+        line = us_guard_line(pet)
+        if line:
+            lay.addWidget(house_label(line, 13, "#5A3A2E"))
+        head = "".join(f"{cell}{x}</td>" for x in ("", "這個方法", "隨便挑 2 家", "S&P 500 指數"))
+        val = [("平均每個月", *(f"{e[k]['month'] * 100:+.2f}%" for k in ("me", "rnd", "idx"))), ("玩 5 年，中間的成績", *(f"{e[k]['five']:.2f} 倍" for k in ("me", "rnd", "idx"))),
+               ("玩 5 年還在賠錢的機會", *(f"{e[k]['lose'] * 100:.0f}%" for k in ("me", "rnd", "idx"))), ("最深跌過", *(f"{e[k]['dd'] * 100:.0f}%" for k in ("me", "rnd", "idx")))]
+        lay.addWidget(house_label(f"<b>用以前的真實股價照遊戲規則模擬</b>（{e['first']}～{e['last']} 年，1,000 美元開始）<table><tr style='color:#8A6A5E;'>{head}</tr>"
+                                  + "".join(f"<tr>{cell}{r[0]}</td>{cell}<b>{r[1]}</b></td>{cell}{r[2]}</td>{cell}{r[3]}</td></tr>" for r in val) + "</table>", 13))
+        lay.addWidget(house_label(f"・這個方法是考過二十幾種以後挑出來的，成績一定偏好。用一半年份挑方法、拿另一半年份考，大約是每個月 {e['honest'] * 100:+.1f}%，照這樣存到 10 萬美元大約 {e['years']} 年<br>"
+                                  "・換成中小型公司就不行（一半的公司賺、另一半賠），所以只挑大公司；早年倒掉的公司查不到股價，也會讓成績偏好<br>"
+                                  "・只抱 2 家公司，漲跌會很大，腰斬是有可能的。都是以前的成績，不是保證", 13))
         lay.addWidget(house_label(US_NOTE, 11, "#A08878"))
         ok = QPushButton("關閉")
         ok.clicked.connect(self.accept)
         button_row(lay, ok)
-        self.show_status()
-
-    def show_status(self):
-        when = us_next(self.pet)
-        self.status.setText(f"現在用「{house_us.STYLE[self.pet.house_us.cfg()['style']]['name']}」" + (f"，下次看是 {when}" if when else ""))
-
-    def choose(self, key):
-        self.pet.set_us_style(key)
-        self.show_status()
 
 
 def add_us_menu(hm, pet):
@@ -8742,15 +8754,27 @@ def add_us_menu(hm, pet):
     um.addAction(a)
     last = v.get("last_trade")
     if last:
-        b = QAction(f"再看一次最近的買賣（{house_fund.day_label(last['date'])} {last['pos']['code']}）", um)
+        b = QAction(f"再看一次最近的買賣（{house_fund.day_label(last['date'])} {'、'.join(x['code'] for x in last['sold'] + last['bought'])}）", um)
         b.triggered.connect(lambda: show_dialog(UsTradeCard(pet, last)))
         um.addAction(b)
     r = QAction("每週小報告", um)
     r.triggered.connect(lambda: show_dialog(ReportDialog(pet, None, "us")))
     um.addAction(r)
-    st = QAction(f"玩法：{house_us.STYLE[pet.house_us.cfg()['style']]['name']}（看兩種玩法的成績）", um)
-    st.triggered.connect(lambda: show_dialog(UsStyleDialog(pet)))
-    um.addAction(st)
+    rk = QAction("排名和怎麼挑（現在的前 10 名、以前的成績）", um)
+    rk.triggered.connect(lambda: show_dialog(UsRankDialog(pet)))
+    um.addAction(rk)
+    gd = QAction("大盤保險" + ("（現在擋著，先不買新的）" if pet.house_us.blocked() else ""), um, checkable=True)
+    gd.setChecked(bool(S["us_house_guard"]))
+    gd.triggered.connect(lambda checked: pet.set_us_guard(bool(checked)))
+    um.addAction(gd)
+    nm = um.addMenu(f"同時抱幾支：{us_cfg()['slots']} 支")
+    grp = QActionGroup(nm)
+    for n, label in ((1, "1 支"), (2, "2 支（以前的成績最好）"), (3, "3 支（比較分散）")):
+        act = QAction(label, nm, checkable=True)
+        act.setChecked(us_cfg()["slots"] == n)
+        act.triggered.connect(lambda _=False, k=n: pet.set_us_slots(k))
+        grp.addAction(act)
+        nm.addAction(act)
     um.addSeparator()
     rs = QAction("重新開始（歸零，從 1,000 美元開始）", um)
     rs.triggered.connect(lambda: show_dialog(RestartDialog(pet, "us")))
@@ -10102,8 +10126,8 @@ class Pet(QWidget):
         self.phone_worker.tick()                                   # 有買賣的話馬上傳到手機（沒打開就什麼都不做）
 
     def on_us_events(self, events):
-        """美股支線：買賣跳卡片；每週看趨勢、股息、蓋到下一階段、小報告都用小泡泡說一聲"""
-        cards = [e for e in events if e["type"] in ("buy", "switch", "add")]
+        """美股支線：買賣跳卡片；大盤保險、股息、蓋到下一階段、小報告都用小泡泡說一聲"""
+        cards = [e for e in events if e["type"] == "trade"]
         if len(cards) > 3:                                         # 電腦關很久，補做了很多次：看最後一次就好
             cards = cards[-1:]
         for e in cards:
@@ -10113,9 +10137,12 @@ class Pet(QWidget):
             t = e["type"]
             if t == "open":
                 when = us_next(self)
-                text.append("買房基金多了美股支線！從 1,000 美元開始，跟台股分開算，玩法可以自己選" + (f"\n第一次買：{when}" if when and not cards else ""))
-            elif t == "look" and e is [x for x in events if x["type"] == "look"][-1]:
-                text.append(f"美股這週的趨勢：{house_us.trend_text(e['look'])}，繼續抱{'2 倍' if e['look']['lean'] == 2 else '1 倍'}")
+                text.append({"stocks": "美股支線改成只買個股了，不買 ETF！從 1,000 美元重新開始",
+                             "broken": "美股支線的存檔壞掉了，收起來從 1,000 美元重新開始"}.get(e.get("why"), "買房基金多了美股支線！從 1,000 美元開始，只買個股，跟台股分開算")
+                            + (f"\n第一次看：{when}" if when and not cards and not any(x["type"] == "guard" and x["live"] for x in events) else ""))
+            elif t == "guard" and e["live"]:
+                names = "、".join(f"{c} {house_us.name_of(c)}" for c in e["wish"])
+                text.append(f"美股大盤轉弱，美股支線先不買新的（{house_us.guard_text(e['guard'])}）\n每個交易日會再看一次，現在最看好的是 {names}")
             elif t == "dividend":
                 text.append(f"美股支線領到股息 {house_us.usd(e['net'])}（已經扣 30% 稅）")
             elif t == "stage":
@@ -10132,7 +10159,7 @@ class Pet(QWidget):
         self.phone_worker.tick()
 
     def us_card(self, ev):
-        """買進：紙飛機送來；換倍數：撥算盤結算"""
+        """買進：紙飛機送來；有賣掉的：撥算盤結算"""
         if self.house_busy():
             QTimer.singleShot(60 * 1000, lambda: self.us_card(ev))
             return
@@ -10149,15 +10176,18 @@ class Pet(QWidget):
             return
         self.speak(text + "\n點我看", 30, on_click=lambda: show_dialog(ReportDialog(self, week, "us")) if week else open_house(self, "us"))
 
-    def set_us_style(self, key):
-        save_setting("us_house_style", key)
-        if self.house_us.lock.acquire(blocking=False):             # 背景正在做事的話，做完存檔時會自己更新
-            try:
-                self.house_us.refresh_view()
-            finally:
-                self.house_us.lock.release()
-        when = us_next(self)
-        self.speak(f"美股支線改用「{house_us.STYLE[key]['name']}」" + (f"，{when} 開始照新的玩法" if when else ""), 8)
+    def set_us_guard(self, on):
+        save_setting("us_house_guard", on)
+        when, e = us_next(self), house_us.EVIDENCE
+        if on:
+            self.speak("美股支線的大盤保險打開了：S&P 500 低於平均的時候先不買新的", 8)
+        else:
+            self.speak("美股支線的大盤保險關掉了，照常買" + (f"（下次看 {when}）" if when else "")
+                       + f"\n提醒：用以前的股價模擬，關掉以後每個月從 {e['me']['month'] * 100:+.1f}% 變 {e['off']['month'] * 100:+.1f}%，玩 5 年還在賠錢的機會從 {e['me']['lose'] * 100:.0f}% 變 {e['off']['lose'] * 100:.0f}%", 15)
+
+    def set_us_slots(self, n):
+        save_setting("us_house_slots", n)
+        self.speak(f"好，美股支線最多同時抱 {n} 支！手上的不會馬上賣掉", 8)
 
     def on_phone_done(self, r):
         """手機通知傳完了：成功就安靜；一直傳不出去才在電腦上說（一天最多一次）"""

@@ -6587,49 +6587,79 @@ pet.bubble.hide(); app.processEvents()
 for p43 in dirs41:
     _sh37.rmtree(p43, ignore_errors=True)
 
-# ======================= v1.45.0 買房基金分成兩條支線：台股、美股（各自的錢、紀錄、房子） =======================
+# ======================= v1.45.0 買房基金分成兩條支線：台股、美股（各自的錢、紀錄、房子）；v1.46.0 美股支線只買個股 =======================
 import house_us as hu
-import tempfile as _tf45
-from datetime import datetime as _DT45, timedelta as _TD45, timezone as _TZ45
-now45, http45 = (hf.now_tw, hu.now_tw), hu.HTTP
-clock45 = {"now": TW37(2027, 1, 4, 9, 0)}
-hf.now_tw = hu.now_tw = lambda: clock45["now"]
+import functools
+import re
+import tempfile as _tf46
+import urllib.error
+from datetime import datetime as _DT46, timedelta as _TD46, timezone as _TZ46
+now46, http46, sleep46, list46 = (hf.now_tw, hu.now_tw), hu.HTTP, hu.SLEEP, hu.LIST_PATH
+clock46 = {"now": TW37(2027, 1, 4, 9, 0)}
+hf.now_tw = hu.now_tw = lambda: clock46["now"]
+hu.SLEEP = lambda s: None
+# ---- 可以買的名單：只有個別公司，沒有 ETF、基金、不動產信託，也沒有同一家公司的第二種股票 ----
+real46 = hu.stock_list()
+check(len(real46) > 400 and all(re.fullmatch(r"[A-Z]{1,5}(\.[AB])?", c) and n.strip() and w.strip() for c, (n, w) in real46.items()), f"美股名單的格式不對：{len(real46)} 家")
+bad46 = ("SPY VOO IVV SPYM SPLG SSO UPRO QQQ QQQM TQQQ DIA IWM VTI VT VEA VWO TLT GLD SLV USO XLK XLF XLE XLV XLY XLP XLI XLU XLB XLC XLRE VNQ SMH SOXX SOXL ARKK SCHD VIG JEPI "
+         "AMT ARE AVB BXP CCI CPT DLR DOC EQIX EQR ESS EXR FRT HST INVH IRM KIM MAA O PLD PSA REG SBAC SPG UDR VICI VMRK VTR WELL WY GOOG FOX NWS").split()
+check(not set(bad46) & set(real46), f"名單裡有 ETF、不動產信託或第二種股票：{sorted(set(bad46) & set(real46))}")
+check([c for c, x in real46.items() if re.search(r"ETF|ETN|基金|信託|REIT|指數型|正2|反1|槓桿", " ".join(x))] == ["NTRS"] and hu.INDEX not in real46, "名單裡不能有 ETF、基金、信託（NTRS 北方信託是一家銀行，可以）")
+check({"AAPL", "NVDA", "MSFT", "BRK.B", "GOOGL"} <= set(real46) and hu.yahoo("BRK.B") == "BRK-B" and hu.ours("BRK-B") == "BRK.B" and hu.name_of("AAPL") == "蘋果", "名單、代號的寫法")
 # ---- 美東時間、休市日（答案是另外查好寫死的，不是用同一套程式算）----
 check([hu.et_time(TW37(*a)).strftime("%m%d %H%M") for a in ((2027, 1, 4, 23, 30), (2027, 7, 6, 22, 30), (2027, 3, 14, 14, 59), (2027, 3, 14, 15, 0), (2027, 11, 7, 13, 59), (2027, 11, 7, 14, 0))]
       == ["0104 1030", "0706 1030", "0314 0159", "0314 0300", "1107 0159", "1107 0100"], "台灣時間換成美東時間（夏令時間 3/14～11/7）不對")
 check([hu.when_text(hu.tw_time(D)) for D in ("20270104", "20270312", "20270315", "20271105", "20271108")]
       == ["1/4（一）23:30", "3/12（五）23:30", "3/15（一）22:30", "11/5（五）22:30", "11/8（一）23:30"], "美東 10:30 是台灣的幾點不對（夏天 22:30、冬天 23:30）")
-off45 = {2025: "0101 0120 0217 0418 0526 0619 0704 0901 1127 1225", 2026: "0101 0119 0216 0403 0525 0619 0703 0907 1126 1225",
+off46 = {2025: "0101 0120 0217 0418 0526 0619 0704 0901 1127 1225", 2026: "0101 0119 0216 0403 0525 0619 0703 0907 1126 1225",
          2027: "0101 0118 0215 0326 0531 0618 0705 0906 1125 1224", 2028: "0117 0221 0414 0529 0619 0704 0904 1123 1225"}      # 2028 年元旦是星期六：不補休
-check(all(hu.holidays(y) == {f"{y}{x}" for x in v.split()} for y, v in off45.items()), f"美股休市日不對：{ {y: sorted(hu.holidays(y)) for y in off45} }")
+check(all(hu.holidays(y) == {f"{y}{x}" for x in v.split()} for y, v in off46.items()), f"美股休市日不對：{ {y: sorted(hu.holidays(y)) for y in off46} }")
 check([D for D in ("20261127", "20261224", "20270702", "20271126", "20271223", "20280703", "20281124", "20250703") if hu.close_at(D) == 780] == ["20261127", "20261224", "20271126", "20280703", "20281124", "20250703"],
       "美股提早收盤的日子不對")
 check(hu.step_day("20261224", 1) == "20261228" and hu.step_day("20270104", -1) == "20261231" and hu.last_done(TW37(2027, 1, 5, 5, 14)) == "20261231" and hu.last_done(TW37(2027, 1, 5, 5, 15)) == "20270104",
       "前後一個交易日、最新收盤是哪一天不對")
+# ---- 手續費、股數：跟手算的一樣 ----
+cfg46 = dict(hu.DEFAULT_CFG)
+b46, s46 = hu.plan_buy(1000, 85.845, cfg46), hu.sell_result(11, 85.845, cfg46)
+check((b46["shares"], b46["amount"], b46["fee"], b46["cost"]) == (11, 944.77, 3.94, 948.71) and (s46["amount"], s46["fee"], s46["tax"], s46["net"]) == (943.82, 3.94, 0.02, 939.86), f"美股買賣的成本算錯：{b46} {s46}")
+check(hu.plan_buy(88.5, 85.845, cfg46) is None and hu.plan_buy(89, 85.845, cfg46)["shares"] == 1 and hu.plan_buy(1000, 85.845, dict(cfg46, fee_usd=0))["fee"] == 0.94, "買不起 1 股、不收每筆 3 美元的時候")
+check([hu.usd(*a) for a in ((1003.256,), (-3.2, True), (3.2, True), (0.001, True), (-0.004, True), (100000, False, False))] == ["US$1,003.26", "-US$3.20", "+US$3.20", "US$0.00", "US$0.00", "US$100,000"], "美元的寫法")
+
+# ---- 假的 Yahoo：120 家虛構的公司，漲跌會輪流；美東 10:30 的價格 = 開盤＋當天漲跌的 0.3 ----
+CO46 = [f"C{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(116)] + ["BR.B", "BIG", "LOW", "NEW"]
 
 
-class Yahoo45:
-    """假的 Yahoo Finance：S&P 500 照 path 走；SPYM 一樣、SSO 每天漲跌 2 倍。美東 10:30 的價格 = 開盤＋當天漲跌的 0.3"""
-    def __init__(self, path, start="20250102", div=(), split=(), shut=(), base=(80.0, 60.0)):
+class Yahoo46:
+    def __init__(self, n=500, start="20250102", index=lambda t: 0.001, shut=(), own=None):
         self.days, D = [], start
-        while len(self.days) < len(path):
+        while len(self.days) < n:
             if hu.is_open(D) and D not in shut:
                 self.days.append(D)
             D = hu.step_day(D, 1)
-        self.px, a = {"^GSPC": {}, "SPYM": {}, "SSO": {}}, [5000.0, *base]
-        for D, r in zip(self.days, path):
-            for i, (c, k) in enumerate((("^GSPC", 1), ("SPYM", 1), ("SSO", 2))):
-                o = a[i]
-                a[i] = o * (1 + r * k)
-                self.px[c][D] = (o, max(o, a[i]) * 1.002, min(o, a[i]) * 0.998, a[i])
-        self.div, self.split, self.calls, self.fail, self.null, self.nohour, self.boost = dict(div), dict(split), [], set(), "", False, 1.0
+        own = {"BIG": (900.0, lambda t: 0.006), "LOW": (0.05, lambda t: 0.008), "NEW": (30.0, lambda t: 0.01), **(own or {})}      # 太貴買不起、不到 5 美元、上市不到一年：漲再多都不能買
+        self.px = {"^GSPC": self.path(5000.0, index)}
+        for i, c in enumerate(CO46):
+            base, r = own.get(c) or (20.0 + i * 37 % 160, lambda t, i=i: 0.005 * _m37.sin(6.2832 * (t / 300 + i / 116)) + 0.02 * ((i * 7919 + t * 104729) % 1009 / 1009 - 0.5))
+            self.px[c] = self.path(base, r)
+        for D in self.days[:130]:                              # 開始玩的時候（第 330 天）上市才 200 天
+            del self.px["NEW"][D]
+        self.div, self.split, self.calls, self.fail, self.null, self.nohour, self.boost, self.dead, self.gone404 = {}, {}, [], set(), "", False, {}, {}, set()
+
+    def path(self, a, r):
+        out = {}
+        for t, D in enumerate(self.days):
+            o, a = a, a * (1 + r(t))
+            out[D] = (o, max(o, a) * 1.002, min(o, a) * 0.998, a)
+        return out
 
     def mid(self, c, D):
         o, _, _, z = self.px[c][D]
         return o + (z - o) * 0.3
 
-    def unix(self, D, m):
-        return int((_DT45.strptime(D, "%Y%m%d").replace(tzinfo=_TZ45.utc) + _TD45(minutes=m + (240 if hu.tw_time(D).hour == 22 else 300))).timestamp())
+    @staticmethod
+    @functools.lru_cache(maxsize=None)
+    def unix(D, m):
+        return int((_DT46.strptime(D, "%Y%m%d").replace(tzinfo=_TZ46.utc) + _TD46(minutes=m + (240 if hu.tw_time(D).hour == 22 else 300))).timestamp())
 
     def fold(self, c, today):
         """還沒到分割那天：以前的價格是分割前的（比較大）"""
@@ -6643,343 +6673,480 @@ class Yahoo45:
         check(url.startswith(("https://query1.finance.yahoo.com/", "https://query2.finance.yahoo.com/")), f"美股支線只能連 Yahoo Finance：{url}")
         if any(x in url for x in self.fail):
             raise OSError("假的斷線")
-        et = hu.et_time(clock45["now"])
+        et = hu.et_time(clock46["now"])
         today, m = hf.ymd(et.date()), et.hour * 60 + et.minute
         seen = [D for D in self.days if D < today or D == today and m >= 570]
+        has = lambda c, ds: [D for D in ds if D in self.px[c] and D <= self.dead.get(c, "9")]
         if "/spark?" in url:
-            out = []
-            for c in url.split("symbols=")[1].split("&")[0].replace("%5E", "^").split(","):
-                D, P, k = seen[-1], seen[-2], self.fold(c, today)
-                live = D == today and m < hu.close_at(D)
-                out.append({"symbol": c, "response": [{"meta": {"regularMarketPrice": (self.mid(c, D) if live else self.px[c][D][3]) * k * self.boost, "previousClose": self.px[c][P][3] * k,
-                                                                "regularMarketTime": self.unix(D, m if live else hu.close_at(D))}}]})
-            return {"spark": {"result": out}}
-        c = url.split("/chart/")[1].split("?")[0].replace("%5E", "^")
+            codes = [hu.ours(c.replace("%5E", "^")) for c in url.split("symbols=")[1].split("&")[0].split(",")]
+            check(len(codes) <= 20 and all(c in CO46 or c == "^GSPC" for c in codes), f"一次最多問 20 支，而且只能問名單裡的公司：{codes}")
+            codes = [c for c in codes if c not in self.gone404]
+            if not codes:
+                raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+            if "/v7/" in url:
+                out = []
+                for c in codes:
+                    ds = has(c, seen[-30:])
+                    if len(ds) < 2:
+                        continue
+                    D, P, k = ds[-1], ds[-2], self.fold(c, today)
+                    live = D == today and m < hu.close_at(D)
+                    out.append({"symbol": hu.yahoo(c).replace("%5E", "^"), "response": [{"meta": {"regularMarketPrice": (self.mid(c, D) if live else self.px[c][D][3]) * k * self.boost.get(c, 1), "previousClose": self.px[c][P][3] * k,
+                                                                                                 "regularMarketTime": self.unix(D, m if live else hu.close_at(D))}}]})
+                return {"spark": {"result": out}}
+            ds = [D for D in (seen[-5:] if "range=5d" in url else seen[-502:]) if D != self.null]
+            t = {D: self.unix(D, 570) for D in ds}
+            return {hu.yahoo(c).replace("%5E", "^"): {"timestamp": [t[D] for D in has(c, ds)], "close": [self.px[c][D][3] * self.fold(c, today) for D in has(c, ds)]} for c in codes}
+        c = hu.ours(url.split("/chart/")[1].split("?")[0].replace("%5E", "^"))
+        if c in self.gone404:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
         k = self.fold(c, today)
         if "interval=60m" in url:
-            t = [(self.unix(D, x), (self.mid(c, D) if x == 630 else self.px[c][D][0]) * k) for D in seen[-60:] for x in range(570, hu.close_at(D), 60)]
-            t = [] if self.nohour else t
+            t = [] if self.nohour else [(self.unix(D, x), (self.mid(c, D) if x == 630 else self.px[c][D][0]) * k) for D in has(c, seen[-200:]) for x in (570, 630, 690)]
             return {"chart": {"result": [{"timestamp": [a for a, _ in t], "indicators": {"quote": [{"open": [b for _, b in t]}]}}]}}
-        seen = seen[-502:]
-        q = {n: [None if D == self.null else self.px[c][D][i] * k for D in seen] for i, n in enumerate(("open", "high", "low", "close"))}
+        ds = has(c, seen[-252:])
+        q = {n: [None if D == self.null else self.px[c][D][i] * k for D in ds] for i, n in enumerate(("open", "high", "low", "close"))}
         ev = {"dividends": {str(i): {"amount": v * k, "date": self.unix(X, 570)} for i, ((code, X), v) in enumerate(self.div.items()) if code == c and X <= today},
               "splits": {str(i): {"numerator": v, "denominator": 1, "date": self.unix(X, 570)} for i, ((code, X), v) in enumerate(self.split.items()) if code == c and X <= today}}
-        return {"chart": {"result": [{"timestamp": [self.unix(D, 570) for D in seen], "events": ev, "indicators": {"quote": [q]}}]}}
+        return {"chart": {"result": [{"timestamp": [self.unix(D, 570) for D in ds], "events": ev, "indicators": {"quote": [q]}}]}}
 
 
-dirs45, style45 = [], {"style": "hold"}
+dirs46 = [_tf46.mkdtemp(prefix="us-list-")]
+hu.LIST_PATH = Path(dirs46[0]) / "us_stocks.json"
+hu.LIST_PATH.write_text(json.dumps({"stocks": [[c, f"公司{c}", f"做{c}的"] for c in CO46]}, ensure_ascii=False), encoding="utf-8")
+hu.stock_list.cache_clear()
+check(list(hu.stock_list()) == CO46, "名單檔讀不到")
 
 
-def us45(yahoo=None, cfg=None):
-    dirs45.append(_tf45.mkdtemp(prefix="us-test-"))
+def us46(yahoo=None, **cfg):
+    dirs46.append(_tf46.mkdtemp(prefix="us-test-"))
     if yahoo:
         hu.HTTP = yahoo
-    return hu.UsFund(dirs45[-1], lambda: dict(cfg or style45))
+    return hu.UsFund(dirs46[-1], lambda: cfg)
 
 
-def at45(D, h, m=0):
-    clock45["now"] = hu.tw_time(D, h * 60 + m)
-    return clock45["now"]
+def at46(D, h, m=0):
+    clock46["now"] = hu.tw_time(D, h * 60 + m)
+    return clock46["now"]
 
 
-def go45(f, D, *when):
+def go46(f, D, *when):
     """D 那天美東的這些時間各看一次（跟寵物一樣：due 才 run）→ 事件"""
     ev = []
     for h, m in when or ((10, 30), (16, 15)):
-        at45(D, h, m)
+        at46(D, h, m)
         if f.due():
             ev += f.run()
     return ev
 
 
-kinds45 = lambda ev: [e["type"] for e in ev]
-near45 = lambda a, b, tol=0.006: abs(a - b) < tol
-# ---- 手續費、股數、趨勢：跟手算的一樣 ----
-cfg45 = dict(hu.DEFAULT_CFG)
-b45, s45 = hu.plan_buy(1000, 85.845, cfg45), hu.sell_result(11, 85.845, cfg45)
-check((b45["shares"], b45["amount"], b45["fee"], b45["cost"]) == (11, 944.77, 3.94, 948.71) and (s45["amount"], s45["fee"], s45["tax"], s45["net"]) == (943.82, 3.94, 0.02, 939.86), f"美股買賣的成本算錯：{b45} {s45}")
-check(hu.plan_buy(88.5, 85.845, cfg45) is None and hu.plan_buy(89, 85.845, cfg45)["shares"] == 1 and hu.plan_buy(1000, 85.845, dict(cfg45, fee_usd=0))["fee"] == 0.94, "買不起 1 股、不收每筆 3 美元的時候")
-check([hu.usd(*a) for a in ((1003.256,), (-3.2, True), (3.2, True), (0.001, True), (-0.004, True), (100000, False, False))] == ["US$1,003.26", "-US$3.20", "+US$3.20", "US$0.00", "US$0.00", "US$100,000"], "美元的寫法")
-up45 = [100 * 1.001 ** i for i in range(300)]
-t45 = hu.trend(up45)
-check(t45["votes"] == 4 and near45(t45["gap"]["year"], 1.001 ** 252 - 1, 1e-4) and near45(t45["gap"]["half"], 1.001 ** 126 - 1, 1e-4) and hu.trend(up45[::-1])["votes"] == 0 and hu.trend(up45[:252]) is None
-      and hu.trend(up45 + [up45[-1] * 0.85])["votes"] == 2, f"4 個趨勢指標：一路漲 4 個、一路跌 0 個、資料不到一年就是不知道：{t45}")
-check(hu.trend_lines(t45)[0].startswith("✓ 現在比最近 200 天平均高 ") and hu.trend_lines(hu.trend(up45[::-1]))[1].startswith("✗ 現在比一年前低 ") and hu.trend_text(t45) == "4 個趨勢指標有 4 個往上", "趨勢要寫成白話")
-# ---- 一直抱：第一天 10:30 買，之後不動；股息扣 30% 稅、分割換算 ----
-y45 = Yahoo45([0.001] * 260 + [0.004] + [0.0005] * 60)
-D45 = y45.days[260:]                                          # D45[0] = 第一次買的那天
-y45.split = {("SPYM", D45[5]): 2.0}                           # 第 6 天 1 股分割成 2 股
-style45["style"] = "auto"
-f45 = us45(y45)
-at45(D45[0], 9, 0)
-ev45 = f45.run()
-check(kinds45(ev45) == ["open"] and ev45[0]["first"] == D45[0] and f45.state["cash"] == 1000 and not f45.state["lots"] and f45.next_time() == hu.tw_time(D45[0]) and not f45.due(), f"還沒到美東 10:30 不能買：{kinds45(ev45)}")
-n45 = len(y45.calls)
-at45(D45[0], 10, 29)
-check(not f45.due(), "10:29 還不能買")
-ev45 = go45(f45, D45[0], (10, 30))
-p45 = hu.plan_buy(1000, y45.mid("SPYM", D45[0]) * 2, cfg45)      # 分割以前，股價是兩倍
-L45 = f45.state["lots"][0]
-check(kinds45(ev45) == ["buy"] and ev45[0]["live"] and L45["code"] == "SPYM" and L45["shares"] == p45["shares"] and L45["cost"] == p45["cost"] and near45(f45.state["cash"], 1000 - p45["cost"]) and not L45["est"]
-      and L45["at"] == hu.tw_time(D45[0]).strftime("%Y%m%d %H:%M") and len(y45.calls) == n45 + 1, f"10:30 要用現在的價格買 SPYM，而且只問一次：{ev45} {len(y45.calls) - n45}")
-check(not f45.due() and kinds45(go45(f45, D45[0], (10, 31), (12, 0), (15, 59))) == [], "買完以後同一天不能再買")
-val45 = lambda f, c: round(f.state["cash"] + hu.sell_result(hu.shares_of(f.state), c, cfg45)["net"], 2)
-check(f45.state["value_hist"] == [[D45[0], val45(f45, y45.mid("SPYM", D45[0]) * 2), 0]], f"買完要記總資產：{f45.state['value_hist']}")
-go45(f45, D45[0], (16, 15))
-go45(f45, D45[1])
-h45 = f45.state["value_hist"]
-check(h45[0] == [D45[0], val45(f45, y45.px["SPYM"][D45[0]][3] * 2), 1] and h45[1] == [D45[1], val45(f45, y45.mid("SPYM", D45[1]) * 2), 0], f"收盤以後，前一天的總資產要改用收盤價：{h45}")
-again45 = hu.UsFund(f45.dir, lambda: dict(style45))
-check(again45.state == f45.state and again45.mk == f45.mk and not again45.due(), "關掉再打開要一樣，不能重買")
-y45.div = {("SPYM", D45[3]): 0.5, ("SPYM", D45[0]): 9.9, ("SSO", D45[3]): 7.0}      # 買進當天除息的領不到；沒有抱的那支不算
-c45, n45 = f45.state["cash"], L45["shares"]
-ev45 = go45(f45, D45[2]) + go45(f45, D45[3])
-check("dividend" not in kinds45(ev45), "除息當天早上還不知道，晚一天才會算到")
-ev45 = go45(f45, D45[4])
-got45 = round(n45 * 0.5 * 2 * 0.7, 2)                         # 分割前的 1 股配 1 元（Yahoo 分割後會寫成 0.5）
-check(kinds45(ev45) == ["dividend"] and ev45[0]["net"] == got45 and f45.state["cash"] == round(c45 + got45, 2) and f45.state["paid"][-1]["date"] == D45[3], f"股息要扣 30% 稅變成現金：{ev45} {got45}")
-o45 = f45.overview()
-check(near45(o45["real"], got45) and near45(o45["total"], 1000 + o45["real"] + o45["unreal"]) and o45["divs"] == got45, f"總資產要等於本金＋已實現＋未實現：{o45}")
-was45 = f45.overview()["total"]
-ev45 = go45(f45, D45[5], (10, 30), (12, 0), (15, 50))
-check(ev45 == [] and f45.state["last_day"] == D45[4] and f45.state["lots"][0]["shares"] == n45, "分割當天早上股價突然少一半，Yahoo 還沒換算好：先不要動")
-go45(f45, D45[5], (16, 15))
-L45 = f45.state["lots"][0]
-check(L45["shares"] == n45 * 2 and near45(L45["price"], y45.mid("SPYM", D45[0]), 0.001) and abs(f45.overview()["total"] / was45 - 1) < 0.01 and near45(sum(x["net"] for x in f45.state["paid"]), got45), f"1 股分割成 2 股：股數加倍、買進價減半、總資產不變：{L45} {was45} {f45.overview()['total']}")
-# ---- 趨勢 2 倍：每週第一個交易日看一次，3 個以上換 2 倍、1 個以下換回 1 倍、剛好 2 個不動（跟另外寫的模擬一筆一筆比）----
-path45 = [0.001] * 262 + [-0.02] * 12 + [0.012] * 9 + [0.001] * 8 + [-0.015] * 9 + [0.02] * 14 + [0.001] * 25 + [-0.03] * 11 + [0.001] * 15
+def rank46(y, D):
+    """另外算的排名：D 前一天的收盤 ÷ 再往前 126 個交易日的收盤（滿一年、5 美元以上）"""
+    i, out = sum(x < D for x in y.days) - 1, []
+    for c in CO46:
+        p, a, b = y.px[c], y.days[i], y.days[i - 126]
+        if y.days[i - 252] in p and a in p and b in p and p[a][3] * y.fold(c, D) >= 5:
+            out.append((-p[a][3] / p[b][3], c))
+    return [c for _, c in sorted(out)]
 
 
-def votes45(y, D):
-    c = [y.px["^GSPC"][x][3] for x in y.days if x < D]
-    return (c[-1] * 200 > sum(c[-200:])) + (c[-1] > c[-253]) + (c[-1] > c[-127]) + (sum(c[-50:]) * 4 > sum(c[-200:]))
-
-
-def simple45(y, days, first=""):
-    """另外寫的簡單模擬 → [(哪一天, 換成哪支, 幾股)], 現金"""
-    cash, n, code, lean, week, log = 1000.0, 0, "", 0, None, []
+def simple46(y, days, guard=True, slots=2):
+    """另外寫的簡單模擬（照那天真正的股價和股數）→ ([(哪一天, 買／賣, 代號, 幾股)], 現金, 手上)"""
+    cash, own, log = 1000.0, [], []
     for D in days:
-        w = hf.to_date(D).isocalendar()[:2]
-        if w != week:
-            v, week = votes45(y, D), w
-            lean = 2 if v >= 3 else 1 if v <= 1 else lean or 1
-        new = "SSO" if lean == 2 else "SPYM"
-        if new == code:
-            continue
-        if code:
-            a = round(n * y.mid(code, D) * 0.9995, 2)
-            cash += a - round(a * 0.001 + 3, 2) - max(0.01, round(a * 0.0000206 + n * 0.000195, 2))
-        p = y.mid(new, D) * 1.0005
-        n = int((cash - 3) / (p * 1.001))
-        cash, code = round(cash - round(n * p, 2) - round(round(n * p, 2) * 0.001 + 3, 2), 2), new
-        log.append((D, new, n))
-    return log, cash
+        R, i = rank46(y, D), y.days.index(D)
+        for x in own:
+            x["n"] *= y.split.get((x["c"], D), 1)
+            x["wait"] += round(x["n"] * y.div.get((x["c"], D), 0) * y.fold(x["c"], D) * 0.7, 2)
+            x["h"] += 1
+        cash = round(cash + sum(x["wait"] for x in own), 2)
+        for x in own:
+            x["wait"] = 0
+        for x in list(own):
+            if x["h"] >= 60 and (R.index(x["c"]) + 1) / len(R) > 0.5:
+                a = round(x["n"] * y.mid(x["c"], D) * y.fold(x["c"], D) * 0.9995, 2)
+                cash = round(cash + a - round(a * 0.001 + 3, 2) - max(0.01, round(a * 0.0000206 + x["n"] * 0.000195, 2)), 2)
+                own.remove(x)
+                log.append((D, "賣", x["c"], x["n"]))
+        c200 = [y.px["^GSPC"][x][3] for x in y.days[i - 200:i]]
+        while len(own) < slots and not (guard and c200[-1] < sum(c200) / 200) and (not own or cash >= 0.15 * (cash + sum(x["cost"] for x in own))):
+            room, hit = cash / (slots - len(own)), None
+            for c in R:
+                p = y.mid(c, D) * y.fold(c, D) * 1.0005
+                n = int((room - 3) / (p * 1.001))
+                if c not in [x["c"] for x in own] and n >= 1:
+                    a = round(n * p, 2)
+                    hit = {"c": c, "n": n, "cost": round(a + round(a * 0.001 + 3, 2), 2), "h": 0, "wait": 0}
+                    break
+            if not hit:
+                break
+            cash = round(cash - hit["cost"], 2)
+            own.append(hit)
+            log.append((D, "買", hit["c"], hit["n"]))
+    return log, cash, own
 
 
-trade45 = lambda ev: [(e["date"], e["pos"]["code"], e["pos"]["shares"]) for e in ev if e["type"] in ("buy", "switch")]
-y45t = Yahoo45(path45)
-D45 = y45t.days[258:]
-style45["style"] = "trend"
-t45f = us45(y45t)
-at45(D45[0], 9, 0); t45f.run()
-ev45 = [e for D in D45 for e in go45(t45f, D)]
-want45, cash45 = simple45(y45t, D45)
-check(trade45(ev45) == want45 and len(want45) >= 4 and {x[1] for x in want45} == {"SPYM", "SSO"} and t45f.state["cash"] == cash45, f"趨勢 2 倍的買賣要跟另外寫的模擬一樣：{trade45(ev45)} {want45} {t45f.state['cash']} {cash45}")
-mon45 = [D for i, D in enumerate(D45) if i == 0 or hf.to_date(D).isocalendar()[1] != hf.to_date(D45[i - 1]).isocalendar()[1]]
-look45 = [e for e in ev45 if e.get("look")]
-check([e["date"] for e in look45] == mon45 and all(e["look"]["votes"] == votes45(y45t, e["date"]) and e["look"]["lean"] == (2 if e["look"]["votes"] >= 3 else 1 if e["look"]["votes"] <= 1 else e["look"]["lean"]) for e in look45)
-      and {e["why"] for e in look45} == {"up", "down", "mid"}, f"每週只看一次、只用前一天以前的收盤價：{[(e['date'], e['look']['votes'], e['why']) for e in look45]}")
-tr45 = t45f.state["trades"]
-o45 = t45f.overview()
-check(len(tr45) == len(want45) - 1 and near45(sum(t["pnl"] for t in tr45), o45["real"], 0.02) and [t["sold"] for t in tr45] == [2 * i + 2 for i in range(len(tr45))] and all(t["sell_at"] and t["why_sold"] and not t["sell_est"] for t in tr45),
-      f"每一筆賣出的賺賠加起來要等於已實現損益：{[t['pnl'] for t in tr45]} {o45['real']}")
-sw45 = next(e for e in ev45 if e["type"] == "switch")
-check(sw45["sold"][0]["code"] != sw45["pos"]["code"] and near45(sw45["before"] - sw45["after"], 2 * sw45["pos"]["fee"] + sw45["pos"]["amount"] * 0.001, 0.5) and sw45["live"], f"換倍數：先賣再買，總資產只少手續費和價差：{sw45['before']} {sw45['after']}")
-check(t45f.styles()["trend"] == o45["total"] and t45f.styles()["hold"] != o45["total"] and t45f.state["paper"]["hold"]["lots"][0]["date"] == D45[0], f"陪著比的假帳戶：跟真的一樣的玩法要變成一樣多：{t45f.styles()} {o45['total']}")
-# 中途換玩法：下一個交易日就照新的，不用等下週；換回來也是
-nxt45 = Yahoo45(path45[:-26] + [0.001] * 10)                  # 還在往上、抱著 2 倍的時候
-c45f, E45 = us45(nxt45), nxt45.days[-10:]
-at45(E45[0], 9, 0); c45f.run()
-check(kinds45(go45(c45f, E45[0])) == ["buy"] and c45f.state["lots"][0]["code"] == "SSO", "趨勢往上的時候第一次就抱 2 倍")
-style45["style"] = "hold"
-ev45 = go45(c45f, E45[1])
-check([x[:2] for x in trade45(ev45)] == [(E45[1], "SPYM")] and ev45[0]["why"] == "hold" and ev45[0]["look"] is None, f"改成一直抱：下一個交易日換成 SPYM：{trade45(ev45)}")
-style45["style"] = "trend"
-ev45 = go45(c45f, E45[2])
-check([x[:2] for x in trade45(ev45)] == [(E45[2], "SSO")] and ev45[0]["look"]["votes"] >= 3, f"改成趨勢 2 倍：馬上看趨勢，不用等下週：{trade45(ev45)}")
-style45["style"] = "亂寫"
-check(c45f.cfg()["style"] == "hold", "看不懂的玩法用預設的")
-# ---- 電腦沒開：用那天美東 10:30 的真實股價補做，結果要跟一直開著一樣 ----
-style45["style"] = "trend"
-off45f = us45(y45t)
-at45(D45[0], 9, 0); off45f.run()
-gap45 = set(D45[3:9]) | set(D45[14:27]) | {x[0] for x in want45[1:3]}      # 換倍數的那兩天電腦也剛好沒開
-ev45 = [e for D in D45 for e in (go45(off45f, D) if D not in gap45 else [])]
-check(trade45(ev45) == want45 and off45f.state["cash"] == cash45 and [x[0] for x in off45f.state["value_hist"]] == D45, f"電腦沒開的日子要照當時的股價補做：{trade45(ev45)}")
-check(all(near45(off45f.trend_at(D)["close"], y45t.px["^GSPC"][hu.step_day(D, -1)][3]) for D in D45[1:]), "補做的時候也只能用前一天以前的收盤價，不能偷看當天的")
-est45 = [e for e in ev45 if e["type"] in ("switch", "look") and not e["live"]]
-check(est45 and all(e["date"] in gap45 and e["at"] == hu.tw_time(e["date"]).strftime("%Y%m%d %H:%M") for e in est45) and any("interval=60m" in u for u in y45t.calls), f"補做的要標出來、時間寫那天的 10:30：{[(e['date'], e['at']) for e in est45]}")
-y45t.nohour, no45 = True, us45(y45t)                          # 每小時的資料也沒有：用開盤價和當天均價估算
-at45(D45[0], 9, 0); no45.run()
-at45(D45[1], 9, 0)
-ev45 = no45.run()
-bar45 = y45t.px[ev45[0]["pos"]["code"]][D45[0]]
-check(kinds45(ev45) == ["buy"] and not ev45[0]["live"] and near45(ev45[0]["pos"]["price"], (bar45[0] + (bar45[1] + bar45[2] + bar45[3]) / 3) / 2, 0.01), f"沒有每小時的資料要用開盤價和均價估算：{ev45}")
-y45t.nohour = False
-# ---- 連不到、昨天空著、臨時休市、臨時沒開盤 ----
-style45["style"] = "hold"
-y45 = Yahoo45([0.001] * 280, shut=("20260210",))
-D45 = [D for D in y45.days if D >= "20260202"]
-e45f = us45(y45)
-at45(D45[0], 9, 0); e45f.run()
-y45.fail = {"spark"}
-n45 = len(y45.calls)
-at45(D45[0], 10, 30)
-check(e45f.due() and e45f.run() == [] and len(y45.calls) == n45 + 2 and "query2" in y45.calls[-1] and not e45f.due(), "即時股價連不到：換 query2 再試一次，然後等幾分鐘")
-at45(D45[0], 10, 31); check(not e45f.due(), "剛剛失敗，不能每分鐘一直問")
-at45(D45[0], 10, 33); check(e45f.due() and e45f.run() == [], "過兩分鐘再試")
-y45.fail = set()
-at45(D45[0], 10, 40)
-ev45 = e45f.run()
-check(kinds45(ev45) == ["buy"] and ev45[0]["live"] and ev45[0]["at"].endswith("40") and "live" not in e45f.mk["tries"], f"連上了就補買，寫真的時間：{ev45}")
-y45.null = D45[1]                                              # Yahoo 有時候最新一天的收盤價先空著
-y45.boost = 1.0
-go45(e45f, D45[1])
-check(e45f.close("SPYM", D45[1]) == round(y45.px["SPYM"][D45[1]][3], 4) and e45f.close("^GSPC", D45[1]) == round(y45.px["^GSPC"][D45[1]][3], 4) and not e45f.stale(clock45["now"]), "收盤價空著的話用報價補上")
-go45(e45f, D45[2])
-check(e45f.close("SPYM", D45[1]) and e45f.state["value_hist"][1] == [D45[1], val45(e45f, y45.px["SPYM"][D45[1]][3]), 1], "重新下載的時候，補過的收盤價不能又不見")
-y45.null = ""
-for D in D45[3:6]:
-    go45(e45f, D)
-check(e45f.state["last_day"] == "20260209", f"先走到臨時休市的前一天：{e45f.state['last_day']}")
-ev45 = go45(e45f, "20260210", (10, 30), (12, 0), (16, 15), (18, 0))
-check(ev45 == [] and e45f.state["last_day"] == "20260209", "臨時休市：沒有今天的股價就不能買賣")
-go45(e45f, "20260211")
-check(e45f.state["last_day"] == "20260211" and "20260210" not in [x[0] for x in e45f.state["value_hist"]], f"臨時休市那天自動跳過：{e45f.state['value_hist'][-3:]}")
-wild45 = us45(y45)
-at45(D45[0], 9, 0); wild45.run()
-y45.boost = 1.6
-check(go45(wild45, D45[0], (10, 30)) == [] and not wild45.state["lots"], "股價跟昨天差太多（資料怪怪的）不能買")
-y45.boost = 1.0
-late45 = us45(y45)                                             # 今天收盤前 5 分鐘才打開：從下一個交易日開始
-at45(D45[0], 15, 55); late45.run()
-check(late45.state["start"] == D45[1] and not late45.state["lots"] and late45.next_time() == hu.tw_time(D45[1]), "快收盤了才打開，從下一個交易日開始")
-# 趨勢的資料還沒到齊：先抱 1 倍，資料到了隔天再看；太舊的收盤價不能拿來判斷
-style45["style"] = "trend"
-no45 = us45(y45t)
-y45t.fail = {"interval=1d&events"}
-T45 = y45t.days[258:]
-at45(T45[0], 9, 0); no45.run()
-ev45 = go45(no45, T45[0], (10, 30))
-check(kinds45(ev45) == ["buy"] and ev45[0]["pos"]["code"] == "SPYM" and ev45[0]["why"] == "nodata" and "還沒到齊" in hu.why_text("nodata") and no45.state["look"] is None, f"每日股價連不到：先抱 1 倍：{ev45}")
-y45t.fail = set()
-at45(T45[0], 18, 0); no45.run()
-ev45 = go45(no45, T45[1])
-check([x[:2] for x in trade45(ev45)] == [(T45[1], "SSO")] and ev45[0]["look"]["votes"] == votes45(y45t, T45[1]), f"資料到了，隔天就看（不用等下週）：{trade45(ev45)}")
-cut45 = no45.mk["data"]["^GSPC"]["bar"]
-for x in [x for x in cut45 if x > hu.step_day(T45[0], -8)]:
-    del cut45[x]
-check(no45.trend_at(T45[1]) is None and no45.trend_at(hu.step_day(T45[0], -7)) is not None, "收盤價太舊（超過 7 天）要當作還不知道")
-style45["style"] = "hold"
-hu.HTTP = y45
-# ---- 閒錢夠多才加買（合成一支）、賠光下一輪、蓋到下一階段、存到目標 ----
-at45(D45[1], 10, 30); late45.run()
-late45.state["cash"] = round(late45.state["cash"] + 100, 2)
-check(go45(late45, D45[2]) == [], "閒錢 150 美元、手續費超過 2%：先不加買")
-late45.state["cash"] = round(late45.state["cash"] + 100, 2)
-ev45 = go45(late45, D45[3])
-o45 = late45.overview()
-check(kinds45(ev45) == ["add"] and len(late45.state["lots"]) == 2 and len(o45["list"]) == 1 and o45["list"][0]["shares"] == hu.shares_of(late45.state) and near45(o45["list"][0]["cost"], sum(x["cost"] for x in late45.state["lots"])), f"閒錢夠多就加買，畫面上算同一支：{ev45} {o45['list']}")
-late45.state["cash"] += 1200
-ev45 = go45(late45, D45[4])
-check("stage" in kinds45(ev45) and late45.state["best_stage"] == 1 and next(e for e in ev45 if e["type"] == "stage")["stage"] == 1, f"總資產過 2,000 美元要說房子蓋到下一階段：{kinds45(ev45)}")
-late45.state["cash"] += 99000
-ev45 = go45(late45, D45[5])
-check("goal" in kinds45(ev45) and late45.state["goal_done"] == D45[5], f"存到 10 萬美元：{kinds45(ev45)}")
-late45.state.update(cash=90.0, lots=[])
-ev45 = go45(late45, "20260211") + go45(late45, "20260212")
-check("broke" in kinds45(ev45) and late45.state["round"] == 2 and late45.state["cash"] < 1000 and late45.state["lots"] and late45.overview()["real"] == 0 and len(late45.series(late45.state, 1.0, "20260212")) == 3, f"剩不到 100 美元：直接下一輪，從 1,000 美元重新開始：{kinds45(ev45)} {late45.state['cash']}")
-# 存檔、股價檔壞掉：收起來重新開始，寵物還是打得開
-bad45 = Path(dirs45[0]) / "bad"
-for text45 in ('{"v": 1}', '{"v": 1, "cash": "多少", "lots": [{}], "trades": [], "paid": [], "rounds": [{"start": "20260101"}], "round": 1, "value_hist": []}', "{壞掉", "[]"):
-    _sh37.rmtree(bad45, ignore_errors=True); bad45.mkdir()
-    (bad45 / "state.json").write_text(text45, encoding="utf-8")
-    (bad45 / "market.json").write_text('{"data": {"SPYM": 5}, "tries": {}}', encoding="utf-8")
-    b45 = hu.UsFund(bad45)
-    check(b45.state is None and b45.view is None and b45.mk == {"data": {}, "tries": {}} and b45.due() and b45.overview()["total"] == 1000 and ((bad45 / "archive" / "state-broken.json").exists() == text45.startswith('{"v"')), f"存檔壞掉也要打得開：{text45}")
+kinds46 = lambda ev: [e["type"] for e in ev]
+near46 = lambda a, b, tol=0.006: abs(a - b) < tol
+deal46 = lambda ev: [x for e in ev if e["type"] == "trade" for x in [(e["date"], "賣", t["code"], t["shares"]) for t in e["sold"]] + [(e["date"], "買", t["code"], t["shares"]) for t in e["bought"]]]
+own46 = lambda f: {x["code"]: x["shares"] for x in f.state["lots"]}
+val46 = lambda f, price: round(f.state["cash"] + sum(hu.sell_result(x["shares"], price(x["code"]), cfg46)["net"] for x in f.state["lots"]), 2)
+# ---- 第一天：10:30 才買，買前 2 名買得起的公司，錢平分；一次就問完 ----
+y46 = Yahoo46()
+D46 = y46.days[330:]                                          # D46[0] = 第一次買的那天
+f46 = us46(y46)
+at46(D46[0], 9, 0)
+ev46 = f46.run()
+R46 = rank46(y46, D46[0])
+check(kinds46(ev46) == ["open"] and ev46[0]["first"] == D46[0] and ev46[0]["why"] == "new" and f46.state["cash"] == 1000 and not f46.state["lots"] and f46.next_time() == hu.tw_time(D46[0]) and not f46.due(), f"還沒到美東 10:30 不能買：{kinds46(ev46)}")
+check([c for _, c, _ in f46.ranking()] == R46 and "BIG" in R46[:3] and not {"LOW", "NEW"} & set(R46) and len(f46.mk["days"]) == hu.KEEP_DAYS and sum("range=2y" in x for x in y46.calls) == 7, f"排名：過去半年漲最多的在前面，不到 5 美元、上市不到一年的不排：{[c for _, c, _ in f46.ranking()][:6]} {R46[:6]}")
+n46 = len(y46.calls)
+at46(D46[0], 10, 29)
+check(not f46.due(), "10:29 還不能買")
+ev46 = go46(f46, D46[0], (10, 30))
+want46, cash46, own_46 = simple46(y46, D46[:1])
+pick46 = [c for c in R46 if c != "BIG"][:2]
+check(kinds46(ev46) == ["trade"] and ev46[0]["live"] and not ev46[0]["sold"] and deal46(ev46) == want46 and [x[2] for x in want46] == pick46 and f46.state["cash"] == cash46 and len(y46.calls) == n46 + 1 and ev46[0]["at"].endswith("22:30"),
+      f"10:30 用現在的價格買前 2 名買得起的公司，而且只問一次：{deal46(ev46)} {want46} {len(y46.calls) - n46}")
+L46 = f46.state["lots"][0]
+check(L46["why"]["rank"] == R46.index(L46["code"]) + 1 and L46["why"]["n"] == len(R46) and near46(L46["why"]["half"], y46.px[L46["code"]][y46.days[329]][3] / y46.px[L46["code"]][y46.days[203]][3] - 1, 1e-4)
+      and near46(L46["why"]["m1"], y46.px[L46["code"]][y46.days[329]][3] / y46.px[L46["code"]][y46.days[308]][3] - 1, 1e-4) and L46["name"] == f"公司{L46['code']}" and L46["what"] and "過去半年漲" in hu.why_lines(L46["why"])[0], f"買的理由要記下來：{L46}")
+check(not f46.due() and kinds46(go46(f46, D46[0], (10, 31), (12, 0), (15, 59))) == [], "買完以後同一天不能再買")
+check(f46.state["value_hist"] == [[D46[0], val46(f46, lambda c: y46.mid(c, D46[0])), 0]], f"買完要記總資產：{f46.state['value_hist']}")
+n46 = len(y46.calls)
+go46(f46, D46[0], (16, 15))
+check(sum("range=5d" in x for x in y46.calls[n46:]) == 7 and not any("range=2y" in x for x in y46.calls[n46:]) and len(y46.calls) - n46 == 10, f"平常每天只抓最近 5 天，不用整個重抓：{len(y46.calls) - n46} 次")
+go46(f46, D46[1])
+h46 = f46.state["value_hist"]
+check(h46[0] == [D46[0], val46(f46, lambda c: round(y46.px[c][D46[0]][3], 4)), 1] and h46[1] == [D46[1], val46(f46, lambda c: y46.mid(c, D46[1])), 0], f"收盤以後，前一天的總資產要改用收盤價：{h46}")
+again46 = hu.UsFund(f46.dir)
+check(again46.state == f46.state and again46.mk == f46.mk and not again46.due(), "關掉再打開要一樣，不能重買")
+o46 = f46.overview()
+check([x["code"] for x in o46["list"]] == pick46 and near46(o46["total"], 1000 + o46["real"] + o46["unreal"]) and all(x["rank"] == rank46(y46, D46[2]).index(x["code"]) + 1 for x in o46["list"]), f"總資產要等於本金＋已實現＋未實現：{o46}")
+# ---- 玩久一點：抱滿 60 天、掉到後面一半才賣；股息扣 30% 稅、分割、大盤保險；電腦有時候沒開。跟另外寫的模擬一筆一筆比 ----
+drop46 = lambda t: -0.012 if 380 <= t < 400 else 0.012 if 430 <= t < 450 else 0.001
+y46 = Yahoo46(index=drop46)
+D46 = y46.days[330:]
+first46 = simple46(y46, D46[:1])[2]
+y46.split = {(first46[0]["c"], D46[20]): 3.0}
+y46.div = {(first46[0]["c"], D46[0]): 9.9, (first46[0]["c"], D46[10]): 0.4, (first46[1]["c"], D46[30]): 0.5, ("CAA", D46[12]): 7.0}      # 買進當天除息的領不到；沒有抱的那支不算
+want46, cash46, own_46 = simple46(y46, D46)
+f46 = us46(y46)
+at46(D46[0], 9, 0); f46.run()
+ev46 = [e for D in D46 for e in go46(f46, D)]
+f46.run(at46(D46[-1], 20, 0))
+check(deal46(ev46) == want46 and f46.state["cash"] == cash46 and own46(f46) == {x["c"]: x["n"] for x in own_46} and len({x[0] for x in want46 if x[1] == "賣"}) >= 2, f"買賣要跟另外寫的模擬一樣：{deal46(ev46)} {want46} {f46.state['cash']} {cash46}")
+o46, tr46 = f46.overview(), f46.state["trades"]
+check(o46["total"] == val46(f46, lambda c: round(y46.px[c][D46[-1]][3], 4)) and near46(sum(t["pnl"] for t in tr46) + sum(x["dividend"] for x in f46.state["lots"]), o46["real"], 0.02) and all(t["held"] >= 60 and "後面一半" in t["why_sold"] for t in tr46), f"每一筆賣出的賺賠加起來要等於已實現損益：{[t['pnl'] for t in tr46]} {o46['real']}")
+check([x["date"] for x in f46.state["paid"]] == [D46[10], D46[30]] and "split" not in kinds46(ev46) and {e["type"] for e in ev46} >= {"dividend", "report", "trade"}, f"股息：{f46.state['paid']}")
+low46 = [D for i, D in enumerate(y46.days) if i >= 330 and y46.px["^GSPC"][y46.days[i - 1]][3] < sum(y46.px["^GSPC"][x][3] for x in y46.days[i - 200:i]) / 200]
+check(low46 and not [x for x in want46 if x[1] == "買" and x[0] in low46] and all(bool(f46.blocked(D)) == (D in low46) for D in D46), f"大盤保險：S&P 500 低於 200 天平均的那幾天不能買：{low46[:1]} {low46[-1:]}")
+rest46 = simple46(y46, D46, guard=False)[0]
+check(rest46 != want46 and any(x[0] in low46 for x in rest46), "測試的路徑要真的考得到大盤保險")
+off_46 = set(D46[3:9]) | set(D46[14:27]) | {D46[31]} | {x[0] for x in want46[2:4]}      # 分割、買賣的那幾天電腦也剛好沒開
+g46 = us46(y46)
+at46(D46[0], 9, 0); g46.run()
+ev_46 = [e for D in D46 for e in (go46(g46, D) if D not in off_46 else [])]
+g46.run(at46(D46[-1], 20, 0))
+check(deal46(ev_46) == want46 and g46.state["cash"] == cash46 and g46.state["value_hist"] == f46.state["value_hist"], f"電腦沒開的日子要照當時的股價補做：{deal46(ev_46)}")
+est46 = [e for e in ev_46 if e["type"] == "trade" and not e["live"]]
+check(est46 and all(e["date"] in off_46 and e["at"] == hu.tw_time(e["date"]).strftime("%Y%m%d %H:%M") for e in est46) and all(x["est"] for e in est46 for x in e["bought"]), f"補做的要標出來、時間寫那天的 10:30：{[(e['date'], e['at']) for e in est46]}")
+# ---- 大盤保險：擋著的時候說一次就好、手上的不動；關掉就照常買；資料不夠就當作不知道 ----
+y46 = Yahoo46(n=360, index=lambda t: -0.02 if t in (300, 301, 302, 303, 304, 305, 306) else 0.02 if t in (333, 334, 335, 336) else 0.001)
+D46 = y46.days[330:]
+f46 = us46(y46)
+at46(D46[0], 9, 0); f46.run()
+ev46 = go46(f46, D46[0])
+g46 = f46.guard()
+avg46 = sum(y46.px["^GSPC"][D][3] for D in y46.days[131:331]) / 200
+check(kinds46(ev46) == ["guard"] and ev46[0]["live"] and ev46[0]["wish"] == [c for c in rank46(y46, D46[0]) if c != "BIG"][:2] and f46.state["cash"] == 1000 and not f46.state["lots"], f"S&P 500 低於 200 天平均：先不買，說一聲最看好的是誰：{ev46}")
+check(g46["below"] and g46["date"] == D46[0] and near46(g46["avg"], avg46, 0.01) and near46(g46["close"], y46.px["^GSPC"][D46[0]][3], 0.01) and "平均低" in hu.guard_text(g46) and f46.view["_blocked"] is True and f46.blocked() == g46, f"大盤保險的數字：{g46} {avg46}")
+check(kinds46(go46(f46, D46[1]) + go46(f46, D46[2])) == [] and [x[1] for x in f46.state["value_hist"]] == [1000.0] * 3, "還擋著的時候不用天天說，總資產照記")
+ev46 = [e for D in D46[3:12] for e in go46(f46, D)]
+buy46 = next(e for e in ev46 if e["type"] == "trade")
+back46 = next(D for i, D in enumerate(y46.days) if i > 330 and y46.px["^GSPC"][y46.days[i - 1]][3] >= sum(y46.px["^GSPC"][x][3] for x in y46.days[i - 200:i]) / 200)
+check(buy46["date"] == back46 and len(buy46["bought"]) == 2 and not f46.view["_blocked"], f"S&P 500 回到平均以上，隔天就買：{buy46['date']} {back46}")
+n46 = us46(y46, guard=False)
+at46(D46[0], 9, 0); n46.run()
+check(kinds46(go46(n46, D46[0])) == ["trade"] and not n46.blocked() and n46.guard()["below"], "保險關掉：照常買")
+cut46 = dict(f46.mk, px=dict(f46.mk["px"], **{"^GSPC": [None] * 150 + f46.mk["px"]["^GSPC"][150:]}))
+keep46, f46.mk = f46.mk, cut46
+check(f46.guard() == {} and not f46.blocked() and "還不知道" in hu.guard_text({}), "指數的資料不到 200 天：當作還不知道，不能擋")
+f46.mk = keep46
+# ---- 同時抱幾支：1、2、3；改少了手上的不會馬上賣；剩的錢太少就先不買第二支；亂寫用預設 ----
+for k46 in (1, 3):
+    s46 = us46(y46, slots=k46, guard=False)
+    at46(D46[0], 9, 0); s46.run()
+    ev46 = [e for D in D46[:3] for e in go46(s46, D)]
+    want46, cash46, _ = simple46(y46, D46[:3], guard=False, slots=k46)
+    check(deal46(ev46) == want46 and len(want46) == k46 and s46.state["cash"] == cash46, f"同時抱 {k46} 支：{deal46(ev46)} {want46}")
+s46.cfg_func = lambda: {"slots": 1, "guard": False}
+check(kinds46(go46(s46, D46[3])) == [] and len(s46.state["lots"]) == 3, "改成抱 1 支：手上的不會馬上賣掉")
+s46.cfg_func = lambda: {"slots": "很多", "guard": False}
+check(s46.cfg()["slots"] == 2, "看不懂的設定用預設的")
+s46.state["lots"], s46.state["cash"] = s46.state["lots"][:1], 40.0
+check(deal46(go46(s46, D46[4])) == [] and len(s46.state["lots"]) == 1, "剩的錢不到 15%：先不買第二支")
+# ---- 連不到、昨天空著、臨時休市、快收盤才打開 ----
+y46 = Yahoo46(n=345, shut=("20260505",))
+D46 = [D for D in y46.days if D >= "20260428"]
+e46 = us46(y46)
+y46.fail = {"/v8/finance/spark"}
+at46(D46[0], 9, 0)
+n46 = len(y46.calls)
+check(kinds46(e46.run()) == ["open"] and "query2" in y46.calls[-1] and len(y46.calls) == n46 + 3 and not e46.due() and e46.mk["tries"]["daily"][0] == 1, "收盤價連不到：換 query2 再試一次，然後等幾分鐘")
+at46(D46[0], 9, 1); check(not e46.due(), "剛剛失敗，不能每分鐘一直問")
+at46(D46[0], 9, 3); check(e46.due() and e46.run() == [], "過兩分鐘再試")
+check(kinds46(go46(e46, D46[0], (10, 30))) == [] and not e46.state["lots"], "還沒有以前的收盤價，不能亂買")
+y46.fail = {"/v7/finance/spark"}
+at46(D46[0], 11, 0)
+check(e46.due() and e46.run() == [] and not e46.state["lots"], "報價連不到，也不能買")
+y46.fail = set()
+at46(D46[0], 12, 40)
+ev46 = e46.run()
+check(kinds46(ev46) == ["trade"] and ev46[0]["live"] and ev46[0]["at"] == hu.tw_time(D46[0], 760).strftime("%Y%m%d %H:%M") and not e46.mk["tries"], f"連上了就補買，寫真的時間：{ev46} {e46.mk['tries']}")
+y46.null = D46[1]                                              # Yahoo 有時候最新一天的收盤價先空著
+go46(e46, D46[1])
+c46 = e46.state["lots"][0]["code"]
+check(e46.close(c46, D46[1]) == round(y46.px[c46][D46[1]][3], 4) and e46.close("^GSPC", D46[1]) == round(y46.px["^GSPC"][D46[1]][3], 4) and e46.fresh(clock46["now"]), "收盤價空著的話用報價補上")
+go46(e46, D46[2])
+check(e46.close(c46, D46[1]) and e46.state["value_hist"][1] == [D46[1], val46(e46, lambda c: round(y46.px[c][D46[1]][3], 4)), 1], "隔天再抓的時候，補過的收盤價不能又不見")
+y46.null = ""
+for D in D46[3:5]:
+    go46(e46, D)
+check(e46.state["last_day"] == "20260504", f"先走到臨時休市的前一天：{e46.state['last_day']}")
+ev46 = go46(e46, "20260505", (10, 30), (12, 0), (16, 15), (18, 0))
+check(ev46 == [] and e46.state["last_day"] == "20260504", "臨時休市：沒有今天的股價就不能買賣")
+go46(e46, "20260506")
+check(e46.state["last_day"] == "20260506" and "20260505" not in [x[0] for x in e46.state["value_hist"]] and e46.state["value_hist"][-1][0] == "20260506", f"臨時休市那天自動跳過：{e46.state['value_hist'][-3:]}")
+late46 = us46(y46)                                             # 今天收盤前 5 分鐘才打開：從下一個交易日開始
+at46(D46[0], 15, 55); late46.run()
+check(late46.state["start"] == D46[1] and not late46.state["lots"] and late46.next_time() == hu.tw_time(D46[1]), "快收盤了才打開，從下一個交易日開始")
+mid46 = us46(y46)                                              # 10:30 以後、收盤以前打開：今天就用現在的價格買
+at46(D46[0], 13, 5)
+check(kinds46(mid46.run()) == ["open", "trade"] and mid46.state["start"] == D46[0], "開盤中才打開，今天就買")
+y46.nohour, no46 = True, us46(y46)                             # 每小時的資料沒有：用開盤價和當天均價估算
+at46(D46[0], 9, 0); no46.run()
+at46(D46[1], 9, 0)
+ev46 = no46.run()
+L46 = ev46[0]["bought"][0]
+bar46 = y46.px[L46["code"]][D46[0]]
+check(kinds46(ev46) == ["trade"] and not ev46[0]["live"] and near46(L46["price"], (bar46[0] + (bar46[1] + bar46[2] + bar46[3]) / 3) / 2, 0.01), f"沒有每小時的資料要用開盤價和均價估算：{L46}")
+y46.nohour = False
+j46 = us46(y46)                                                # 候選的股票今天突然差很多（資料怪怪的）：跳過，買下一名
+at46(D46[0], 9, 0); j46.run()
+R46 = [c for c in rank46(y46, D46[0]) if c != "BIG"]
+y46.boost = {R46[0]: 1.4}
+ev46 = go46(j46, D46[0], (10, 30))
+check([x["code"] for x in ev46[0]["bought"]] == R46[1:3], f"股價跟昨天差超過 15% 的先不買：{deal46(ev46)} {R46[:3]}")
+y46.boost = {}
+# ---- 分割：當天早上先等一下，收盤後股數和價格一起換；電腦關著的時候分割、補做的時候才買，都不能多算 ----
+y46 = Yahoo46(n=350)
+D46 = y46.days[330:]
+a46, b46 = [c for c in rank46(y46, D46[0]) if c != "BIG"][:2]
+y46.split = {(a46, D46[4]): 2.0}
+f46 = us46(y46)
+at46(D46[0], 9, 0); f46.run()
+for D in D46[:4]:
+    go46(f46, D)
+n46, was46 = own46(f46)[a46], f46.overview()["total"]
+real_spark46 = y46.fold
+y46.boost = {a46: 0.5}                                         # 早上的報價已經是分割後的，以前的收盤價 Yahoo 還沒換算
+y46.fold = lambda c, today: 2.0 if c == a46 and hu.et_time(clock46["now"]).strftime("%Y%m%d%H") < D46[4] + "16" else real_spark46(c, today)
+ev46 = go46(f46, D46[4], (10, 30), (12, 0), (15, 50))
+check(deal46(ev46) == [] and f46.state["last_day"] == D46[3] and own46(f46)[a46] == n46, "分割當天早上股價突然少一半，Yahoo 還沒換算好：先不要動")
+o46 = f46.overview()
+check(abs(o46["total"] / was46 - 1) < 0.02 and near46(o46["list"][[x["code"] for x in o46["list"]].index(a46)]["price"], y46.mid(a46, D46[4]) * 2, 0.01), f"分割當天總資產不能突然少一半：{o46['total']} {was46}")
+y46.boost, y46.fold = {}, real_spark46
+y46.fail = {"interval=1d&events"}                              # 分割比例問不到：先不換，等一下整個重來，總資產不能突然少一半
+go46(f46, D46[4], (16, 15))
+check(own46(f46)[a46] == n46 and f46.mk["upto"] == D46[3] and abs(f46.overview()["total"] / was46 - 1) < 0.02, f"分割比例問不到就先不換：{own46(f46)} {f46.overview()['total']} {was46}")
+y46.fail = set()
+go46(f46, D46[4], (16, 45))
+check(own46(f46)[a46] == n46 * 2 and near46(next(x for x in f46.state["lots"] if x["code"] == a46)["price"], round(y46.mid(a46, D46[0]) * 2, 4) / 2, 1e-6) and abs(f46.overview()["total"] / was46 - 1) < 0.02 and f46.state["last_day"] == D46[4], f"1 股分割成 2 股：股數加倍、買進價減半、總資產不變：{own46(f46)} {f46.overview()['total']} {was46}")
+p46 = us46(y46)                                                # 電腦關了一個禮拜，中間分割過：補做的買進價已經是換算過的，股數不能再乘一次
+at46(D46[0], 9, 0); p46.run()
+at46(D46[8], 20, 0)
+ev46 = p46.run()
+go46(p46, D46[9]); go46(p46, D46[10])
+check(kinds46(ev46)[0] == "trade" and ev46[0]["date"] == D46[0] and own46(p46)[a46] == ev46[0]["bought"][0]["shares"] == hu.plan_buy(500, y46.mid(a46, D46[0]), cfg46)["shares"] and abs(p46.overview()["total"] / f46.overview()["total"] - 1) < 0.05, f"補做的時候才買到分割過的股票，不能多算：{own46(p46)} {p46.overview()['total']}")
+# ---- 手上的公司被買走、下市：等 10 天沒有股價就用最後的價格結算；掉出名單、股價不到 5 美元：抱滿 60 天就賣；只是剛好沒有資料不能亂賣 ----
+y46 = Yahoo46(n=430, own={"CAC": (100.0, lambda t: 0.004 if t < 331 else -0.0005), "CAD": (50.0, lambda t: 0.0038 if t < 331 else -0.085 if 340 <= t < 385 else 0.0)})
+D46 = y46.days[330:]
+f46 = us46(y46)
+at46(D46[0], 9, 0); f46.run()
+go46(f46, D46[0])
+check(set(own46(f46)) == {"CAC", "CAD"}, f"測試的兩家公司：{own46(f46)}")
+y46.gone404 = {"NEW"}                                          # 一次問 20 家，最後一批剛好只有一家、又下市了：Yahoo 會回 404，不能當成斷線
+n46 = us46(y46)
+at46(D46[0], 9, 0); n46.run()
+check(n46.fresh(clock46["now"]) and len(n46.ranking()) == len(rank46(y46, D46[0])) and not n46.mk["tries"], f"有公司下市的時候，其他家的收盤價還是要抓得到：{n46.mk['tries']}")
+y46.dead, y46.gone404 = {"CAC": D46[5]}, set()
+ev46 = [e for D in D46[1:15] for e in go46(f46, D)]
+check(not deal46(ev46) and own46(f46).get("CAC"), "沒有股價還不到 10 天：先等等看")
+y46.gone404 = {"CAC"}
+ev46 = [e for D in D46[15:18] for e in go46(f46, D)]
+gone46 = [t for e in ev46 if e["type"] == "trade" for t in e["sold"]]
+check([t["code"] for t in gone46] == ["CAC"] and gone46[0]["sell_date"] == D46[16] and near46(gone46[0]["sell_price"], y46.px["CAC"][D46[5]][3], 0.001) and "被買走或下市" in gone46[0]["why_sold"] and "CAC" not in own46(f46) and len(own46(f46)) == 2, f"10 天都沒有股價：用最後的價格結算，錢拿去買別家：{ev46}")
+ev46 = [e for D in D46[18:70] for e in go46(f46, D)]
+low46 = next(t for e in ev46 if e["type"] == "trade" for t in e["sold"] if t["code"] == "CAD")
+check(low46["held"] == 60 and low46["sell_price"] < 5 and "股價不到 5 美元" in low46["why_sold"] and "排第" not in low46["why_sold"], f"不到 5 美元、排不出名次：抱滿 60 天就賣：{low46['held']} {low46['why_sold']}")
+x46 = next(iter(own46(f46)))
+f46.state["lots"][0]["held"] = 80
+keep46 = f46.mk
+f46.mk = dict(f46.mk, px=dict(f46.mk["px"], **{x46: [None] * len(f46.mk["days"])}))
+check(not deal46(go46(f46, D46[70], (10, 30))) and x46 in own46(f46), "剛好沒有資料（不是真的掉出名次）不能亂賣")
+# ---- 電腦關了好幾個月：太久以前的跳過，不能卡住 ----
+y46 = Yahoo46(n=480)
+D46 = y46.days[330:]
+f46 = us46(y46)
+at46(D46[0], 9, 0); f46.run(); go46(f46, D46[0])
+was46 = own46(f46)
+at46(D46[139], 20, 0)
+ev46 = f46.run()
+check(f46.state["last_day"] == D46[139] and not f46.due() and all(x["held"] == D46.index(f46.state["last_day"]) - D46.index(x["date"]) for x in f46.state["lots"]) and was46 != own46(f46), f"電腦關了 6 個多月：打開以後要跟上：{f46.state['last_day']} {D46[139]} {[(x['code'], x['held']) for x in f46.state['lots']]}")
+# ---- 賠光下一輪（手上的也結算，紀錄才完整）、蓋到下一階段、存到目標 ----
+f46.state["cash"] += 2100 - f46.overview()["total"]
+ev46 = go46(f46, D46[140])
+check("stage" in kinds46(ev46) and f46.state["best_stage"] == 1 and next(e for e in ev46 if e["type"] == "stage")["stage"] == 1, f"總資產過 2,000 美元要說房子蓋到下一階段：{kinds46(ev46)}")
+f46.state["cash"] += 99000
+ev46 = go46(f46, D46[141])
+check("goal" in kinds46(ev46) and f46.state["goal_done"] == D46[141], f"存到 10 萬美元：{kinds46(ev46)}")
+f46.state["cash"] = 5.0
+for x in f46.state["lots"]:
+    x["shares"] = 0.1
+n46 = len(f46.state["trades"])
+ev46 = go46(f46, D46[142], (10, 30))
+check("broke" in kinds46(ev46) and f46.state["round"] == 2 and f46.state["cash"] == 1000 and not f46.state["lots"] and [t["round"] for t in f46.state["trades"][n46:]] == [1, 1] and "這一輪結束" in f46.state["trades"][-1]["why_sold"], f"剩不到 100 美元：這一輪結算，下一輪從 1,000 美元重新開始：{kinds46(ev46)} {f46.state['cash']}")
+y46.div = {(f46.state["trades"][-1]["code"], D46[142]): 50.0}      # 上一輪的股票晚一天才知道有配息：不能算進新的一輪
+go46(f46, D46[142], (16, 15))
+ev46 = go46(f46, D46[143])
+check(len(f46.state["lots"]) == 2 and f46.overview()["real"] == 0 and f46.overview()["sold"] == 0 and len(f46.series(f46.state, 1.0, D46[143])) == 3, f"新的一輪隔天就買，資產總覽只算這一輪：{f46.overview()}")
+# ---- 存檔、股價檔壞掉：收起來重新開始；v1.45.0 買的 ETF：舊的收到 archive，從 1,000 美元重新開始買個股 ----
+bad46 = Path(dirs46[0]) / "bad"
+for text46 in ('{"v": 2}', '{"v": 2, "cash": "多少", "lots": [{}], "trades": [], "paid": [], "rounds": [{"start": "20260101"}], "round": 1, "value_hist": []}', "{壞掉", "[]"):
+    _sh37.rmtree(bad46, ignore_errors=True); bad46.mkdir()
+    (bad46 / "state.json").write_text(text46, encoding="utf-8")
+    (bad46 / "market.json").write_text('{"v": 2, "days": 5, "px": {}, "ev": {}, "tries": {}}', encoding="utf-8")
+    b46 = hu.UsFund(bad46)
+    check(b46.state is None and b46.view is None and b46.mk["days"] == [] and b46.due() and b46.overview()["total"] == 1000 and ((bad46 / "archive" / "state-broken.json").exists() == text46.startswith('{"v"')), f"存檔壞掉也要打得開：{text46}")
+_sh37.rmtree(bad46, ignore_errors=True); bad46.mkdir()
+etf46 = {"v": 1, "round": 1, "cash": 51.29, "lots": [{"code": "SPYM", "name": "S&P 500 ETF", "shares": 11, "date": "20261224", "cost": 948.71}], "trades": [], "paid": [], "rounds": [{"round": 1, "start": "20261224", "end": ""}], "value_hist": [["20261224", 995.0, 0]]}
+(bad46 / "state.json").write_text(json.dumps(etf46), encoding="utf-8")
+(bad46 / "market.json").write_text('{"data": {"SPYM": {}}, "tries": {}}', encoding="utf-8")
+b46 = hu.UsFund(bad46)
+at46(D46[0], 9, 0)
+ev46 = b46.run()
+check(kinds46(ev46) == ["open"] and ev46[0]["why"] == "stocks" and b46.state["v"] == 2 and b46.state["cash"] == 1000 and not b46.state["lots"] and not b46.state["trades"] and json.loads((bad46 / "archive" / "state-etf.json").read_text(encoding="utf-8")) == etf46, f"v1.45.0 的 ETF 要收起來，從 1,000 美元重新開始：{ev46}")
+go46(b46, D46[0])
+check(len(own46(b46)) == 2 and set(own46(b46)) <= set(CO46), "換成個股版以後買的都是名單裡的公司")
+hu.stock_list.cache_clear(); hu.LIST_PATH.rename(hu.LIST_PATH.with_suffix(".bak"))
+n46 = len(y46.calls)
+check(hu.stock_list() == {} and not b46.due(at46(D46[1], 10, 30)) and b46.run() == [] and len(b46.state["lots"]) == 2 and b46.overview()["total"] > 900, "名單檔不見了：先暫停，不能弄壞存檔")
+hu.stock_list.cache_clear(); hu.LIST_PATH.with_suffix(".bak").rename(hu.LIST_PATH)
+check(b46.due(at46(D46[1], 10, 31)), "名單檔回來了就繼續")
+# ---- 名單換過：新加的公司整段重抓；拿掉的公司不會再買，手上的抱滿 60 天就賣 ----
+new46 = CO46[:-4] + ["NEWA"]
+y46.px["NEWA"] = y46.path(40.0, lambda t: 0.007)
+CO46.append("NEWA")
+hu.LIST_PATH.write_text(json.dumps({"stocks": [[c, f"公司{c}", "做事"] for c in new46 if c not in own46(b46)]}, ensure_ascii=False), encoding="utf-8")
+hu.stock_list.cache_clear()
+go46(b46, D46[1])
+n46 = len(y46.calls)
+go46(b46, D46[2], (16, 15))
+check([x.split("symbols=")[1].split("&")[0] for x in y46.calls[n46:] if "range=2y" in x] == [] and b46.ranking()[0][1] == "NEWA" and not set(own46(b46)) & {c for _, c, _ in b46.ranking()}, f"新加進名單的公司要補抓以前的股價、馬上能排名：{b46.ranking()[:2]}")
+for x in b46.state["lots"]:
+    x["held"] = 59
+ev46 = go46(b46, D46[3], (10, 30))
+check(len(ev46[0]["sold"]) == 2 and "離開名單" in ev46[0]["sold"][0]["why_sold"] and ev46[0]["bought"][0]["code"] == "NEWA", f"拿掉的公司：抱滿 60 天賣掉、換成名單裡的：{deal46(ev46)}")
+CO46.remove("NEWA")
+hu.LIST_PATH.write_text(json.dumps({"stocks": [[c, f"公司{c}", f"做{c}的"] for c in CO46]}, ensure_ascii=False), encoding="utf-8")
+hu.stock_list.cache_clear()
 # ---- 每週小報告：星期六早上 8 點以後才寫，一週一份，存成文字檔 ----
-style45["style"] = "trend"
-hu.HTTP = y45t
-D45 = y45t.days[258:]
-r45f = us45(y45t)
-at45(D45[0], 9, 0); r45f.run()
-wk45 = [D for D in D45 if hf.week_id(hf.week_monday(hf.to_date(D))) == hf.week_id(hf.week_monday(hf.to_date(D45[0])))]
-ev45 = [e for D in wk45 for e in go45(r45f, D)]
-sat45 = hf.to_date(wk45[-1]) + _TD45(days=5 - hf.to_date(wk45[-1]).weekday())
-clock45["now"] = TW37(sat45.year, sat45.month, sat45.day, 7, 59)
-check("report" not in kinds45(ev45) and not r45f.due(), "星期六早上 8 點以前還不能寫小報告")
-clock45["now"] = TW37(sat45.year, sat45.month, sat45.day, 8, 0)
-check(r45f.due() and kinds45(r45f.run()) == ["report"] and not r45f.due() and r45f.run() == [], "星期六 8 點寫一份，不能重複寫")
-rep45 = r45f.state["reports"][max(r45f.state["reports"])]
-rtx45 = hu.report_text(rep45)
-last45 = r45f.state["value_hist"][-1]
-check(last45[2] == 1 and rep45["value"] == last45[1] == val45(r45f, y45t.px[r45f.state["lots"][0]["code"]][wk45[-1]][3]) and hu.usd(last45[1]) in rtx45 and "趨勢 2 倍" in rtx45 and "← 現在用" in rtx45 and "不是投資建議" in rtx45
-      and (r45f.dir / "reports" / f"{rep45['week']}.txt").read_text(encoding="utf-8") == rtx45 and f"下次看：{hu.when_text(hu.tw_time(hu.step_day(wk45[-1], 1)))}" in rtx45, f"小報告的內容、檔案、用收盤價算的總資產：{rtx45}")
-i45 = [y45t.px["^GSPC"][x][3] for x in (hu.step_day(hf.ymd(hf.week_monday(hf.to_date(wk45[0]))), -1), wk45[-1])]      # 跟上星期五的收盤價比
-check(f"S&P 500 這週 {(i45[1] / i45[0] - 1) * 100:+.2f}%" in rtx45, f"這週的 S&P 500 漲跌算錯：{rtx45}")
-# ---- 畫面：兩個分頁、美元、買賣卡、玩法、選單、歸零 ----
-house45, us_old45, wait45 = pet.house, pet.house_us, d.RETRY_QUOTE_MS
-ui45 = us45(y45t)
-at45(D45[0], 9, 0)
-pet.house_us = pet.us_worker.house = pet.us_quotes.house = ui45
-d.S["us_house_style"], ui45.cfg_func = "trend", d.us_cfg
-check(d.us_cfg() == {"style": "trend", "fee_pct": 0.001, "fee_usd": 3.0}, f"美股支線的設定：{d.us_cfg()}")
-w45 = d.UsHouseDialog(pet)
-w45.show(); app.processEvents()
-check("手上沒有股票" in txt37(w45) and "US$</span>" in txt37(w45) and "1,000.00" in txt37(w45) and "正在連 Yahoo Finance" in txt37(w45) and w45.chart is None, f"還沒開始的時候也要打得開：{txt37(w45)}")
-w45.close()
-ev45 = [e for D in D45 for e in go45(ui45, D)]
-at45(D45[-1], 11, 0)
-o45 = ui45.overview()
-for th45 in ("adventure", "classic"):
-    d.S["ui_theme"] = th45
-    w45 = d.open_house(pet, "us")
+y46 = Yahoo46(n=350)
+D46 = y46.days[330:]
+r46 = us46(y46)
+at46(D46[0], 9, 0); r46.run()
+wk46 = [D for D in D46 if hf.week_id(hf.week_monday(hf.to_date(D))) == hf.week_id(hf.week_monday(hf.to_date(D46[0])))]
+ev46 = [e for D in wk46 for e in go46(r46, D)]
+sat46 = hf.to_date(wk46[-1]) + _TD46(days=5 - hf.to_date(wk46[-1]).weekday())
+clock46["now"] = TW37(sat46.year, sat46.month, sat46.day, 7, 59)
+check("report" not in kinds46(ev46) and not r46.due(), "星期六早上 8 點以前還不能寫小報告")
+clock46["now"] = TW37(sat46.year, sat46.month, sat46.day, 8, 0)
+check(r46.due() and kinds46(r46.run()) == ["report"] and not r46.due() and r46.run() == [], "星期六 8 點寫一份，不能重複寫")
+rep46 = r46.state["reports"][max(r46.state["reports"])]
+rtx46 = hu.report_text(rep46)
+last46 = r46.state["value_hist"][-1]
+top46 = rank46(y46, hu.step_day(wk46[-1], 1))
+check(last46[2] == 1 and rep46["value"] == last46[1] == val46(r46, lambda c: round(y46.px[c][wk46[-1]][3], 4)) and hu.usd(last46[1]) in rtx46 and "不是投資建議" in rtx46 and all(f"第 {i + 1} 名 {c} 公司{c}" in rtx46 for i, c in enumerate(top46[:5]))
+      and all(c in rtx46 for c in own46(r46)) and "過去半年漲" in rtx46 and "可以買" in rtx46 and (r46.dir / "reports" / f"{rep46['week']}.txt").read_text(encoding="utf-8") == rtx46 and f"下次看：{hu.when_text(hu.tw_time(hu.step_day(wk46[-1], 1)))}" in rtx46, f"小報告的內容、檔案、用收盤價算的總資產：{rtx46}")
+i46 = [y46.px["^GSPC"][x][3] for x in (hu.step_day(hf.ymd(hf.week_monday(hf.to_date(wk46[0]))), -1), wk46[-1])]      # 跟上星期五的收盤價比
+check(f"S&P 500 這週 {(i46[1] / i46[0] - 1) * 100:+.2f}%" in rtx46 and f"S&P 500 指數 {(i46[1] / y46.px['^GSPC'][hu.step_day(D46[0], -1)][3] - 1) * 100:+.1f}%" in rtx46, f"S&P 500 漲跌算錯：{rtx46}")
+# ---- 畫面：兩個分頁、美元、買賣卡、排名、選單、歸零 ----
+house46, us_old46, wait46 = pet.house, pet.house_us, d.RETRY_QUOTE_MS
+y46 = Yahoo46(n=450, own={"CAC": (100.0, lambda t: 0.004 if t < 331 else -0.012 if t < 400 else 0.001), "CAD": (50.0, lambda t: 0.0038 if t < 400 else -0.004)})
+D46 = y46.days[330:]
+ui46 = us46(y46)
+at46(D46[0], 9, 0)
+pet.house_us = pet.us_worker.house = pet.us_quotes.house = ui46
+ui46.cfg_func = d.us_cfg
+check(d.us_cfg() == {"slots": 2, "guard": True, "fee_pct": 0.001, "fee_usd": 3.0} and not [k for k in d.S if "us_house_style" in k], f"美股支線的設定：{d.us_cfg()}")
+for bad46, n46 in ((3, 3), ("1", 1), (7, 2), ("很多", 2), (None, 2), (True, 2), (2.0, 2)):
+    d.S["us_house_slots"] = bad46
+    check(d.us_cfg()["slots"] == n46, f"同時抱幾支寫成 {bad46!r}：{d.us_cfg()['slots']}")
+d.S["us_house_slots"] = 2
+w46 = d.UsHouseDialog(pet)
+w46.show(); app.processEvents()
+check("手上沒有股票：" in txt37(w46) and "挑新的" in txt37(w46) and "US$</span>" in txt37(w46) and "1,000.00" in txt37(w46) and "正在連 Yahoo Finance 抓 120 家公司" in txt37(w46) and "只買個股" in txt37(w46) and w46.chart is None, f"還沒開始的時候也要打得開：{txt37(w46)}")
+w46.close()
+w46 = d.UsRankDialog(pet)
+check("股價還沒到齊" in txt37(w46) and "不買 ETF" in txt37(w46), "還沒有股價的時候，排名視窗也要打得開")
+w46.close()
+ev46 = [e for D in D46[:75] for e in go46(ui46, D)]
+tr46 = [e for e in ev46 if e["type"] == "trade"]
+check(len(tr46) >= 2 and tr46[0]["bought"] and tr46[1]["sold"] and tr46[1]["bought"], f"測試的路徑要有買、有賣：{deal46(ev46)}")
+at46(D46[74], 20, 0)
+o46, R46 = ui46.overview(), ui46.ranking()
+for th46 in ("adventure", "classic"):
+    d.S["ui_theme"] = th46
+    w46 = d.open_house(pet, "us")
     app.processEvents()
-    t_ = txt37(w45)
-    check(isinstance(w45, d.UsHouseDialog) and f"{o45['total']:,.2f}" in t_ and o45["list"][0]["code"] in t_ and "4 個趨勢指標有" in t_ and "玩法：「趨勢 2 倍」｜下次看" in t_ and "資料來源：Yahoo Finance" in t_ and "不是投資建議" in t_
-          and w45.chart is not None and len(w45.chart.series) == len(D45) + 1, f"{th45} 美股支線的資產總覽：{t_}")
-    check(w45.tabs.tabs["tw"].text().startswith("台股支線") and w45.tabs.tabs["us"].text() == f"美股支線　{hu.usd(o45['total'], cents=False)}", "分頁上要看得到兩邊各有多少錢")
-    check(all(x.height() >= x.heightForWidth(x.width()) for x in w45.findChildren(d.QLabel) if x.wordWrap() and x.isVisible()) and w45.height() <= app.primaryScreen().availableGeometry().height(), f"{th45} 美股支線的字不能被切掉：{w45.height()}")
-    w45.close()
+    t_ = txt37(w46)
+    check(isinstance(w46, d.UsHouseDialog) and f"{o46['total']:,.2f}" in t_ and len(o46["list"]) == 2 and all(f"{x['code']} {x['name']}" in t_ and x["what"] in t_ and f"第 {x['rank']} 名" in t_ for x in o46["list"]) and "只買個股：過去半年漲最多的 2 家大公司｜下次看" in t_ and "大盤保險：可以買，S&P 500" in t_
+          and f"現在前 3 名：{R46[0][1]} 公司{R46[0][1]}" in t_ and "資料來源：Yahoo Finance" in t_ and "不是投資建議" in t_ and "（只是拿來比）" in t_ and tr46[1]["sold"][0]["code"] in t_ and w46.chart is not None and len(w46.chart.series) == 76, f"{th46} 美股支線的資產總覽：{t_}")
+    check(w46.tabs.tabs["tw"].text().startswith("台股支線") and w46.tabs.tabs["us"].text() == f"美股支線　{hu.usd(o46['total'], cents=False)}", "分頁上要看得到兩邊各有多少錢")
+    check(all(x.height() >= x.heightForWidth(x.width()) for x in w46.findChildren(d.QLabel) if x.wordWrap() and x.isVisible()) and w46.height() <= app.primaryScreen().availableGeometry().height(), f"{th46} 美股支線的字不能被切掉：{w46.height()}")
+    w46.close()
 d.S["ui_theme"] = "adventure"
-geo45 = _QScreen43.availableGeometry
-for tall45 in (693, 728, 860):                                 # 筆電的矮螢幕也要整張看得到
-    _QScreen43.availableGeometry = lambda self, h=tall45: _QRect43(0, 0, 1920, h)
-    for cls45, a45 in ((d.UsHouseDialog, ()), (d.UsStyleDialog, ()), (d.UsTradeCard, (next(e for e in ev45 if e["type"] == "switch"),)), (d.ReportDialog, (None, "us"))):
-        w45 = cls45(pet, *a45)
-        w45.show(); app.processEvents()
-        cut45 = [x.text()[:40] for x in w45.findChildren(d.QLabel) if x.wordWrap() and x.isVisible() and x.height() < x.heightForWidth(x.width())]
-        check(w45.height() <= tall45 and not cut45, f"{cls45.__name__} 在 {tall45} 高的螢幕放不下：{w45.height()} {cut45}")
-        w45.close()
-_QScreen43.availableGeometry = geo45
-w45 = d.open_house(pet, "us"); app.processEvents()
-w45.move(120, 60)
-w45.tabs.tabs["tw"].click(); app.processEvents()
-new45 = d._OPEN_WINDOWS[-1]
-check(isinstance(new45, d.HouseDialog) and new45.isVisible() and not w45.isVisible() and not w45.timer.isActive() and abs(new45.geometry().center().x() - w45.geometry().center().x()) <= 1 and new45.y() == 60, "點分頁要換到另一條支線，位置不要跳掉")
-new45.tabs.tabs["tw"].click()
-check(new45.isVisible() and d._OPEN_WINDOWS[-1] is new45, "點現在的分頁不會重開")
-new45.tabs.tabs["us"].click(); app.processEvents()
-w45 = d._OPEN_WINDOWS[-1]
-check(isinstance(w45, d.UsHouseDialog) and not new45.isVisible(), "再點一下換回美股支線")
-tip45 = [w45.chart.tip_text(i) for i in (0, 5, next(i for i, x in enumerate(w45.chart.series) if x["trade"]))]
-check(tip45[0] == "從本金 US$1,000 開始" and "基金 US$" in tip45[1] and "賣掉 SSO" in tip45[2] and "（比本金 " in tip45[2], f"走勢小圖的說明：{tip45}")
+geo46 = _QScreen43.availableGeometry
+two46 = dict(tr46[1], sold=(tr46[1]["sold"] * 2)[:2], bought=(tr46[1]["bought"] * 2)[:2])      # 一次賣兩支、買兩支
+for tall46 in (693, 728, 860):                                 # 筆電的矮螢幕也要整張看得到
+    _QScreen43.availableGeometry = lambda self, h=tall46: _QRect43(0, 0, 1920, h)
+    for cls46, a46 in ((d.UsHouseDialog, ()), (d.UsRankDialog, ()), (d.UsTradeCard, (tr46[0],)), (d.UsTradeCard, (tr46[1],)), (d.UsTradeCard, (two46,)), (d.UsTradeCard, (dict(tr46[0], bought=(tr46[0]["bought"] * 2)[:3], live=False),)), (d.ReportDialog, (None, "us"))):
+        w46 = cls46(pet, *a46)
+        w46.show(); app.processEvents()
+        cut46 = [x.text()[:40] for x in w46.findChildren(d.QLabel) if x.wordWrap() and x.isVisible() and x.height() < x.heightForWidth(x.width())]
+        check(w46.height() <= tall46 and not cut46, f"{cls46.__name__} 在 {tall46} 高的螢幕放不下：{w46.height()} {cut46}")
+        w46.close()
+_QScreen43.availableGeometry = geo46
+w46 = d.open_house(pet, "us"); app.processEvents()
+w46.move(120, 60)
+w46.tabs.tabs["tw"].click(); app.processEvents()
+new46 = d._OPEN_WINDOWS[-1]
+check(isinstance(new46, d.HouseDialog) and new46.isVisible() and not w46.isVisible() and not w46.timer.isActive() and abs(new46.geometry().center().x() - w46.geometry().center().x()) <= 1 and new46.y() == 60, "點分頁要換到另一條支線，位置不要跳掉")
+new46.tabs.tabs["tw"].click()
+check(new46.isVisible() and d._OPEN_WINDOWS[-1] is new46, "點現在的分頁不會重開")
+new46.tabs.tabs["us"].click(); app.processEvents()
+w46 = d._OPEN_WINDOWS[-1]
+check(isinstance(w46, d.UsHouseDialog) and not new46.isVisible(), "再點一下換回美股支線")
+s46 = tr46[1]["sold"][0]
+tip46 = [w46.chart.tip_text(i) for i in (0, 5, next(i for i, x in enumerate(w46.chart.series) if x["trade"]))]
+check(tip46[0] == "從本金 US$1,000 開始" and "基金 US$" in tip46[1] and f"賣掉 {s46['code']}" in tip46[2] and "（比本金 " in tip46[2], f"走勢小圖的說明：{tip46}")
 # 背景問股價：連不到要寫出來，連到了價格要跟著變
 d.RETRY_QUOTE_MS, pet.us_quotes.off = 60000, False
 
 
-def quote45():
-    w45.tick()
+def quote46():
+    w46.tick()
     for _ in range(200):
         if not pet.us_quotes.busy:
             break
@@ -6987,151 +7154,197 @@ def quote45():
     app.processEvents()
 
 
-y45t.fail = {"spark"}
-quote45()
-check("現在連不到 Yahoo Finance" in txt37(w45), f"連不到要寫出來：{txt37(w45)}")
-y45t.fail = set()
-quote45()
-code45 = ui45.state["lots"][0]["code"]
-check("現在連不到" not in txt37(w45) and f"US${y45t.mid(code45, D45[-1]):,.2f}" in txt37(w45) and "的即時股價" in txt37(w45) or y45t.px[code45][D45[-1]][3] and "美股收盤價" in txt37(w45), f"問到股價要更新：{txt37(w45)}")
-pet.us_quotes.off, d.RETRY_QUOTE_MS = True, wait45
-w45.close()
+y46.fail = {"spark"}
+quote46()
+check("現在連不到 Yahoo Finance" in txt37(w46), f"連不到要寫出來：{txt37(w46)}")
+y46.fail = set()
+at46(D46[75], 9, 50)
+quote46()
+code46 = o46["list"][0]["code"]
+check("現在連不到" not in txt37(w46) and f"US${y46.mid(code46, D46[75]):,.2f}" in txt37(w46) and "的即時股價" in txt37(w46), f"問到股價要更新：{txt37(w46)}")
+pet.us_quotes.off, d.RETRY_QUOTE_MS = True, wait46
+w46.close()
 # 買賣卡
-sw45, by45 = next(e for e in ev45 if e["type"] == "switch"), next(e for e in ev45 if e["type"] == "buy")
-w45 = d.UsTradeCard(pet, sw45)
-t_ = txt37(w45)
-check("換回 1 倍" in t_ and "先賣掉" in t_ and "再買進" in t_ and hu.usd(sum(x["pnl"] for x in sw45["sold"]), True) in t_ and "只剩" in t_ or "沒有一個往上" in t_, f"換倍數的卡片：{t_}")
-w45.close()
-w45 = d.UsTradeCard(pet, dict(by45, live=False))
-check("美股支線・買進" in txt37(w45) and "（補做）" in txt37(w45) and "美東 10:30 的真實股價補做" in txt37(w45) and f"{by45['pos']['price']:,.2f} 美元 × {by45['pos']['shares']} 股" in txt37(w45), f"補做的買進卡：{txt37(w45)}")
-w45.close()
-# 玩法：點了就存、馬上換
-w45 = d.UsStyleDialog(pet)
-w45.show(); app.processEvents()
-check(w45.pick["trend"].isChecked() and not w45.pick["hold"].isChecked() and "S&&P 500" in w45.pick["hold"].text() and "36 年" in txt37(w45) and hu.usd(ui45.styles()["hold"]) in txt37(w45), f"玩法視窗：{txt37(w45)}")
-w45.pick["hold"].click()
-check(d.S["us_house_style"] == "hold" and json.loads(sf.read_text(encoding="utf-8"))["us_house_style"] == "hold" and ui45.cfg()["style"] == "hold" and "一直抱" in pet.bubble.text and "現在用「一直抱」" in txt37(w45), f"換玩法沒有作用：{pet.bubble.text}")
-w45.close()
-# 選單
-menu45 = d.build_menu(pet)
-um45, top45 = house_menu(menu45, "美股支線"), house_menu(menu45, "")
-txt45 = [a.text() for a in um45.actions()]
-check(any(x.startswith("打開美股支線") for x in txt45) and any(x.startswith("再看一次最近的買賣（") for x in txt45) and "每週小報告" in txt45 and any(x.startswith("玩法：一直抱") for x in txt45) and any("從 1,000 美元開始" in x for x in txt45), f"美股支線的選單：{txt45}")
-check([a.text().split("（")[0] for a in top45.actions() if a.text()] == ["打開買房基金", "台股支線", "美股支線", "手機通知", "打開遊戲"], f"買房基金的選單：{[a.text() for a in top45.actions()]}")
-sw45 = next(a for a in um45.actions() if a.isCheckable())
-sw45.trigger()
-ui45.due = lambda now=None: True                               # 就算有事要做也不能做
+w46 = d.UsTradeCard(pet, tr46[1])
+t_ = txt37(w46)
+check("美股支線・賣出、買進" in t_ and f"賣掉 <b>{s46['code']}" in t_ and hu.usd(s46["pnl"], True) in t_ and s46["why_sold"] in t_ and tr46[1]["bought"][0]["name"] in t_ and "過去半年漲" in t_ and "先抱滿 60 個交易日" in t_ and "不是投資建議" in t_, f"先賣再買的卡片：{t_}")
+w46.close()
+b46 = tr46[0]["bought"][0]
+w46 = d.UsTradeCard(pet, dict(tr46[0], live=False))
+check("美股支線・買進" in txt37(w46) and "（補做）" in txt37(w46) and "美東 10:30 的真實股價補做" in txt37(w46) and f"{b46['price']:,.2f} 美元 × {b46['shares']} 股" in txt37(w46) and b46["what"] in txt37(w46), f"補做的買進卡：{txt37(w46)}")
+w46.close()
+w46 = d.UsTradeCard(pet, dict(tr46[1], bought=[], guard={"date": D46[70], "close": 5000.0, "avg": 5100.0, "below": True}))
+check("美股支線・賣出" in txt37(w46) and "大盤保險擋著" in txt37(w46) and "低 2.0%" in txt37(w46) and "之後怎麼賣" not in txt37(w46), f"只有賣、被保險擋著的卡片：{txt37(w46)}")
+w46.close()
+# 排名視窗
+ui46.view["lots"] = [dict(ui46.view["lots"][0], code=R46[3][1])]
+w46 = d.UsRankDialog(pet)
+ui46.refresh_view()
+w46.show(); app.processEvents()
+t_ = txt37(w46)
+check("現在的前 10 名" in t_ and all(f"<b>{c}</b> 公司{c}" in t_ for _, c, _ in R46[:10]) and f"<b>{R46[10][1]}</b>" not in t_ and t_.count("（手上有）") == 1 and f"公司{R46[3][1]}（手上有）" in t_ and f"{R46[0][0] * 100:+.0f}%" in t_ and "+2.34%" in t_ and "隨便挑 2 家" in t_ and "腰斬" in t_ and "不是保證" in t_ and "不買 ETF" in t_, f"排名視窗：{t_}")
+w46.close()
+# 選單：大盤保險、同時抱幾支，點了就存
+menu46 = d.build_menu(pet)
+um46, top46 = house_menu(menu46, "美股支線"), house_menu(menu46, "")
+txt46 = [a.text() for a in um46.actions()]
+check(any(x.startswith("打開美股支線") for x in txt46) and any(x.startswith("再看一次最近的買賣（") and s46["code"] in x for x in txt46) and "每週小報告" in txt46 and any(x.startswith("排名和怎麼挑") for x in txt46) and "大盤保險" in txt46 and "同時抱幾支：2 支" in txt46 and any("從 1,000 美元開始" in x for x in txt46) and not any("ETF" in x or "玩法" in x for x in txt46), f"美股支線的選單：{txt46}")
+check([a.text().split("（")[0] for a in top46.actions() if a.text()] == ["打開買房基金", "台股支線", "美股支線", "手機通知", "打開遊戲"], f"買房基金的選單：{[a.text() for a in top46.actions()]}")
+gd46 = next(a for a in um46.actions() if a.text() == "大盤保險")
+check(gd46.isCheckable() and gd46.isChecked(), "大盤保險預設要開著")
+gd46.trigger()
+check(d.S["us_house_guard"] is False and json.loads(sf.read_text(encoding="utf-8"))["us_house_guard"] is False and ui46.cfg()["guard"] is False and "關掉" in pet.bubble.text and "從 +2.3% 變 +1.5%" in pet.bubble.text and "從 6% 變 22%" in pet.bubble.text and "大盤保險關著" in d.us_guard_line(pet), f"關掉大盤保險沒有作用：{pet.bubble.text}")
+gd46.trigger()
+check(d.S["us_house_guard"] is True and "打開" in pet.bubble.text, "再點一次要打開")
+sl46 = next(a.menu() for a in um46.actions() if a.menu() and a.text().startswith("同時抱幾支"))
+check([a.isChecked() for a in sl46.actions()] == [False, True, False], "同時抱幾支：現在是 2 支")
+sl46.actions()[2].trigger()
+check(d.S["us_house_slots"] == 3 and json.loads(sf.read_text(encoding="utf-8"))["us_house_slots"] == 3 and ui46.cfg()["slots"] == 3 and "3 支" in pet.bubble.text, "改成抱 3 支沒有作用")
+w46 = d.UsHouseDialog(pet)
+check("還可以再買 1 支：" in txt37(w46) and "漲最多的 3 家大公司" in txt37(w46), f"還有空位要說：{txt37(w46)}")
+w46.close()
+d.save_setting("us_house_slots", 2)
+last46 = next(a for a in um46.actions() if a.text().startswith("再看一次最近的買賣"))
+last46.trigger(); app.processEvents()
+check(isinstance(d._OPEN_WINDOWS[-1], d.UsTradeCard), "再看一次最近的買賣")
+d._OPEN_WINDOWS[-1].close()
+sw46 = [a for a in um46.actions() if a.isCheckable()][-1]
+sw46.trigger()
+ui46.due = lambda now=None: True                               # 就算有事要做也不能做
 check(d.S["us_house_enabled"] is False and pet.us_worker.check() is False and d.us_next(pet) == "", "關掉美股支線以後不能再做事")
 check(pet.phone_worker.us() is None, "關掉美股支線，手機的小報告就不用寫它")
-w45 = d.UsHouseDialog(pet)
-check("美股支線目前關著" in txt37(w45), f"關著要說清楚：{txt37(w45)}")
-w45.close()
-st45 = []
-pet.us_worker.check = lambda force=False: st45.append(1)
-sw45.trigger()
+w46 = d.UsHouseDialog(pet)
+check("美股支線目前關著" in txt37(w46), f"關著要說清楚：{txt37(w46)}")
+w46.close()
+st46 = []
+pet.us_worker.check = lambda force=False: st46.append(1)
+sw46.trigger()
 del pet.us_worker.check
-check(d.S["us_house_enabled"] is True and st45 == [1] and pet.phone_worker.us() is ui45.view, "打開美股支線的開關沒有作用")
+check(d.S["us_house_enabled"] is True and st46 == [1] and pet.phone_worker.us() is ui46.view, "打開美股支線的開關沒有作用")
 d.S["house_enabled"] = False
 check(pet.us_worker.check() is False, "整個遊戲關掉，美股支線也要停")
 d.S["house_enabled"] = True
-del ui45.due
+del ui46.due
+# 大盤保險擋著、名單檔不見了：畫面要說清楚
+keep46 = ui46.mk
+ui46.mk = dict(keep46, px=dict(keep46["px"], **{"^GSPC": [x * (0.5 if i > len(keep46["days"]) - 4 else 1) for i, x in enumerate(keep46["px"]["^GSPC"])]}))
+hold46, ui46.state["lots"] = ui46.state["lots"], []
+ui46.refresh_view()
+w46 = d.UsHouseDialog(pet)
+check("手上沒有股票：先不買新的，S&P 500 回到平均以上才買" in txt37(w46) and "大盤保險擋著，先不買新的：S&P 500" in txt37(w46), f"擋著要說在等什麼：{txt37(w46)}")
+w46.close()
+menu46 = d.build_menu(pet)
+check(any(a.text() == "大盤保險（現在擋著，先不買新的）" for a in house_menu(menu46, "美股支線").actions()) and "（大盤保險擋著，先不買新的）" in d.phone_push._us_line(ui46.view), "選單、手機也要看得出來擋著")
+ui46.mk, ui46.state["lots"] = keep46, hold46
+ui46.refresh_view()
+hu.stock_list.cache_clear(); hu.LIST_PATH.rename(hu.LIST_PATH.with_suffix(".bak"))
+w46 = d.UsHouseDialog(pet)
+check("找不到公司名單" in txt37(w46), f"名單檔不見了要說：{txt37(w46)}")
+w46.close()
+d.UsRankDialog(pet).close()
+hu.stock_list.cache_clear(); hu.LIST_PATH.with_suffix(".bak").rename(hu.LIST_PATH)
 # 背景執行緒：做完會通知畫面
-got45 = []
+got46 = []
 pet.us_worker.events.disconnect()
-pet.us_worker.events.connect(lambda ev: got45.extend(ev))
-keep45, ui45.state = ui45.state, None
-at45(D45[-1], 9, 0)
+pet.us_worker.events.connect(lambda ev: got46.extend(ev))
+keep46, ui46.state = ui46.state, None
+at46(D46[-1], 9, 0)
 check(pet.us_worker.check() is True, "美股支線的背景工作沒有開始")
-for _ in range(300):
+for _ in range(500):
     if not pet.us_worker.busy:
         break
     time.sleep(0.01)
 app.processEvents()
-check(kinds45(got45) == ["open"] and ui45.state["cash"] == 1000, f"背景做完要通知畫面：{kinds45(got45)}")
+check(kinds46(got46) == ["open"] and ui46.state["cash"] == 1000, f"背景做完要通知畫面：{kinds46(got46)}")
 pet.us_worker.events.disconnect()
 pet.us_worker.events.connect(pet.on_us_events)
-ui45.state = keep45
-ui45.save()
+ui46.state = keep46
+ui46.save()
 # 事件 → 泡泡、卡片
-said45 = []
-real45 = pet.speak
-pet.speak = lambda text, seconds=7, on_click=None: said45.append((text, on_click)) or True
-pet.on_us_events([{"type": "open", "first": D45[0]}])
-pet.on_us_events([dict(type="dividend", net=2.43, list=[], date=D45[0]), dict(next(e for e in ev45 if e["type"] == "look"))])
-pet.on_us_events([{"type": "report", "week": rep45["week"]}])
+said46 = []
+pet.speak = lambda text, seconds=7, on_click=None: said46.append((text, on_click)) or True
+g46 = {"date": D46[70], "close": 5000.0, "avg": 5100.0, "below": True}
+pet.on_us_events([{"type": "open", "first": D46[0], "why": "stocks"}, {"type": "guard", "live": True, "guard": g46, "wish": ["CAA", "CAB"], "date": D46[0]}])
+pet.on_us_events([{"type": "open", "first": D46[0], "why": "new"}])
+pet.on_us_events([dict(type="dividend", net=2.43, list=[], date=D46[0]), {"type": "guard", "live": False, "guard": g46, "wish": [], "date": D46[0]}])
+pet.on_us_events([{"type": "report", "week": max(ui46.state["reports"])}])
 pet.on_us_events([{"type": "stage", "stage": 1, "value": 2000.0}, {"type": "broke", "round": 2}])
-check("從 1,000 美元開始" in said45[0][0] and "第一次買：" in said45[0][0] and "US$2.43" in said45[1][0] and "美股這週的趨勢：4 個趨勢指標有" in said45[1][0] and "小報告好了" in said45[2][0] and "打地基" in said45[3][0] and "第 2 輪" in said45[3][0], f"美股支線的泡泡：{said45}")
-n45 = len(d._OPEN_WINDOWS)
-said45[2][1](); app.processEvents()
+check("只買個股了，不買 ETF" in said46[0][0] and "從 1,000 美元重新開始" in said46[0][0] and "第一次看：" not in said46[0][0] and "先不買新的" in said46[0][0] and "每個交易日會再看一次" in said46[0][0] and "第一次看：" in said46[1][0] and "CAA 公司CAA、CAB 公司CAB" in said46[0][0] and "只買個股，跟台股分開算" in said46[1][0], f"換成個股版的泡泡：{said46[:2]}")
+check("US$2.43" in said46[2][0] and "先不買" not in said46[2][0] and "小報告好了" in said46[3][0] and "打地基" in said46[4][0] and "第 2 輪" in said46[4][0], f"美股支線的泡泡：{said46[2:]}")
+said46[3][1](); app.processEvents()
 check(isinstance(d._OPEN_WINDOWS[-1], d.ReportDialog) and "美股支線・每週小報告" in txt37(d._OPEN_WINDOWS[-1]), "點小報告的泡泡要打開小報告")
 d._OPEN_WINDOWS[-1].close()
-said45[0][1](); app.processEvents()
+said46[0][1](); app.processEvents()
 check(isinstance(d._OPEN_WINDOWS[-1], d.UsHouseDialog), "點泡泡要打開美股支線")
 d._OPEN_WINDOWS[-1].close()
 del pet.speak
-q45 = []
-pet.us_card, card45 = lambda e: q45.append(e["date"]), pet.us_card
-push45, pet.house_push = pet.house_push, lambda fn: fn()
-many45 = [e for e in ev45 if e["type"] == "switch"]
-pet.on_us_events(many45[:2])
-pet.on_us_events(many45 + many45)
-check(q45 == [e["date"] for e in many45[:2]] + [many45[-1]["date"]], f"買賣要跳卡片；補做太多次只看最後一次：{q45}")
+q46 = []
+pet.us_card, card46 = lambda e: q46.append(e["date"]), pet.us_card
+push46, pet.house_push = pet.house_push, lambda fn: fn()
+pet.on_us_events(tr46[:2])
+pet.on_us_events(tr46[:2] * 2)
+check(q46 == [e["date"] for e in tr46[:2]] + [tr46[1]["date"]], f"買賣要跳卡片；補做太多次只看最後一次：{q46}")
 del pet.us_card, pet.house_push
 pet.house_ui, pet.house_q = True, []
-pet.us_card(dict(by45, live=False)); app.processEvents()
+pet.us_card(dict(tr46[1], live=False)); app.processEvents()
 check(isinstance(d._OPEN_WINDOWS[-1], d.UsTradeCard), "補做的買賣直接打開卡片")
 d._OPEN_WINDOWS[-1].close(); app.processEvents()
 pet.house_ui, pet.house_q = False, []
 # 歸零：只歸零美股，台股不會動
-tw45 = json.dumps(pet.house.state, sort_keys=True, default=str)
-w45 = d.RestartDialog(pet, "us")
-check("美股支線要歸零" in txt37(w45) and "台股支線不會動" in txt37(w45) and hu.usd(ui45.overview()["total"]) in txt37(w45), f"歸零的說明：{txt37(w45)}")
-w45.do_restart()
-check(ui45.state["cash"] == 1000 and not ui45.state["trades"] and json.dumps(pet.house.state, sort_keys=True, default=str) == tw45 and list((ui45.dir / "archive").glob("state-*.json")) and "1,000 美元" in pet.bubble.text, "歸零美股支線：錢重來、舊的封存、台股不動")
-w45 = d.RestartDialog(pet)
-check("台股支線要歸零" in txt37(w45) and "美股支線不會動" in txt37(w45), "台股歸零的說明")
-w45.close()
+tw46 = json.dumps(pet.house.state, sort_keys=True, default=str)
+w46 = d.RestartDialog(pet, "us")
+check("美股支線要歸零" in txt37(w46) and "台股支線不會動" in txt37(w46) and hu.usd(ui46.overview()["total"]) in txt37(w46), f"歸零的說明：{txt37(w46)}")
+w46.do_restart()
+check(ui46.state["cash"] == 1000 and not ui46.state["trades"] and json.dumps(pet.house.state, sort_keys=True, default=str) == tw46 and list((ui46.dir / "archive").glob("state-*.json")) and "1,000 美元" in pet.bubble.text, "歸零美股支線：錢重來、舊的封存、台股不動")
+w46 = d.RestartDialog(pet)
+check("台股支線要歸零" in txt37(w46) and "美股支線不會動" in txt37(w46), "台股歸零的說明")
+w46.close()
 # ---- 手機通知：美股用美元、有自己的進度、晚上 10 點半以後也能傳但是不打斷勿擾 ----
-ph45 = d.phone_push.Phone(Path(dirs45[0]) / "phone.json")
-ph45.d.update(key="abcdefgh12345678", password="2abc3def4ghj5kmn", mark="", week="")
-v45 = r45f.view
-r45f.refresh_view(); v45 = r45f.view
-at45(D45[0], 10, 31)
-m45 = ph45.next_message(None, clock45["now"], True, v45)
-lot45 = v45["lots"][0]
-check(m45["title"] == f"美股・買進 {lot45['code']} {lot45['name']}" and f"{lot45['price']:,.2f} 美元 × {lot45['shares']} 股" in m45["body"] and f"共花 {lot45['cost']:,.2f} 美元，現金剩 {v45['cash']:,.2f} 美元" in m45["body"] and m45["level"] == "active"
-      and hf.mmdd(D45[0]) + " 23:30" in m45["body"] and "us_mark" in m45 and "mark" not in m45 and "不是投資建議" in m45["body"], f"美股買進的通知：{m45}")
-post45, sent45 = d.phone_push.HTTP, []
-d.phone_push.HTTP = lambda data, timeout=15: (sent45.append(data), (200, b'{"code":200}'))[1]
-check(ph45.send(m45, clock45["now"]) == (True, "") and ph45.d["us_mark"] == m45["us_mark"] and ph45.d["mark"] == "" and ph45.next_message(None, clock45["now"], True, v45) is None and d.phone_push.Phone(ph45.path).d["us_mark"] == m45["us_mark"], "傳過就不能再傳，美股、台股的進度分開記")
-ui45.state = keep45; ui45.refresh_view(); all45 = ui45.view
-clock45["now"] = TW37(2027, 7, 6, 0, 5)
-check(ph45.next_message(None, clock45["now"], True, all45) is None, "半夜不能傳")
-clock45["now"] = TW37(2027, 7, 6, 8, 0)
-m45 = ph45.next_message(None, clock45["now"], True, all45)
-check(m45["title"].endswith("筆買賣") and m45["title"].startswith("美股・") and "賣出 SSO" in m45["body"] and "美元" in m45["body"] and f"美股支線現在 {ui45.overview()['total']:,.2f} 美元" in m45["body"], f"好幾筆合成一則：{m45}")
-one45 = dict(all45, trades=all45["trades"][:1], lots=[dict(all45["trades"][1], sell_date="")])
-ph45.d["us_mark"] = d.phone_push.events(one45)[0]["key"]
-m45 = ph45.next_message(None, clock45["now"], True, one45)
-check(m45["title"].startswith("美股・賣出 SSO") and "、買進 SPYM" in m45["title"], f"換倍數：賣和買合成一則：{m45['title']}")
-old45 = Path(dirs45[0]) / "old.json"
-old45.write_text(json.dumps({"key": "abcdefgh12345678", "password": "2abc3def4ghj5kmn", "mark": "20270101 11:00 buy 2330", "week": ""}), encoding="utf-8")
-po45 = d.phone_push.Phone(old45)
-check(po45.started() and po45.pending(v45) == d.phone_push.events(v45) and len(po45.pending(v45)) == 1, "v1.44 以前就設定好手機通知的：美股支線的第一筆也要傳")
-po45.begin(None, all45)
-check(po45.pending(all45) == [], "重新打開通知：以前的買賣不用再傳")
-tv45 = {"trades": [], "cash": 1000.0, "round": 1, "reports": {"2027-W01": {}}, "_total": 1023.0}
-wm45 = d.phone_push.week_message(tv45, "2027-W01", v45)
-check("美股支線" in wm45["body"] and "美元（比本金" in wm45["body"] and "SPYM" in wm45["body"] or "SSO" in wm45["body"], f"每週小報告也要有美股：{wm45}")
-check("美股支線" in d.phone_push.test_message(tv45, v45)["body"] and "美股支線" not in d.phone_push.test_message(tv45)["body"], "測試通知要寫兩條支線")
-d.phone_push.HTTP = post45
+ph46 = d.phone_push.Phone(Path(dirs46[0]) / "phone.json")
+ph46.d.update(key="abcdefgh12345678", password="2abc3def4ghj5kmn", mark="", week="")
+ui46.state = keep46; ui46.refresh_view()
+all46 = ui46.view
+one46 = dict(all46, trades=[], lots=[dict(b46)], cash=505.05)
+at46(D46[0], 10, 31)
+m46 = ph46.next_message(None, clock46["now"], True, one46)
+check(m46["title"] == f"美股・買進 {b46['code']} {b46['name']}" and f"{b46['price']:,.2f} 美元 × {b46['shares']} 股" in m46["body"] and f"共花 {b46['cost']:,.2f} 美元，現金剩 505.05 美元" in m46["body"] and m46["level"] == "active"
+      and hf.mmdd(D46[0]) + " 22:30" in m46["body"] and "us_mark" in m46 and "mark" not in m46 and "不是投資建議" in m46["body"], f"美股買進的通知：{m46}")
+post46, sent46 = d.phone_push.HTTP, []
+d.phone_push.HTTP = lambda data, timeout=15: (sent46.append(data), (200, b'{"code":200}'))[1]
+check(ph46.send(m46, clock46["now"]) == (True, "") and ph46.d["us_mark"] == m46["us_mark"] and ph46.d["mark"] == "" and ph46.next_message(None, clock46["now"], True, one46) is None and d.phone_push.Phone(ph46.path).d["us_mark"] == m46["us_mark"], "傳過就不能再傳，美股、台股的進度分開記")
+two46 = dict(all46, trades=[], lots=[dict(x) for x in tr46[0]["bought"]])
+ph46.d["us_mark"] = ""
+m46 = ph46.next_message(None, clock46["now"], True, two46)
+check(m46["title"] == "美股・買進 " + "、".join(f"{x['code']} {x['name']}" for x in tr46[0]["bought"]) and m46["body"].count("美元 × ") == 2, f"一次買兩支：合成一則、標題寫兩支：{m46}")
+clock46["now"] = TW37(2027, 7, 6, 0, 5)
+check(ph46.next_message(None, clock46["now"], True, all46) is None, "半夜不能傳")
+clock46["now"] = TW37(2027, 7, 6, 8, 0)
+m46 = ph46.next_message(None, clock46["now"], True, all46)
+check(m46["title"].endswith("筆買賣") and m46["title"].startswith("美股・") and f"賣出 {s46['code']}" in m46["body"] and "美元" in m46["body"] and f"美股支線現在 {ui46.overview()['total']:,.2f} 美元" in m46["body"], f"好幾筆合成一則：{m46}")
+ph46.d["us_mark"] = d.phone_push.events(all46)[1]["key"]
+swap46 = dict(all46, trades=all46["trades"][:1], lots=[dict(tr46[0]["bought"][1]), dict(tr46[1]["bought"][0])])
+m46 = ph46.next_message(None, clock46["now"], True, swap46)
+check(m46["title"] == f"美股・賣出 {s46['code']} {s46['name']}、買進 {tr46[1]['bought'][0]['code']} {tr46[1]['bought'][0]['name']}", f"賣掉再買：合成一則：{m46['title']}")
+old46 = Path(dirs46[0]) / "old.json"
+old46.write_text(json.dumps({"key": "abcdefgh12345678", "password": "2abc3def4ghj5kmn", "mark": "20270101 11:00 buy 2330", "week": "", "us_mark": "20260101 23:30 buy SPYM"}), encoding="utf-8")
+po46 = d.phone_push.Phone(old46)
+check(po46.started() and po46.pending(one46) == d.phone_push.events(one46) and len(po46.pending(one46)) == 1, "v1.45.0 傳過 ETF 的：換成個股以後的第一筆也要傳")
+po46.begin(None, all46)
+check(po46.pending(all46) == [], "重新打開通知：以前的買賣不用再傳")
+tv46 = {"trades": [], "cash": 1000.0, "round": 1, "reports": {"2027-W01": {}}, "_total": 1023.0}
+wm46 = d.phone_push.week_message(tv46, "2027-W01", all46)
+check("美股支線" in wm46["body"] and "美元（比本金" in wm46["body"] and all(f"{x['code']} {x['shares']:g} 股" in wm46["body"] for x in all46["lots"]), f"每週小報告也要有美股：{wm46}")
+check("美股支線" in d.phone_push.test_message(tv46, all46)["body"] and "美股支線" not in d.phone_push.test_message(tv46)["body"], "測試通知要寫兩條支線")
+d.phone_push.HTTP = post46
 # ---- 收尾 ----
-d.save_setting("us_house_style", "auto"); d.save_setting("us_house_enabled", True); d.save_setting("house_enabled", True)
-pet.house_us = pet.us_worker.house = pet.us_quotes.house = us_old45
-(hf.now_tw, hu.now_tw), hu.HTTP = now45, http45
+d.save_setting("us_house_guard", True); d.save_setting("us_house_slots", 2); d.save_setting("us_house_enabled", True); d.save_setting("house_enabled", True)
+pet.house_us = pet.us_worker.house = pet.us_quotes.house = us_old46
+(hf.now_tw, hu.now_tw), hu.HTTP, hu.SLEEP, hu.LIST_PATH = now46, http46, sleep46, list46
+hu.stock_list.cache_clear()
+check(len(hu.stock_list()) > 400, "測試完要換回真的名單")
 pet.bubble.hide(); app.processEvents()
-for p45 in dirs45:
-    _sh37.rmtree(p45, ignore_errors=True)
+for p46 in dirs46:
+    _sh37.rmtree(p46, ignore_errors=True)
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
