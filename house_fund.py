@@ -2526,7 +2526,7 @@ class HouseFund:
             if t[m["key"]]["hist"] is not None:
                 lines.append(model_line(m, t[m["key"]]) + ("　← 現在用的" if m["key"] == ch else ""))
         lines.append("（準度 = 預測的排名跟真正漲跌的排名有多像：0 分跟亂猜一樣、100 分全對；好的選股模型大約 3～10 分。"
-                     "右鍵 → 寵物買房基金 → 模型比較 有每天的準度小圖）")
+                     "右鍵 → 寵物買房基金 → 台股支線 → 模型比較 有每天的準度小圖）")
         x = next((e for e in sw if e["type"] == "model"), None)
         c = (b.get("check") or {}).get("model") or {}
         if x:
@@ -2669,7 +2669,7 @@ class HouseFund:
                 tips.append(f"十年歷史裡大約 {win * 100:.0f}% 的買賣會賺、{100 - win * 100:.0f}% 會賠：賠一兩筆很正常，要看長期")
         saved = sum(r.get("why") == "us" for _, r in rest)
         if saved:
-            tips.append(f"這週有 {saved} 天是美股保險先不買：S&P 500 回到最近 {US_AVG} 天的平均以上就會再買（右鍵 → 寵物買房基金 → 美股保險 可以關掉）")
+            tips.append(f"這週有 {saved} 天是美股保險先不買：S&P 500 回到最近 {US_AVG} 天的平均以上就會再買（右鍵 → 寵物買房基金 → 台股支線 → 美股保險 可以關掉）")
         elif len(rest) >= 3:
             tips.append("這週休息很多天：大多是資料還沒到齊，或看好的股票買不到")
         sections.append(("九、可以做得更好", tips[:5] or ["這週沒有特別要改的地方，繼續觀察"]))

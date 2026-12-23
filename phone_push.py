@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-手機通知（Bark）：買房基金（模擬交易遊戲）買進、賣出時，傳一則訊息到使用者的 iPhone。
+手機通知（Bark）：買房基金（模擬交易遊戲，台股、美股兩條支線）買進、賣出時，傳一則訊息到使用者的 iPhone。
 
 - 只連 Bark 的推播伺服器 https://api.day.app（使用者 2026-12-23 同意）。
 - 內容先在這台電腦加密（AES-128-CBC），Bark 和 Apple 的伺服器只看得到亂碼，手機上的 Bark 才解得開。
@@ -25,6 +25,7 @@ import urllib.request
 from pathlib import Path
 
 import house_fund
+import house_us
 
 BARK_HOST = "api.day.app"
 BARK_URL = f"https://{BARK_HOST}/push"
@@ -32,6 +33,7 @@ NOTE = "模擬交易遊戲，不是投資建議"
 OUTER = "寵物傳來一則加密通知"             # 沒有加密的部分只有這一句；手機解開以後會換成真正的內容
 GROUP = "寵物買房基金"
 HOURS = (8, 22)                         # 早上 8 點到晚上 10 點才傳（半夜補做的交易、寫好的報告等天亮再說）
+US_HOURS = (8, 24)                      # 美股支線晚上 10 點半（冬天 11 點半）才買賣：午夜以前都可以傳，但是用一般通知，不會打斷勿擾、睡眠模式
 WEEK_HOUR = 10                          # 每週小報告：星期六 10 點以後
 RETRY_MIN = (1, 2, 5, 10, 20, 30, 60)   # 傳不出去：幾分鐘後再試，越來越久，最久一小時一次
 KEY_WAIT_MIN = 360                      # Bark 不認得代碼：要等使用者處理，6 小時才再試一次
@@ -144,13 +146,28 @@ def read_key(text):
 
 
 # ---------------- 買房基金的存檔 → 通知的文字 ----------------
+def is_us(view):
+    """這是美股支線的資料嗎（台股、美股的錢和時間寫法不一樣）"""
+    return (view or {}).get("_line") == "us"
+
+
+def bag(view):
+    return house_us.bag(view) if is_us(view) else house_fund.bag(view)
+
+
+def _money(view, v):
+    return f"{v:,.2f} 美元" if is_us(view) else f"{v:,.0f} 元"
+
+
 def events(view):
     """一筆一筆的買賣，照實際做的先後排（no、sold = 第幾件；同時抱 2 支的話，先買的不一定先賣。v1.42 以前沒有記，照存檔的順序）。
     key 開頭是日期和時間"""
-    out, v = [], view or {}
-    for t in list(v.get("trades") or []) + house_fund.bag(v):
-        for kind, date, hm, est in [("buy", t["date"], t.get("time") or "11:00", t.get("est"))] + (
-                [("sell", t["sell_date"], t.get("sell_time") or "10:00", t.get("sell_est"))] if t.get("sell_date") else []):
+    out, v, us = [], view or {}, is_us(view)
+    for t in list(v.get("trades") or []) + bag(v):
+        b, s = (t["at"].split() + [""])[:2] if us else (t["date"], t.get("time") or "11:00"), ("", "")      # 美股記的是台灣時間
+        if t.get("sell_date"):
+            s = t["sell_at"].split() if us else (t["sell_date"], t.get("sell_time") or "10:00")
+        for kind, date, hm, est in [("buy", b[0], b[1], t.get("est"))] + ([("sell", s[0], s[1], t.get("sell_est"))] if t.get("sell_date") else []):
             out.append({"kind": kind, "date": date, "time": hm, "est": bool(est), "t": t,
                         "key": f"{date} {hm} {kind} {t['code']}"})
     return sorted(out, key=lambda e: e["t"].get("no" if e["kind"] == "buy" else "sold", 0))
@@ -165,9 +182,9 @@ def _shares(t, kind):
     return f"{n:,.2f}".rstrip("0").rstrip(".")
 
 
-def _pnl(t):
-    v = round(t["pnl"])
-    text = f"賺 {v:,} 元" if v > 0 else f"賠 {-v:,} 元" if v < 0 else "不賺不賠"
+def _pnl(view, t):
+    v = round(t["pnl"], 2 if is_us(view) else None)
+    text = "賺 " + _money(view, v) if v > 0 else "賠 " + _money(view, -v) if v < 0 else "不賺不賠"
     return text + (f"（{t['pnl_pct'] * 100:+.1f}%）" if v else "")
 
 
@@ -182,12 +199,14 @@ def _total(view):
 
 
 def _fund(view):
-    return f"基金現在 {_total(view):,.0f} 元"
+    return ("美股支線現在 " if is_us(view) else "基金現在 ") + _money(view, _total(view))
 
 
 def _extra(view, evs):
     """賠光重來、存到目標：多寫一行"""
     out = []
+    if is_us(view):                                       # 美股支線的房子和輪數每天看，不是賣掉才看
+        return out
     for e in evs:
         if e["kind"] == "sell" and view.get("goal_done") == e["date"]:
             out.append(f"存到 {house_fund.GOAL:,} 元，達成目標了！")
@@ -199,21 +218,21 @@ def _extra(view, evs):
 
 def trade_message(view, evs):
     """還沒傳的買賣 → 一則通知（好幾筆就合成一則：手機離線時，Apple 只會留最後一則）"""
-    est = any(e["est"] for e in evs)
+    est, us = any(e["est"] for e in evs), is_us(view)
     if len(evs) == 1:
         e, t = evs[0], evs[0]["t"]
         title = ("買進 " if e["kind"] == "buy" else "賣出 ") + _stock(t)
         price = t["price"] if e["kind"] == "buy" else t["sell_price"]
-        lines = [f"{_when(e)} 成交 {price:,.2f} 元 × {_shares(t, e['kind'])} 股"]
+        lines = [f"{_when(e)} 成交 {price:,.2f} {'美元' if us else '元'} × {_shares(t, e['kind'])} 股"]
         if e["kind"] == "sell":
             div = t.get("dividend") or 0
-            lines.append(_pnl(t) + (f"，含股息 {div:,.0f} 元" if div >= 0.5 else "") + "，" + _fund(view))
+            lines.append(_pnl(view, t) + ("，含股息 " + _money(view, div) if div >= (0.005 if us else 0.5) else "") + "，" + _fund(view))
         else:
-            now = any(p["date"] == t["date"] and p["code"] == t["code"] for p in house_fund.bag(view))
-            lines.append(f"共花 {t['cost']:,.0f} 元" + (f"，現金剩 {view['cash']:,.0f} 元" if now else ""))
+            now = any(p["date"] == t["date"] and p["code"] == t["code"] for p in bag(view))
+            lines.append("共花 " + _money(view, t["cost"]) + ("，現金剩 " + _money(view, view["cash"]) if now else ""))
             sold = [x for x in events(view) if x["kind"] == "sell" and x["date"] == e["date"]]
             if sold:                                      # 同一天先賣再買：手機剛好漏掉上一則也看得到
-                lines.append(f"今天 {sold[-1]['time']} 賣出 {_stock(sold[-1]['t'])}，{_pnl(sold[-1]['t'])}")
+                lines.append(f"今天 {sold[-1]['time']} 賣出 {_stock(sold[-1]['t'])}，{_pnl(view, sold[-1]['t'])}")
     else:
         same = len(evs) == 2 and evs[0]["date"] == evs[1]["date"]         # 同一天的兩筆：標題直接寫是哪兩支
         verb = {"buy": "買進 ", "sell": "賣出 "}
@@ -223,18 +242,25 @@ def trade_message(view, evs):
         for e in evs[-MAX_LINES:]:
             t = e["t"]
             if e["kind"] == "buy":
-                lines.append(f"{_when(e)} 買進 {_stock(t)}　{t['price']:,.2f} 元 × {_shares(t, 'buy')} 股")
+                lines.append(f"{_when(e)} 買進 {_stock(t)}　{t['price']:,.2f} {'美元' if us else '元'} × {_shares(t, 'buy')} 股")
             else:
-                lines.append(f"{_when(e)} 賣出 {_stock(t)}　{t['sell_price']:,.2f} 元 × {_shares(t, 'sell')} 股，{_pnl(t)}")
+                lines.append(f"{_when(e)} 賣出 {_stock(t)}　{t['sell_price']:,.2f} {'美元' if us else '元'} × {_shares(t, 'sell')} 股，{_pnl(view, t)}")
         lines.append(_fund(view))
     lines += _extra(view, evs)
     if est:
-        lines.append("這是補做的（當時電腦沒開或連不到證交所），價格是估計的")
-    return {"title": title, "body": "\n".join(lines + [NOTE]), "level": "active" if est else "timeSensitive",
-            "tag": evs[0]["key"], "mark": evs[-1]["key"]}
+        lines.append("這是補做的（當時電腦沒開或連不到網路），用的是那時候的真實股價" if us else "這是補做的（當時電腦沒開或連不到證交所），價格是估計的")
+    return {"title": ("美股・" if us else "") + title, "body": "\n".join(lines + [NOTE]), "level": "active" if est or us else "timeSensitive",
+            "tag": ("us " if us else "") + evs[0]["key"], "us_mark" if us else "mark": evs[-1]["key"]}
 
 
-def week_message(view, week):
+def _us_line(us):
+    """小報告、測試通知裡的美股支線（一行）"""
+    own, total = bag(us), _total(us)
+    n = sum(x["shares"] for x in own)
+    return f"美股支線 {_money(us, total)}（比本金 {(total / house_us.START_CASH - 1) * 100:+.1f}%），" + (f"手上 {own[0]['code']} {n:g} 股" if own else "手上沒有股票")
+
+
+def week_message(view, week, us=None):
     """每週小報告：不管有沒有買賣都傳一則，沒收到就知道寵物停了"""
     y, w = week.split("-W")
     mon = datetime.date.fromisocalendar(int(y), int(w), 1)
@@ -251,16 +277,20 @@ def week_message(view, week):
     if not own:
         lp = view.get("last_pick") or {}
         lines.append("手上沒有股票" + ("（美股保險：S&P 500 轉弱，先不買新的）" if lp.get("type") == "rest" and lp.get("why") == "us" else ""))
+    if us:
+        lines.append(_us_line(us))
     return {"title": f"每週小報告：基金 {_total(view):,.0f} 元", "body": "\n".join(lines + [NOTE]),
             "level": "active", "tag": "week " + week, "week": week}
 
 
-def test_message(view):
+def test_message(view, us=None):
     lines = ["之後買進、賣出會像這樣跳出來"]
     if view:
         own = "、".join(f"{_stock(p)} {_shares(p, 'buy')} 股" for p in house_fund.bag(view))
         lines.append((f"現在手上：{own}，" if own else "現在手上沒有股票，")
                      + f"基金 {_total(view):,.0f} 元")
+    if us:
+        lines.append(_us_line(us))
     return {"title": "寵物連上你的手機了", "body": "\n".join(lines + [NOTE]), "level": "timeSensitive",
             "tag": "test " + secrets.token_hex(8), "test": True}
 
@@ -312,6 +342,7 @@ class Phone:
         d = d if isinstance(d, dict) else {}
         out = {k: d[k] if isinstance(d.get(k), str) else "" for k in ("key", "password", "week", "ok")}
         out["mark"] = d["mark"] if isinstance(d.get("mark"), str) else None       # 傳到哪一筆；None = 還沒開始（以前的買賣不能傳）
+        out["us_mark"] = d["us_mark"] if isinstance(d.get("us_mark"), str) else ""       # 美股支線傳到哪一筆；v1.44 以前沒有記 = 美股支線剛開始，全部都是新的
         if not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", out["ok"]):
             out["ok"] = ""
         f = d.get("fail")
@@ -352,11 +383,11 @@ class Phone:
                 self.save()
         return why
 
-    def begin(self, view):
+    def begin(self, view, us=None):
         """打開通知：以前的買賣不用再傳，從現在開始"""
-        evs = events(view)
+        evs, us_evs = events(view), events(us)
         with self.lock:
-            self.d.update(mark=evs[-1]["key"] if evs else "", week=max((view or {}).get("reports") or [""]), fail=None)
+            self.d.update(mark=evs[-1]["key"] if evs else "", us_mark=us_evs[-1]["key"] if us_evs else "", week=max((view or {}).get("reports") or [""]), fail=None)
             self.save()
 
     def skip_weeks(self, view):
@@ -378,26 +409,26 @@ class Phone:
     # ---------- 要傳什麼 ----------
     def pending(self, view):
         """還沒傳過的買賣（舊 → 新）"""
-        evs, mark = events(view), self.d["mark"] or ""
+        evs, mark = events(view), self.d["us_mark" if is_us(view) else "mark"] or ""
         for i in range(len(evs) - 1, -1, -1):
             if evs[i]["key"] == mark:
                 return evs[i + 1:]
         return [e for e in evs if e["key"][:14] > mark[:14]]             # 歸零重新開始過，找不到上次那一筆：只看比較晚的
 
-    def next_message(self, view, now=None, weekly=True):
-        """現在該傳哪一則；沒有就回傳 None"""
+    def next_message(self, view, now=None, weekly=True, us=None):
+        """現在該傳哪一則（先台股、再美股、最後每週小報告）；沒有就回傳 None"""
         now = now or house_fund.now_tw()
         f, ts = self.d["fail"], now.timestamp()
-        if not view or not self.started() or not HOURS[0] <= now.hour < HOURS[1]:
+        if not self.started() or f and 0 < f["next"] - ts <= KEY_WAIT_MIN * 60:      # 剛剛失敗：等一下再試（電腦時間亂跳的話不要一直等）
             return None
-        if f and 0 < f["next"] - ts <= KEY_WAIT_MIN * 60:                # 剛剛失敗：等一下再試（電腦時間亂跳的話不要一直等）
-            return None
-        evs = self.pending(view)
-        if evs:
-            return trade_message(view, evs)
-        weeks = [w for w in view.get("reports") or {} if w > self.d["week"]]
-        if weekly and weeks and now.hour >= WEEK_HOUR:
-            return week_message(view, max(weeks))
+        day = HOURS[0] <= now.hour < HOURS[1]
+        for v in ([view] if view and day else []) + ([us] if us and US_HOURS[0] <= now.hour < US_HOURS[1] else []):
+            evs = self.pending(v)
+            if evs:
+                return trade_message(v, evs)
+        weeks = [w for w in (view or {}).get("reports") or {} if w > self.d["week"]]
+        if weekly and weeks and day and now.hour >= WEEK_HOUR:
+            return week_message(view, max(weeks), us)
         return None
 
     # ---------- 傳出去（在背景執行緒）----------
@@ -424,7 +455,7 @@ class Phone:
                 return not why, why
             if not why:
                 self.d.update(ok=now.strftime("%Y-%m-%d %H:%M"), fail=None)
-                for k in ("mark", "week"):
+                for k in ("mark", "us_mark", "week"):
                     if k in msg:
                         self.d[k] = msg[k]
             elif not msg.get("test"):

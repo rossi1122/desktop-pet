@@ -17,7 +17,7 @@ def check(cond, msg):
     if not cond:
         errors.append(msg)
 
-for f in ("desktop_pet.py", "launcher.pyw", "house_fund.py", "phone_push.py"):
+for f in ("desktop_pet.py", "launcher.pyw", "house_fund.py", "house_us.py", "phone_push.py"):
     py_compile.compile(str(ROOT / f), doraise=True)
 
 info = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
@@ -44,6 +44,23 @@ def _no_push(data, timeout=15):                                # 沒有換成假
 
 
 d.phone_push.HTTP = _no_push
+_real_yahoo = d.house_us.HTTP
+
+
+def _no_yahoo(url, **kw):                                      # 美股支線也一樣：沒有換成假的就連網 = 測試失敗
+    errors.append("測試時美股支線不能真的連網")
+    raise OSError("測試時不連網")
+
+
+d.house_us.HTTP = _no_yahoo
+
+
+def house_menu(menu, line="台股支線"):
+    """右鍵選單 → 寵物買房基金 → 台股支線／美股支線；line = "" 就是寵物買房基金那一層"""
+    top = next(a.menu() for a in menu.actions() if a.text() == "寵物買房基金（模擬股票）")
+    return next(a.menu() for a in top.actions() if a.menu() and a.text().startswith(line)) if line else top
+
+
 # 節日看的是真的日期、電量和網路看的是真的電腦：先關掉，不然聖誕週或筆電沒電時跑測試會多說話（v1.22.0 的測試再用假的）
 d.save_setting("holiday_enabled", False)
 _real_battery, _real_net = d.battery_status, d.net_online
@@ -4077,16 +4094,16 @@ check(big37.height() >= min(need37, scrh37), f"字很多的卡片不能被切掉
 big37.close()
 # 選單：賣法、舊版的設定當成自動
 menu37 = d.build_menu(pet)
-hm37m = next((a.menu() for a in menu37.actions() if a.text() == "寵物買房基金（模擬股票）"), None)
-t37m = [a.text() for a in hm37m.actions()] if hm37m else []
+hm37m = house_menu(menu37)
+t37m = [a.text() for a in hm37m.actions()]
 sub37 = next((a.menu() for a in hm37m.actions() if a.text() == "使用的賣法"), None) if hm37m else None
-check(sub37 and len(sub37.actions()) == 8 and all(any(k in t for t in t37m) for k in ("打開買房基金", "再看一次續抱", "再看一次賣出結算", "復盤報告", "賣法比較", "模型比較", "線索", "重新開始")),
+check(sub37 and len(sub37.actions()) == 8 and all(any(k in t for t in t37m) for k in ("打開台股支線", "再看一次續抱", "再看一次賣出結算", "復盤報告", "賣法比較", "模型比較", "線索", "重新開始")),
       f"右鍵選單缺少買房基金的項目：{t37m}")
 next(a for a in sub37.actions() if a.text() == "抱 60 天").trigger()
 check(d.S["house_strategy"] == "hold60" and hU1.active()["key"] == "hold60" and "抱 60 天" in pet.bubble.text and hU1.view["_locked"], "選單選賣法沒有作用")
 d.S["house_strategy"] = "guard"
 menu37 = d.build_menu(pet)
-sub37 = next(a.menu() for a in next(a.menu() for a in menu37.actions() if a.text() == "寵物買房基金（模擬股票）").actions() if a.text() == "使用的賣法")
+sub37 = next(a.menu() for a in house_menu(menu37).actions() if a.text() == "使用的賣法")
 check(hU1.locked() is None and next(a for a in sub37.actions() if a.isChecked()).text().startswith("自動"), "v1.36 以前的賣法設定要當成自動")
 next(a for a in sub37.actions() if a.text().startswith("自動")).trigger()
 check(d.S["house_strategy"] == "auto" and not hU1.locked(), "改回自動選賣法沒有作用")
@@ -4095,15 +4112,15 @@ rd37.do_restart()
 check(hU1.state["cash"] == 1000 and hU1.state["restart"]["why"] == "manual" and "歸零" in pet.bubble.text and hU1.brain["done"], "按「歸零重新開始」要真的歸零並說一聲")
 # 開關、背景執行緒：做完會通知畫面
 menu37 = d.build_menu(pet)
-tog37 = next(a for a in next(a.menu() for a in menu37.actions() if a.text() == "寵物買房基金（模擬股票）").actions() if a.isCheckable())
+tog37 = next(a for a in house_menu(menu37, "").actions() if a.isCheckable())
 hU1.due = lambda now=None: True
 tog37.trigger()
 check(d.S["house_enabled"] is False and pet.house_worker.check() is False, "關掉遊戲後不能再做事")
 started37 = []
-pet.house_worker.check = lambda force=False: started37.append(1)
+pet.house_worker.check, pet.us_worker.check = lambda force=False: started37.append("tw"), lambda force=False: started37.append("us")
 tog37.trigger()
-del pet.house_worker.check
-check(d.S["house_enabled"] is True and started37, "打開遊戲的開關沒作用（打開後要馬上檢查一次）")
+del pet.house_worker.check, pet.us_worker.check
+check(d.S["house_enabled"] is True and started37 == ["tw", "us"], "打開遊戲的開關沒作用（打開後兩條支線都要馬上檢查一次）")
 got37 = []
 pet.house_worker.events.disconnect()
 pet.house_worker.events.connect(lambda ev: got37.extend(ev))
@@ -5356,7 +5373,7 @@ bark39[0] = "ok"
 P39.write_text("{壞掉", encoding="utf-8")
 check(not pp.Phone(P39).ready(), "設定檔壞掉要當成還沒設定，不能當掉")
 P39.write_text(json.dumps({"key": 5, "password": None, "mark": [], "fail": {"n": "x"}}), encoding="utf-8")
-check(pp.Phone(P39).d == {"key": "", "password": "", "mark": None, "week": "", "ok": "", "fail": None}, "設定檔的格式怪怪的要用預設值")
+check(pp.Phone(P39).d == {"key": "", "password": "", "mark": None, "us_mark": "", "week": "", "ok": "", "fail": None}, "設定檔的格式怪怪的要用預設值")
 P39.write_text(json.dumps({"key": "aB3dEfGh1jKmNpQrStUvWx", "password": pw39, "ok": "昨天下午三點半真的有送到手機了喔", "fail": {"n": 1, "next": 1e99, "why": "net"}}), encoding="utf-8")
 bad39 = pp.Phone(P39)
 check(bad39.ready() and bad39.status(True) == "開著" and not bad39.started() and bad39.next_message(v39, t39) is None, "設定檔被改壞也要能打開；沒有記錄從哪一筆開始就不能把以前的買賣全部傳出去")
@@ -5425,7 +5442,7 @@ def wait39():
 house39, pet.house = pet.house, h37
 got39.clear()
 menu39 = d.build_menu(pet)
-hm39 = next(a.menu() for a in menu39.actions() if a.text() == "寵物買房基金（模擬股票）")
+hm39 = house_menu(menu39, "")
 ph_act39 = next(a for a in hm39.actions() if a.text().startswith("手機通知"))
 check(ph_act39.text() == "手機通知（iPhone）：關著" and pet.phone_worker.tick() is False, "手機通知一開始要關著")
 ph_act39.trigger(); app.processEvents()
@@ -5476,7 +5493,7 @@ h37.view = dict(v39, trades=v39["trades"] + [s39(b39("20990105", "11:01", "9999"
 bark39[0] = "key"; pet.bubble.hide(); pet.phone_worker.tick(); wait39()
 check("手機通知傳不出去" in pet.bubble.text and "不認得這個代碼" in pet.bubble.text and pet.bubble.on_click, "傳不出去要在電腦上說，點了打開設定")
 menu39 = d.build_menu(pet)
-hm39 = next(a.menu() for a in menu39.actions() if a.text() == "寵物買房基金（模擬股票）")
+hm39 = house_menu(menu39, "")
 check(any(a.text() == "手機通知（iPhone）：傳不出去" for a in hm39.actions()), "選單要看得出傳不出去")
 bark39[0] = "ok"
 h37.view, pet.phone.d["fail"] = {"trades": [{"壞掉": 1}], "cash": 1.0}, None
@@ -5869,7 +5886,7 @@ h41.market.d["us"] = {"close": {}, "at": 0}
 def item41():
     global menu41                                                # 選單要有人留著，不然會被 Python 回收
     menu41 = d.build_menu(pet)
-    hm = next(a.menu() for a in menu41.actions() if a.text() == "寵物買房基金（模擬股票）")
+    hm = house_menu(menu41)
     return next(a for a in hm.actions() if a.text().startswith("美股保險"))
 
 
@@ -6550,7 +6567,7 @@ check([(e["type"], (e.get("pos") or {}).get("code"), (e.get("first_day") or {}).
 tip43 = d.MoneyChart(hf.value_series(h43.state)).tip_text(next(i for i, x in enumerate(hf.value_series(h43.state)) if x.get("also")))
 check(all(f"賣掉 {c} " in tip43 for c in both43), f"小圖：同一天賣兩支都要寫：{tip43}")
 menu43 = d.build_menu(pet)
-hm43 = next(a.menu() for a in menu43.actions() if a.text() == "寵物買房基金（模擬股票）")
+hm43 = house_menu(menu43)
 txt43 = [a.text() for a in hm43.actions()]
 check(sum(x.startswith("再看一次選股卡（") for x in txt43) == 2 and sum(x.startswith("再看一次續抱（") for x in txt43) == 2 and sum(x.startswith("再看一次賣出結算（") for x in txt43) == 2 and "同時抱幾支：2 支" in txt43
       and all(any(p["code"] in x for x in txt43) for p in hf.bag(h43.view)), f"選單要能看兩支的卡片：{txt43}")
@@ -6569,6 +6586,552 @@ hf.DEFAULT_CFG["slots"] = 2
 pet.bubble.hide(); app.processEvents()
 for p43 in dirs41:
     _sh37.rmtree(p43, ignore_errors=True)
+
+# ======================= v1.45.0 買房基金分成兩條支線：台股、美股（各自的錢、紀錄、房子） =======================
+import house_us as hu
+import tempfile as _tf45
+from datetime import datetime as _DT45, timedelta as _TD45, timezone as _TZ45
+now45, http45 = (hf.now_tw, hu.now_tw), hu.HTTP
+clock45 = {"now": TW37(2027, 1, 4, 9, 0)}
+hf.now_tw = hu.now_tw = lambda: clock45["now"]
+# ---- 美東時間、休市日（答案是另外查好寫死的，不是用同一套程式算）----
+check([hu.et_time(TW37(*a)).strftime("%m%d %H%M") for a in ((2027, 1, 4, 23, 30), (2027, 7, 6, 22, 30), (2027, 3, 14, 14, 59), (2027, 3, 14, 15, 0), (2027, 11, 7, 13, 59), (2027, 11, 7, 14, 0))]
+      == ["0104 1030", "0706 1030", "0314 0159", "0314 0300", "1107 0159", "1107 0100"], "台灣時間換成美東時間（夏令時間 3/14～11/7）不對")
+check([hu.when_text(hu.tw_time(D)) for D in ("20270104", "20270312", "20270315", "20271105", "20271108")]
+      == ["1/4（一）23:30", "3/12（五）23:30", "3/15（一）22:30", "11/5（五）22:30", "11/8（一）23:30"], "美東 10:30 是台灣的幾點不對（夏天 22:30、冬天 23:30）")
+off45 = {2025: "0101 0120 0217 0418 0526 0619 0704 0901 1127 1225", 2026: "0101 0119 0216 0403 0525 0619 0703 0907 1126 1225",
+         2027: "0101 0118 0215 0326 0531 0618 0705 0906 1125 1224", 2028: "0117 0221 0414 0529 0619 0704 0904 1123 1225"}      # 2028 年元旦是星期六：不補休
+check(all(hu.holidays(y) == {f"{y}{x}" for x in v.split()} for y, v in off45.items()), f"美股休市日不對：{ {y: sorted(hu.holidays(y)) for y in off45} }")
+check([D for D in ("20261127", "20261224", "20270702", "20271126", "20271223", "20280703", "20281124", "20250703") if hu.close_at(D) == 780] == ["20261127", "20261224", "20271126", "20280703", "20281124", "20250703"],
+      "美股提早收盤的日子不對")
+check(hu.step_day("20261224", 1) == "20261228" and hu.step_day("20270104", -1) == "20261231" and hu.last_done(TW37(2027, 1, 5, 5, 14)) == "20261231" and hu.last_done(TW37(2027, 1, 5, 5, 15)) == "20270104",
+      "前後一個交易日、最新收盤是哪一天不對")
+
+
+class Yahoo45:
+    """假的 Yahoo Finance：S&P 500 照 path 走；SPYM 一樣、SSO 每天漲跌 2 倍。美東 10:30 的價格 = 開盤＋當天漲跌的 0.3"""
+    def __init__(self, path, start="20250102", div=(), split=(), shut=(), base=(80.0, 60.0)):
+        self.days, D = [], start
+        while len(self.days) < len(path):
+            if hu.is_open(D) and D not in shut:
+                self.days.append(D)
+            D = hu.step_day(D, 1)
+        self.px, a = {"^GSPC": {}, "SPYM": {}, "SSO": {}}, [5000.0, *base]
+        for D, r in zip(self.days, path):
+            for i, (c, k) in enumerate((("^GSPC", 1), ("SPYM", 1), ("SSO", 2))):
+                o = a[i]
+                a[i] = o * (1 + r * k)
+                self.px[c][D] = (o, max(o, a[i]) * 1.002, min(o, a[i]) * 0.998, a[i])
+        self.div, self.split, self.calls, self.fail, self.null, self.nohour, self.boost = dict(div), dict(split), [], set(), "", False, 1.0
+
+    def mid(self, c, D):
+        o, _, _, z = self.px[c][D]
+        return o + (z - o) * 0.3
+
+    def unix(self, D, m):
+        return int((_DT45.strptime(D, "%Y%m%d").replace(tzinfo=_TZ45.utc) + _TD45(minutes=m + (240 if hu.tw_time(D).hour == 22 else 300))).timestamp())
+
+    def fold(self, c, today):
+        """還沒到分割那天：以前的價格是分割前的（比較大）"""
+        out = 1.0
+        for (code, X), k in self.split.items():
+            out *= k if code == c and X > today else 1
+        return out
+
+    def __call__(self, url, **kw):
+        self.calls.append(url)
+        check(url.startswith(("https://query1.finance.yahoo.com/", "https://query2.finance.yahoo.com/")), f"美股支線只能連 Yahoo Finance：{url}")
+        if any(x in url for x in self.fail):
+            raise OSError("假的斷線")
+        et = hu.et_time(clock45["now"])
+        today, m = hf.ymd(et.date()), et.hour * 60 + et.minute
+        seen = [D for D in self.days if D < today or D == today and m >= 570]
+        if "/spark?" in url:
+            out = []
+            for c in url.split("symbols=")[1].split("&")[0].replace("%5E", "^").split(","):
+                D, P, k = seen[-1], seen[-2], self.fold(c, today)
+                live = D == today and m < hu.close_at(D)
+                out.append({"symbol": c, "response": [{"meta": {"regularMarketPrice": (self.mid(c, D) if live else self.px[c][D][3]) * k * self.boost, "previousClose": self.px[c][P][3] * k,
+                                                                "regularMarketTime": self.unix(D, m if live else hu.close_at(D))}}]})
+            return {"spark": {"result": out}}
+        c = url.split("/chart/")[1].split("?")[0].replace("%5E", "^")
+        k = self.fold(c, today)
+        if "interval=60m" in url:
+            t = [(self.unix(D, x), (self.mid(c, D) if x == 630 else self.px[c][D][0]) * k) for D in seen[-60:] for x in range(570, hu.close_at(D), 60)]
+            t = [] if self.nohour else t
+            return {"chart": {"result": [{"timestamp": [a for a, _ in t], "indicators": {"quote": [{"open": [b for _, b in t]}]}}]}}
+        seen = seen[-502:]
+        q = {n: [None if D == self.null else self.px[c][D][i] * k for D in seen] for i, n in enumerate(("open", "high", "low", "close"))}
+        ev = {"dividends": {str(i): {"amount": v * k, "date": self.unix(X, 570)} for i, ((code, X), v) in enumerate(self.div.items()) if code == c and X <= today},
+              "splits": {str(i): {"numerator": v, "denominator": 1, "date": self.unix(X, 570)} for i, ((code, X), v) in enumerate(self.split.items()) if code == c and X <= today}}
+        return {"chart": {"result": [{"timestamp": [self.unix(D, 570) for D in seen], "events": ev, "indicators": {"quote": [q]}}]}}
+
+
+dirs45, style45 = [], {"style": "hold"}
+
+
+def us45(yahoo=None, cfg=None):
+    dirs45.append(_tf45.mkdtemp(prefix="us-test-"))
+    if yahoo:
+        hu.HTTP = yahoo
+    return hu.UsFund(dirs45[-1], lambda: dict(cfg or style45))
+
+
+def at45(D, h, m=0):
+    clock45["now"] = hu.tw_time(D, h * 60 + m)
+    return clock45["now"]
+
+
+def go45(f, D, *when):
+    """D 那天美東的這些時間各看一次（跟寵物一樣：due 才 run）→ 事件"""
+    ev = []
+    for h, m in when or ((10, 30), (16, 15)):
+        at45(D, h, m)
+        if f.due():
+            ev += f.run()
+    return ev
+
+
+kinds45 = lambda ev: [e["type"] for e in ev]
+near45 = lambda a, b, tol=0.006: abs(a - b) < tol
+# ---- 手續費、股數、趨勢：跟手算的一樣 ----
+cfg45 = dict(hu.DEFAULT_CFG)
+b45, s45 = hu.plan_buy(1000, 85.845, cfg45), hu.sell_result(11, 85.845, cfg45)
+check((b45["shares"], b45["amount"], b45["fee"], b45["cost"]) == (11, 944.77, 3.94, 948.71) and (s45["amount"], s45["fee"], s45["tax"], s45["net"]) == (943.82, 3.94, 0.02, 939.86), f"美股買賣的成本算錯：{b45} {s45}")
+check(hu.plan_buy(88.5, 85.845, cfg45) is None and hu.plan_buy(89, 85.845, cfg45)["shares"] == 1 and hu.plan_buy(1000, 85.845, dict(cfg45, fee_usd=0))["fee"] == 0.94, "買不起 1 股、不收每筆 3 美元的時候")
+check([hu.usd(*a) for a in ((1003.256,), (-3.2, True), (3.2, True), (0.001, True), (-0.004, True), (100000, False, False))] == ["US$1,003.26", "-US$3.20", "+US$3.20", "US$0.00", "US$0.00", "US$100,000"], "美元的寫法")
+up45 = [100 * 1.001 ** i for i in range(300)]
+t45 = hu.trend(up45)
+check(t45["votes"] == 4 and near45(t45["gap"]["year"], 1.001 ** 252 - 1, 1e-4) and near45(t45["gap"]["half"], 1.001 ** 126 - 1, 1e-4) and hu.trend(up45[::-1])["votes"] == 0 and hu.trend(up45[:252]) is None
+      and hu.trend(up45 + [up45[-1] * 0.85])["votes"] == 2, f"4 個趨勢指標：一路漲 4 個、一路跌 0 個、資料不到一年就是不知道：{t45}")
+check(hu.trend_lines(t45)[0].startswith("✓ 現在比最近 200 天平均高 ") and hu.trend_lines(hu.trend(up45[::-1]))[1].startswith("✗ 現在比一年前低 ") and hu.trend_text(t45) == "4 個趨勢指標有 4 個往上", "趨勢要寫成白話")
+# ---- 一直抱：第一天 10:30 買，之後不動；股息扣 30% 稅、分割換算 ----
+y45 = Yahoo45([0.001] * 260 + [0.004] + [0.0005] * 60)
+D45 = y45.days[260:]                                          # D45[0] = 第一次買的那天
+y45.split = {("SPYM", D45[5]): 2.0}                           # 第 6 天 1 股分割成 2 股
+style45["style"] = "auto"
+f45 = us45(y45)
+at45(D45[0], 9, 0)
+ev45 = f45.run()
+check(kinds45(ev45) == ["open"] and ev45[0]["first"] == D45[0] and f45.state["cash"] == 1000 and not f45.state["lots"] and f45.next_time() == hu.tw_time(D45[0]) and not f45.due(), f"還沒到美東 10:30 不能買：{kinds45(ev45)}")
+n45 = len(y45.calls)
+at45(D45[0], 10, 29)
+check(not f45.due(), "10:29 還不能買")
+ev45 = go45(f45, D45[0], (10, 30))
+p45 = hu.plan_buy(1000, y45.mid("SPYM", D45[0]) * 2, cfg45)      # 分割以前，股價是兩倍
+L45 = f45.state["lots"][0]
+check(kinds45(ev45) == ["buy"] and ev45[0]["live"] and L45["code"] == "SPYM" and L45["shares"] == p45["shares"] and L45["cost"] == p45["cost"] and near45(f45.state["cash"], 1000 - p45["cost"]) and not L45["est"]
+      and L45["at"] == hu.tw_time(D45[0]).strftime("%Y%m%d %H:%M") and len(y45.calls) == n45 + 1, f"10:30 要用現在的價格買 SPYM，而且只問一次：{ev45} {len(y45.calls) - n45}")
+check(not f45.due() and kinds45(go45(f45, D45[0], (10, 31), (12, 0), (15, 59))) == [], "買完以後同一天不能再買")
+val45 = lambda f, c: round(f.state["cash"] + hu.sell_result(hu.shares_of(f.state), c, cfg45)["net"], 2)
+check(f45.state["value_hist"] == [[D45[0], val45(f45, y45.mid("SPYM", D45[0]) * 2), 0]], f"買完要記總資產：{f45.state['value_hist']}")
+go45(f45, D45[0], (16, 15))
+go45(f45, D45[1])
+h45 = f45.state["value_hist"]
+check(h45[0] == [D45[0], val45(f45, y45.px["SPYM"][D45[0]][3] * 2), 1] and h45[1] == [D45[1], val45(f45, y45.mid("SPYM", D45[1]) * 2), 0], f"收盤以後，前一天的總資產要改用收盤價：{h45}")
+again45 = hu.UsFund(f45.dir, lambda: dict(style45))
+check(again45.state == f45.state and again45.mk == f45.mk and not again45.due(), "關掉再打開要一樣，不能重買")
+y45.div = {("SPYM", D45[3]): 0.5, ("SPYM", D45[0]): 9.9, ("SSO", D45[3]): 7.0}      # 買進當天除息的領不到；沒有抱的那支不算
+c45, n45 = f45.state["cash"], L45["shares"]
+ev45 = go45(f45, D45[2]) + go45(f45, D45[3])
+check("dividend" not in kinds45(ev45), "除息當天早上還不知道，晚一天才會算到")
+ev45 = go45(f45, D45[4])
+got45 = round(n45 * 0.5 * 2 * 0.7, 2)                         # 分割前的 1 股配 1 元（Yahoo 分割後會寫成 0.5）
+check(kinds45(ev45) == ["dividend"] and ev45[0]["net"] == got45 and f45.state["cash"] == round(c45 + got45, 2) and f45.state["paid"][-1]["date"] == D45[3], f"股息要扣 30% 稅變成現金：{ev45} {got45}")
+o45 = f45.overview()
+check(near45(o45["real"], got45) and near45(o45["total"], 1000 + o45["real"] + o45["unreal"]) and o45["divs"] == got45, f"總資產要等於本金＋已實現＋未實現：{o45}")
+was45 = f45.overview()["total"]
+ev45 = go45(f45, D45[5], (10, 30), (12, 0), (15, 50))
+check(ev45 == [] and f45.state["last_day"] == D45[4] and f45.state["lots"][0]["shares"] == n45, "分割當天早上股價突然少一半，Yahoo 還沒換算好：先不要動")
+go45(f45, D45[5], (16, 15))
+L45 = f45.state["lots"][0]
+check(L45["shares"] == n45 * 2 and near45(L45["price"], y45.mid("SPYM", D45[0]), 0.001) and abs(f45.overview()["total"] / was45 - 1) < 0.01 and near45(sum(x["net"] for x in f45.state["paid"]), got45), f"1 股分割成 2 股：股數加倍、買進價減半、總資產不變：{L45} {was45} {f45.overview()['total']}")
+# ---- 趨勢 2 倍：每週第一個交易日看一次，3 個以上換 2 倍、1 個以下換回 1 倍、剛好 2 個不動（跟另外寫的模擬一筆一筆比）----
+path45 = [0.001] * 262 + [-0.02] * 12 + [0.012] * 9 + [0.001] * 8 + [-0.015] * 9 + [0.02] * 14 + [0.001] * 25 + [-0.03] * 11 + [0.001] * 15
+
+
+def votes45(y, D):
+    c = [y.px["^GSPC"][x][3] for x in y.days if x < D]
+    return (c[-1] * 200 > sum(c[-200:])) + (c[-1] > c[-253]) + (c[-1] > c[-127]) + (sum(c[-50:]) * 4 > sum(c[-200:]))
+
+
+def simple45(y, days, first=""):
+    """另外寫的簡單模擬 → [(哪一天, 換成哪支, 幾股)], 現金"""
+    cash, n, code, lean, week, log = 1000.0, 0, "", 0, None, []
+    for D in days:
+        w = hf.to_date(D).isocalendar()[:2]
+        if w != week:
+            v, week = votes45(y, D), w
+            lean = 2 if v >= 3 else 1 if v <= 1 else lean or 1
+        new = "SSO" if lean == 2 else "SPYM"
+        if new == code:
+            continue
+        if code:
+            a = round(n * y.mid(code, D) * 0.9995, 2)
+            cash += a - round(a * 0.001 + 3, 2) - max(0.01, round(a * 0.0000206 + n * 0.000195, 2))
+        p = y.mid(new, D) * 1.0005
+        n = int((cash - 3) / (p * 1.001))
+        cash, code = round(cash - round(n * p, 2) - round(round(n * p, 2) * 0.001 + 3, 2), 2), new
+        log.append((D, new, n))
+    return log, cash
+
+
+trade45 = lambda ev: [(e["date"], e["pos"]["code"], e["pos"]["shares"]) for e in ev if e["type"] in ("buy", "switch")]
+y45t = Yahoo45(path45)
+D45 = y45t.days[258:]
+style45["style"] = "trend"
+t45f = us45(y45t)
+at45(D45[0], 9, 0); t45f.run()
+ev45 = [e for D in D45 for e in go45(t45f, D)]
+want45, cash45 = simple45(y45t, D45)
+check(trade45(ev45) == want45 and len(want45) >= 4 and {x[1] for x in want45} == {"SPYM", "SSO"} and t45f.state["cash"] == cash45, f"趨勢 2 倍的買賣要跟另外寫的模擬一樣：{trade45(ev45)} {want45} {t45f.state['cash']} {cash45}")
+mon45 = [D for i, D in enumerate(D45) if i == 0 or hf.to_date(D).isocalendar()[1] != hf.to_date(D45[i - 1]).isocalendar()[1]]
+look45 = [e for e in ev45 if e.get("look")]
+check([e["date"] for e in look45] == mon45 and all(e["look"]["votes"] == votes45(y45t, e["date"]) and e["look"]["lean"] == (2 if e["look"]["votes"] >= 3 else 1 if e["look"]["votes"] <= 1 else e["look"]["lean"]) for e in look45)
+      and {e["why"] for e in look45} == {"up", "down", "mid"}, f"每週只看一次、只用前一天以前的收盤價：{[(e['date'], e['look']['votes'], e['why']) for e in look45]}")
+tr45 = t45f.state["trades"]
+o45 = t45f.overview()
+check(len(tr45) == len(want45) - 1 and near45(sum(t["pnl"] for t in tr45), o45["real"], 0.02) and [t["sold"] for t in tr45] == [2 * i + 2 for i in range(len(tr45))] and all(t["sell_at"] and t["why_sold"] and not t["sell_est"] for t in tr45),
+      f"每一筆賣出的賺賠加起來要等於已實現損益：{[t['pnl'] for t in tr45]} {o45['real']}")
+sw45 = next(e for e in ev45 if e["type"] == "switch")
+check(sw45["sold"][0]["code"] != sw45["pos"]["code"] and near45(sw45["before"] - sw45["after"], 2 * sw45["pos"]["fee"] + sw45["pos"]["amount"] * 0.001, 0.5) and sw45["live"], f"換倍數：先賣再買，總資產只少手續費和價差：{sw45['before']} {sw45['after']}")
+check(t45f.styles()["trend"] == o45["total"] and t45f.styles()["hold"] != o45["total"] and t45f.state["paper"]["hold"]["lots"][0]["date"] == D45[0], f"陪著比的假帳戶：跟真的一樣的玩法要變成一樣多：{t45f.styles()} {o45['total']}")
+# 中途換玩法：下一個交易日就照新的，不用等下週；換回來也是
+nxt45 = Yahoo45(path45[:-26] + [0.001] * 10)                  # 還在往上、抱著 2 倍的時候
+c45f, E45 = us45(nxt45), nxt45.days[-10:]
+at45(E45[0], 9, 0); c45f.run()
+check(kinds45(go45(c45f, E45[0])) == ["buy"] and c45f.state["lots"][0]["code"] == "SSO", "趨勢往上的時候第一次就抱 2 倍")
+style45["style"] = "hold"
+ev45 = go45(c45f, E45[1])
+check([x[:2] for x in trade45(ev45)] == [(E45[1], "SPYM")] and ev45[0]["why"] == "hold" and ev45[0]["look"] is None, f"改成一直抱：下一個交易日換成 SPYM：{trade45(ev45)}")
+style45["style"] = "trend"
+ev45 = go45(c45f, E45[2])
+check([x[:2] for x in trade45(ev45)] == [(E45[2], "SSO")] and ev45[0]["look"]["votes"] >= 3, f"改成趨勢 2 倍：馬上看趨勢，不用等下週：{trade45(ev45)}")
+style45["style"] = "亂寫"
+check(c45f.cfg()["style"] == "hold", "看不懂的玩法用預設的")
+# ---- 電腦沒開：用那天美東 10:30 的真實股價補做，結果要跟一直開著一樣 ----
+style45["style"] = "trend"
+off45f = us45(y45t)
+at45(D45[0], 9, 0); off45f.run()
+gap45 = set(D45[3:9]) | set(D45[14:27]) | {x[0] for x in want45[1:3]}      # 換倍數的那兩天電腦也剛好沒開
+ev45 = [e for D in D45 for e in (go45(off45f, D) if D not in gap45 else [])]
+check(trade45(ev45) == want45 and off45f.state["cash"] == cash45 and [x[0] for x in off45f.state["value_hist"]] == D45, f"電腦沒開的日子要照當時的股價補做：{trade45(ev45)}")
+check(all(near45(off45f.trend_at(D)["close"], y45t.px["^GSPC"][hu.step_day(D, -1)][3]) for D in D45[1:]), "補做的時候也只能用前一天以前的收盤價，不能偷看當天的")
+est45 = [e for e in ev45 if e["type"] in ("switch", "look") and not e["live"]]
+check(est45 and all(e["date"] in gap45 and e["at"] == hu.tw_time(e["date"]).strftime("%Y%m%d %H:%M") for e in est45) and any("interval=60m" in u for u in y45t.calls), f"補做的要標出來、時間寫那天的 10:30：{[(e['date'], e['at']) for e in est45]}")
+y45t.nohour, no45 = True, us45(y45t)                          # 每小時的資料也沒有：用開盤價和當天均價估算
+at45(D45[0], 9, 0); no45.run()
+at45(D45[1], 9, 0)
+ev45 = no45.run()
+bar45 = y45t.px[ev45[0]["pos"]["code"]][D45[0]]
+check(kinds45(ev45) == ["buy"] and not ev45[0]["live"] and near45(ev45[0]["pos"]["price"], (bar45[0] + (bar45[1] + bar45[2] + bar45[3]) / 3) / 2, 0.01), f"沒有每小時的資料要用開盤價和均價估算：{ev45}")
+y45t.nohour = False
+# ---- 連不到、昨天空著、臨時休市、臨時沒開盤 ----
+style45["style"] = "hold"
+y45 = Yahoo45([0.001] * 280, shut=("20260210",))
+D45 = [D for D in y45.days if D >= "20260202"]
+e45f = us45(y45)
+at45(D45[0], 9, 0); e45f.run()
+y45.fail = {"spark"}
+n45 = len(y45.calls)
+at45(D45[0], 10, 30)
+check(e45f.due() and e45f.run() == [] and len(y45.calls) == n45 + 2 and "query2" in y45.calls[-1] and not e45f.due(), "即時股價連不到：換 query2 再試一次，然後等幾分鐘")
+at45(D45[0], 10, 31); check(not e45f.due(), "剛剛失敗，不能每分鐘一直問")
+at45(D45[0], 10, 33); check(e45f.due() and e45f.run() == [], "過兩分鐘再試")
+y45.fail = set()
+at45(D45[0], 10, 40)
+ev45 = e45f.run()
+check(kinds45(ev45) == ["buy"] and ev45[0]["live"] and ev45[0]["at"].endswith("40") and "live" not in e45f.mk["tries"], f"連上了就補買，寫真的時間：{ev45}")
+y45.null = D45[1]                                              # Yahoo 有時候最新一天的收盤價先空著
+y45.boost = 1.0
+go45(e45f, D45[1])
+check(e45f.close("SPYM", D45[1]) == round(y45.px["SPYM"][D45[1]][3], 4) and e45f.close("^GSPC", D45[1]) == round(y45.px["^GSPC"][D45[1]][3], 4) and not e45f.stale(clock45["now"]), "收盤價空著的話用報價補上")
+go45(e45f, D45[2])
+check(e45f.close("SPYM", D45[1]) and e45f.state["value_hist"][1] == [D45[1], val45(e45f, y45.px["SPYM"][D45[1]][3]), 1], "重新下載的時候，補過的收盤價不能又不見")
+y45.null = ""
+for D in D45[3:6]:
+    go45(e45f, D)
+check(e45f.state["last_day"] == "20260209", f"先走到臨時休市的前一天：{e45f.state['last_day']}")
+ev45 = go45(e45f, "20260210", (10, 30), (12, 0), (16, 15), (18, 0))
+check(ev45 == [] and e45f.state["last_day"] == "20260209", "臨時休市：沒有今天的股價就不能買賣")
+go45(e45f, "20260211")
+check(e45f.state["last_day"] == "20260211" and "20260210" not in [x[0] for x in e45f.state["value_hist"]], f"臨時休市那天自動跳過：{e45f.state['value_hist'][-3:]}")
+wild45 = us45(y45)
+at45(D45[0], 9, 0); wild45.run()
+y45.boost = 1.6
+check(go45(wild45, D45[0], (10, 30)) == [] and not wild45.state["lots"], "股價跟昨天差太多（資料怪怪的）不能買")
+y45.boost = 1.0
+late45 = us45(y45)                                             # 今天收盤前 5 分鐘才打開：從下一個交易日開始
+at45(D45[0], 15, 55); late45.run()
+check(late45.state["start"] == D45[1] and not late45.state["lots"] and late45.next_time() == hu.tw_time(D45[1]), "快收盤了才打開，從下一個交易日開始")
+# 趨勢的資料還沒到齊：先抱 1 倍，資料到了隔天再看；太舊的收盤價不能拿來判斷
+style45["style"] = "trend"
+no45 = us45(y45t)
+y45t.fail = {"interval=1d&events"}
+T45 = y45t.days[258:]
+at45(T45[0], 9, 0); no45.run()
+ev45 = go45(no45, T45[0], (10, 30))
+check(kinds45(ev45) == ["buy"] and ev45[0]["pos"]["code"] == "SPYM" and ev45[0]["why"] == "nodata" and "還沒到齊" in hu.why_text("nodata") and no45.state["look"] is None, f"每日股價連不到：先抱 1 倍：{ev45}")
+y45t.fail = set()
+at45(T45[0], 18, 0); no45.run()
+ev45 = go45(no45, T45[1])
+check([x[:2] for x in trade45(ev45)] == [(T45[1], "SSO")] and ev45[0]["look"]["votes"] == votes45(y45t, T45[1]), f"資料到了，隔天就看（不用等下週）：{trade45(ev45)}")
+cut45 = no45.mk["data"]["^GSPC"]["bar"]
+for x in [x for x in cut45 if x > hu.step_day(T45[0], -8)]:
+    del cut45[x]
+check(no45.trend_at(T45[1]) is None and no45.trend_at(hu.step_day(T45[0], -7)) is not None, "收盤價太舊（超過 7 天）要當作還不知道")
+style45["style"] = "hold"
+hu.HTTP = y45
+# ---- 閒錢夠多才加買（合成一支）、賠光下一輪、蓋到下一階段、存到目標 ----
+at45(D45[1], 10, 30); late45.run()
+late45.state["cash"] = round(late45.state["cash"] + 100, 2)
+check(go45(late45, D45[2]) == [], "閒錢 150 美元、手續費超過 2%：先不加買")
+late45.state["cash"] = round(late45.state["cash"] + 100, 2)
+ev45 = go45(late45, D45[3])
+o45 = late45.overview()
+check(kinds45(ev45) == ["add"] and len(late45.state["lots"]) == 2 and len(o45["list"]) == 1 and o45["list"][0]["shares"] == hu.shares_of(late45.state) and near45(o45["list"][0]["cost"], sum(x["cost"] for x in late45.state["lots"])), f"閒錢夠多就加買，畫面上算同一支：{ev45} {o45['list']}")
+late45.state["cash"] += 1200
+ev45 = go45(late45, D45[4])
+check("stage" in kinds45(ev45) and late45.state["best_stage"] == 1 and next(e for e in ev45 if e["type"] == "stage")["stage"] == 1, f"總資產過 2,000 美元要說房子蓋到下一階段：{kinds45(ev45)}")
+late45.state["cash"] += 99000
+ev45 = go45(late45, D45[5])
+check("goal" in kinds45(ev45) and late45.state["goal_done"] == D45[5], f"存到 10 萬美元：{kinds45(ev45)}")
+late45.state.update(cash=90.0, lots=[])
+ev45 = go45(late45, "20260211") + go45(late45, "20260212")
+check("broke" in kinds45(ev45) and late45.state["round"] == 2 and late45.state["cash"] < 1000 and late45.state["lots"] and late45.overview()["real"] == 0 and len(late45.series(late45.state, 1.0, "20260212")) == 3, f"剩不到 100 美元：直接下一輪，從 1,000 美元重新開始：{kinds45(ev45)} {late45.state['cash']}")
+# 存檔、股價檔壞掉：收起來重新開始，寵物還是打得開
+bad45 = Path(dirs45[0]) / "bad"
+for text45 in ('{"v": 1}', '{"v": 1, "cash": "多少", "lots": [{}], "trades": [], "paid": [], "rounds": [{"start": "20260101"}], "round": 1, "value_hist": []}', "{壞掉", "[]"):
+    _sh37.rmtree(bad45, ignore_errors=True); bad45.mkdir()
+    (bad45 / "state.json").write_text(text45, encoding="utf-8")
+    (bad45 / "market.json").write_text('{"data": {"SPYM": 5}, "tries": {}}', encoding="utf-8")
+    b45 = hu.UsFund(bad45)
+    check(b45.state is None and b45.view is None and b45.mk == {"data": {}, "tries": {}} and b45.due() and b45.overview()["total"] == 1000 and ((bad45 / "archive" / "state-broken.json").exists() == text45.startswith('{"v"')), f"存檔壞掉也要打得開：{text45}")
+# ---- 每週小報告：星期六早上 8 點以後才寫，一週一份，存成文字檔 ----
+style45["style"] = "trend"
+hu.HTTP = y45t
+D45 = y45t.days[258:]
+r45f = us45(y45t)
+at45(D45[0], 9, 0); r45f.run()
+wk45 = [D for D in D45 if hf.week_id(hf.week_monday(hf.to_date(D))) == hf.week_id(hf.week_monday(hf.to_date(D45[0])))]
+ev45 = [e for D in wk45 for e in go45(r45f, D)]
+sat45 = hf.to_date(wk45[-1]) + _TD45(days=5 - hf.to_date(wk45[-1]).weekday())
+clock45["now"] = TW37(sat45.year, sat45.month, sat45.day, 7, 59)
+check("report" not in kinds45(ev45) and not r45f.due(), "星期六早上 8 點以前還不能寫小報告")
+clock45["now"] = TW37(sat45.year, sat45.month, sat45.day, 8, 0)
+check(r45f.due() and kinds45(r45f.run()) == ["report"] and not r45f.due() and r45f.run() == [], "星期六 8 點寫一份，不能重複寫")
+rep45 = r45f.state["reports"][max(r45f.state["reports"])]
+rtx45 = hu.report_text(rep45)
+last45 = r45f.state["value_hist"][-1]
+check(last45[2] == 1 and rep45["value"] == last45[1] == val45(r45f, y45t.px[r45f.state["lots"][0]["code"]][wk45[-1]][3]) and hu.usd(last45[1]) in rtx45 and "趨勢 2 倍" in rtx45 and "← 現在用" in rtx45 and "不是投資建議" in rtx45
+      and (r45f.dir / "reports" / f"{rep45['week']}.txt").read_text(encoding="utf-8") == rtx45 and f"下次看：{hu.when_text(hu.tw_time(hu.step_day(wk45[-1], 1)))}" in rtx45, f"小報告的內容、檔案、用收盤價算的總資產：{rtx45}")
+i45 = [y45t.px["^GSPC"][x][3] for x in (hu.step_day(hf.ymd(hf.week_monday(hf.to_date(wk45[0]))), -1), wk45[-1])]      # 跟上星期五的收盤價比
+check(f"S&P 500 這週 {(i45[1] / i45[0] - 1) * 100:+.2f}%" in rtx45, f"這週的 S&P 500 漲跌算錯：{rtx45}")
+# ---- 畫面：兩個分頁、美元、買賣卡、玩法、選單、歸零 ----
+house45, us_old45, wait45 = pet.house, pet.house_us, d.RETRY_QUOTE_MS
+ui45 = us45(y45t)
+at45(D45[0], 9, 0)
+pet.house_us = pet.us_worker.house = pet.us_quotes.house = ui45
+d.S["us_house_style"], ui45.cfg_func = "trend", d.us_cfg
+check(d.us_cfg() == {"style": "trend", "fee_pct": 0.001, "fee_usd": 3.0}, f"美股支線的設定：{d.us_cfg()}")
+w45 = d.UsHouseDialog(pet)
+w45.show(); app.processEvents()
+check("手上沒有股票" in txt37(w45) and "US$</span>" in txt37(w45) and "1,000.00" in txt37(w45) and "正在連 Yahoo Finance" in txt37(w45) and w45.chart is None, f"還沒開始的時候也要打得開：{txt37(w45)}")
+w45.close()
+ev45 = [e for D in D45 for e in go45(ui45, D)]
+at45(D45[-1], 11, 0)
+o45 = ui45.overview()
+for th45 in ("adventure", "classic"):
+    d.S["ui_theme"] = th45
+    w45 = d.open_house(pet, "us")
+    app.processEvents()
+    t_ = txt37(w45)
+    check(isinstance(w45, d.UsHouseDialog) and f"{o45['total']:,.2f}" in t_ and o45["list"][0]["code"] in t_ and "4 個趨勢指標有" in t_ and "玩法：「趨勢 2 倍」｜下次看" in t_ and "資料來源：Yahoo Finance" in t_ and "不是投資建議" in t_
+          and w45.chart is not None and len(w45.chart.series) == len(D45) + 1, f"{th45} 美股支線的資產總覽：{t_}")
+    check(w45.tabs.tabs["tw"].text().startswith("台股支線") and w45.tabs.tabs["us"].text() == f"美股支線　{hu.usd(o45['total'], cents=False)}", "分頁上要看得到兩邊各有多少錢")
+    check(all(x.height() >= x.heightForWidth(x.width()) for x in w45.findChildren(d.QLabel) if x.wordWrap() and x.isVisible()) and w45.height() <= app.primaryScreen().availableGeometry().height(), f"{th45} 美股支線的字不能被切掉：{w45.height()}")
+    w45.close()
+d.S["ui_theme"] = "adventure"
+geo45 = _QScreen43.availableGeometry
+for tall45 in (693, 728, 860):                                 # 筆電的矮螢幕也要整張看得到
+    _QScreen43.availableGeometry = lambda self, h=tall45: _QRect43(0, 0, 1920, h)
+    for cls45, a45 in ((d.UsHouseDialog, ()), (d.UsStyleDialog, ()), (d.UsTradeCard, (next(e for e in ev45 if e["type"] == "switch"),)), (d.ReportDialog, (None, "us"))):
+        w45 = cls45(pet, *a45)
+        w45.show(); app.processEvents()
+        cut45 = [x.text()[:40] for x in w45.findChildren(d.QLabel) if x.wordWrap() and x.isVisible() and x.height() < x.heightForWidth(x.width())]
+        check(w45.height() <= tall45 and not cut45, f"{cls45.__name__} 在 {tall45} 高的螢幕放不下：{w45.height()} {cut45}")
+        w45.close()
+_QScreen43.availableGeometry = geo45
+w45 = d.open_house(pet, "us"); app.processEvents()
+w45.move(120, 60)
+w45.tabs.tabs["tw"].click(); app.processEvents()
+new45 = d._OPEN_WINDOWS[-1]
+check(isinstance(new45, d.HouseDialog) and new45.isVisible() and not w45.isVisible() and not w45.timer.isActive() and abs(new45.geometry().center().x() - w45.geometry().center().x()) <= 1 and new45.y() == 60, "點分頁要換到另一條支線，位置不要跳掉")
+new45.tabs.tabs["tw"].click()
+check(new45.isVisible() and d._OPEN_WINDOWS[-1] is new45, "點現在的分頁不會重開")
+new45.tabs.tabs["us"].click(); app.processEvents()
+w45 = d._OPEN_WINDOWS[-1]
+check(isinstance(w45, d.UsHouseDialog) and not new45.isVisible(), "再點一下換回美股支線")
+tip45 = [w45.chart.tip_text(i) for i in (0, 5, next(i for i, x in enumerate(w45.chart.series) if x["trade"]))]
+check(tip45[0] == "從本金 US$1,000 開始" and "基金 US$" in tip45[1] and "賣掉 SSO" in tip45[2] and "（比本金 " in tip45[2], f"走勢小圖的說明：{tip45}")
+# 背景問股價：連不到要寫出來，連到了價格要跟著變
+d.RETRY_QUOTE_MS, pet.us_quotes.off = 60000, False
+
+
+def quote45():
+    w45.tick()
+    for _ in range(200):
+        if not pet.us_quotes.busy:
+            break
+        time.sleep(0.01)
+    app.processEvents()
+
+
+y45t.fail = {"spark"}
+quote45()
+check("現在連不到 Yahoo Finance" in txt37(w45), f"連不到要寫出來：{txt37(w45)}")
+y45t.fail = set()
+quote45()
+code45 = ui45.state["lots"][0]["code"]
+check("現在連不到" not in txt37(w45) and f"US${y45t.mid(code45, D45[-1]):,.2f}" in txt37(w45) and "的即時股價" in txt37(w45) or y45t.px[code45][D45[-1]][3] and "美股收盤價" in txt37(w45), f"問到股價要更新：{txt37(w45)}")
+pet.us_quotes.off, d.RETRY_QUOTE_MS = True, wait45
+w45.close()
+# 買賣卡
+sw45, by45 = next(e for e in ev45 if e["type"] == "switch"), next(e for e in ev45 if e["type"] == "buy")
+w45 = d.UsTradeCard(pet, sw45)
+t_ = txt37(w45)
+check("換回 1 倍" in t_ and "先賣掉" in t_ and "再買進" in t_ and hu.usd(sum(x["pnl"] for x in sw45["sold"]), True) in t_ and "只剩" in t_ or "沒有一個往上" in t_, f"換倍數的卡片：{t_}")
+w45.close()
+w45 = d.UsTradeCard(pet, dict(by45, live=False))
+check("美股支線・買進" in txt37(w45) and "（補做）" in txt37(w45) and "美東 10:30 的真實股價補做" in txt37(w45) and f"{by45['pos']['price']:,.2f} 美元 × {by45['pos']['shares']} 股" in txt37(w45), f"補做的買進卡：{txt37(w45)}")
+w45.close()
+# 玩法：點了就存、馬上換
+w45 = d.UsStyleDialog(pet)
+w45.show(); app.processEvents()
+check(w45.pick["trend"].isChecked() and not w45.pick["hold"].isChecked() and "S&&P 500" in w45.pick["hold"].text() and "36 年" in txt37(w45) and hu.usd(ui45.styles()["hold"]) in txt37(w45), f"玩法視窗：{txt37(w45)}")
+w45.pick["hold"].click()
+check(d.S["us_house_style"] == "hold" and json.loads(sf.read_text(encoding="utf-8"))["us_house_style"] == "hold" and ui45.cfg()["style"] == "hold" and "一直抱" in pet.bubble.text and "現在用「一直抱」" in txt37(w45), f"換玩法沒有作用：{pet.bubble.text}")
+w45.close()
+# 選單
+menu45 = d.build_menu(pet)
+um45, top45 = house_menu(menu45, "美股支線"), house_menu(menu45, "")
+txt45 = [a.text() for a in um45.actions()]
+check(any(x.startswith("打開美股支線") for x in txt45) and any(x.startswith("再看一次最近的買賣（") for x in txt45) and "每週小報告" in txt45 and any(x.startswith("玩法：一直抱") for x in txt45) and any("從 1,000 美元開始" in x for x in txt45), f"美股支線的選單：{txt45}")
+check([a.text().split("（")[0] for a in top45.actions() if a.text()] == ["打開買房基金", "台股支線", "美股支線", "手機通知", "打開遊戲"], f"買房基金的選單：{[a.text() for a in top45.actions()]}")
+sw45 = next(a for a in um45.actions() if a.isCheckable())
+sw45.trigger()
+ui45.due = lambda now=None: True                               # 就算有事要做也不能做
+check(d.S["us_house_enabled"] is False and pet.us_worker.check() is False and d.us_next(pet) == "", "關掉美股支線以後不能再做事")
+check(pet.phone_worker.us() is None, "關掉美股支線，手機的小報告就不用寫它")
+w45 = d.UsHouseDialog(pet)
+check("美股支線目前關著" in txt37(w45), f"關著要說清楚：{txt37(w45)}")
+w45.close()
+st45 = []
+pet.us_worker.check = lambda force=False: st45.append(1)
+sw45.trigger()
+del pet.us_worker.check
+check(d.S["us_house_enabled"] is True and st45 == [1] and pet.phone_worker.us() is ui45.view, "打開美股支線的開關沒有作用")
+d.S["house_enabled"] = False
+check(pet.us_worker.check() is False, "整個遊戲關掉，美股支線也要停")
+d.S["house_enabled"] = True
+del ui45.due
+# 背景執行緒：做完會通知畫面
+got45 = []
+pet.us_worker.events.disconnect()
+pet.us_worker.events.connect(lambda ev: got45.extend(ev))
+keep45, ui45.state = ui45.state, None
+at45(D45[-1], 9, 0)
+check(pet.us_worker.check() is True, "美股支線的背景工作沒有開始")
+for _ in range(300):
+    if not pet.us_worker.busy:
+        break
+    time.sleep(0.01)
+app.processEvents()
+check(kinds45(got45) == ["open"] and ui45.state["cash"] == 1000, f"背景做完要通知畫面：{kinds45(got45)}")
+pet.us_worker.events.disconnect()
+pet.us_worker.events.connect(pet.on_us_events)
+ui45.state = keep45
+ui45.save()
+# 事件 → 泡泡、卡片
+said45 = []
+real45 = pet.speak
+pet.speak = lambda text, seconds=7, on_click=None: said45.append((text, on_click)) or True
+pet.on_us_events([{"type": "open", "first": D45[0]}])
+pet.on_us_events([dict(type="dividend", net=2.43, list=[], date=D45[0]), dict(next(e for e in ev45 if e["type"] == "look"))])
+pet.on_us_events([{"type": "report", "week": rep45["week"]}])
+pet.on_us_events([{"type": "stage", "stage": 1, "value": 2000.0}, {"type": "broke", "round": 2}])
+check("從 1,000 美元開始" in said45[0][0] and "第一次買：" in said45[0][0] and "US$2.43" in said45[1][0] and "美股這週的趨勢：4 個趨勢指標有" in said45[1][0] and "小報告好了" in said45[2][0] and "打地基" in said45[3][0] and "第 2 輪" in said45[3][0], f"美股支線的泡泡：{said45}")
+n45 = len(d._OPEN_WINDOWS)
+said45[2][1](); app.processEvents()
+check(isinstance(d._OPEN_WINDOWS[-1], d.ReportDialog) and "美股支線・每週小報告" in txt37(d._OPEN_WINDOWS[-1]), "點小報告的泡泡要打開小報告")
+d._OPEN_WINDOWS[-1].close()
+said45[0][1](); app.processEvents()
+check(isinstance(d._OPEN_WINDOWS[-1], d.UsHouseDialog), "點泡泡要打開美股支線")
+d._OPEN_WINDOWS[-1].close()
+del pet.speak
+q45 = []
+pet.us_card, card45 = lambda e: q45.append(e["date"]), pet.us_card
+push45, pet.house_push = pet.house_push, lambda fn: fn()
+many45 = [e for e in ev45 if e["type"] == "switch"]
+pet.on_us_events(many45[:2])
+pet.on_us_events(many45 + many45)
+check(q45 == [e["date"] for e in many45[:2]] + [many45[-1]["date"]], f"買賣要跳卡片；補做太多次只看最後一次：{q45}")
+del pet.us_card, pet.house_push
+pet.house_ui, pet.house_q = True, []
+pet.us_card(dict(by45, live=False)); app.processEvents()
+check(isinstance(d._OPEN_WINDOWS[-1], d.UsTradeCard), "補做的買賣直接打開卡片")
+d._OPEN_WINDOWS[-1].close(); app.processEvents()
+pet.house_ui, pet.house_q = False, []
+# 歸零：只歸零美股，台股不會動
+tw45 = json.dumps(pet.house.state, sort_keys=True, default=str)
+w45 = d.RestartDialog(pet, "us")
+check("美股支線要歸零" in txt37(w45) and "台股支線不會動" in txt37(w45) and hu.usd(ui45.overview()["total"]) in txt37(w45), f"歸零的說明：{txt37(w45)}")
+w45.do_restart()
+check(ui45.state["cash"] == 1000 and not ui45.state["trades"] and json.dumps(pet.house.state, sort_keys=True, default=str) == tw45 and list((ui45.dir / "archive").glob("state-*.json")) and "1,000 美元" in pet.bubble.text, "歸零美股支線：錢重來、舊的封存、台股不動")
+w45 = d.RestartDialog(pet)
+check("台股支線要歸零" in txt37(w45) and "美股支線不會動" in txt37(w45), "台股歸零的說明")
+w45.close()
+# ---- 手機通知：美股用美元、有自己的進度、晚上 10 點半以後也能傳但是不打斷勿擾 ----
+ph45 = d.phone_push.Phone(Path(dirs45[0]) / "phone.json")
+ph45.d.update(key="abcdefgh12345678", password="2abc3def4ghj5kmn", mark="", week="")
+v45 = r45f.view
+r45f.refresh_view(); v45 = r45f.view
+at45(D45[0], 10, 31)
+m45 = ph45.next_message(None, clock45["now"], True, v45)
+lot45 = v45["lots"][0]
+check(m45["title"] == f"美股・買進 {lot45['code']} {lot45['name']}" and f"{lot45['price']:,.2f} 美元 × {lot45['shares']} 股" in m45["body"] and f"共花 {lot45['cost']:,.2f} 美元，現金剩 {v45['cash']:,.2f} 美元" in m45["body"] and m45["level"] == "active"
+      and hf.mmdd(D45[0]) + " 23:30" in m45["body"] and "us_mark" in m45 and "mark" not in m45 and "不是投資建議" in m45["body"], f"美股買進的通知：{m45}")
+post45, sent45 = d.phone_push.HTTP, []
+d.phone_push.HTTP = lambda data, timeout=15: (sent45.append(data), (200, b'{"code":200}'))[1]
+check(ph45.send(m45, clock45["now"]) == (True, "") and ph45.d["us_mark"] == m45["us_mark"] and ph45.d["mark"] == "" and ph45.next_message(None, clock45["now"], True, v45) is None and d.phone_push.Phone(ph45.path).d["us_mark"] == m45["us_mark"], "傳過就不能再傳，美股、台股的進度分開記")
+ui45.state = keep45; ui45.refresh_view(); all45 = ui45.view
+clock45["now"] = TW37(2027, 7, 6, 0, 5)
+check(ph45.next_message(None, clock45["now"], True, all45) is None, "半夜不能傳")
+clock45["now"] = TW37(2027, 7, 6, 8, 0)
+m45 = ph45.next_message(None, clock45["now"], True, all45)
+check(m45["title"].endswith("筆買賣") and m45["title"].startswith("美股・") and "賣出 SSO" in m45["body"] and "美元" in m45["body"] and f"美股支線現在 {ui45.overview()['total']:,.2f} 美元" in m45["body"], f"好幾筆合成一則：{m45}")
+one45 = dict(all45, trades=all45["trades"][:1], lots=[dict(all45["trades"][1], sell_date="")])
+ph45.d["us_mark"] = d.phone_push.events(one45)[0]["key"]
+m45 = ph45.next_message(None, clock45["now"], True, one45)
+check(m45["title"].startswith("美股・賣出 SSO") and "、買進 SPYM" in m45["title"], f"換倍數：賣和買合成一則：{m45['title']}")
+old45 = Path(dirs45[0]) / "old.json"
+old45.write_text(json.dumps({"key": "abcdefgh12345678", "password": "2abc3def4ghj5kmn", "mark": "20270101 11:00 buy 2330", "week": ""}), encoding="utf-8")
+po45 = d.phone_push.Phone(old45)
+check(po45.started() and po45.pending(v45) == d.phone_push.events(v45) and len(po45.pending(v45)) == 1, "v1.44 以前就設定好手機通知的：美股支線的第一筆也要傳")
+po45.begin(None, all45)
+check(po45.pending(all45) == [], "重新打開通知：以前的買賣不用再傳")
+tv45 = {"trades": [], "cash": 1000.0, "round": 1, "reports": {"2027-W01": {}}, "_total": 1023.0}
+wm45 = d.phone_push.week_message(tv45, "2027-W01", v45)
+check("美股支線" in wm45["body"] and "美元（比本金" in wm45["body"] and "SPYM" in wm45["body"] or "SSO" in wm45["body"], f"每週小報告也要有美股：{wm45}")
+check("美股支線" in d.phone_push.test_message(tv45, v45)["body"] and "美股支線" not in d.phone_push.test_message(tv45)["body"], "測試通知要寫兩條支線")
+d.phone_push.HTTP = post45
+# ---- 收尾 ----
+d.save_setting("us_house_style", "auto"); d.save_setting("us_house_enabled", True); d.save_setting("house_enabled", True)
+pet.house_us = pet.us_worker.house = pet.us_quotes.house = us_old45
+(hf.now_tw, hu.now_tw), hu.HTTP = now45, http45
+pet.bubble.hide(); app.processEvents()
+for p45 in dirs45:
+    _sh37.rmtree(p45, ignore_errors=True)
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
