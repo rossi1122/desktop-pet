@@ -90,6 +90,7 @@ REV_KEEP = 20                      # 電腦裡留幾個月的營收、幾張月�
 FIRM_W = 0.45                      # 「公司成績」加多少分：股價模型的分數（標準差 1）＋0.45 × 公司成績（標準差 1）
 MIN_PRICE = 10
 MIN_VOLUME = 500_000              # 成交量至少 500 張，零股才比較買得到、賣得掉
+LIMIT = 0.09                      # 一天漲跌 9% 以上：當成漲停、跌停
 MOVE_MAX = 0.115                  # 一天漲跌超過 11.5%：不是正常漲跌（減資、分割、剛上市），不算
 LOCKED = 0.093                    # 當天均價比參考價高 9.3% 以上：幾乎整天鎖漲停，買不到
 N_CANDIDATES = 20                 # 11:00 看前幾名的即時行情（買不到、買不起就換下一名）
@@ -969,9 +970,9 @@ def clues(rows, mv, tx, g=(None,) * MONTHS_BACK, part=0.0):
     f["on20"] = sum(gap20) if None not in gap20 else None
     f["close5"] = sum((x[3] - x[2]) / (x[1] - x[2]) if x[1] > x[2] else 0.5 for x in rows[56:]) / 5
     f["price"] = log(c)
-    f["nup20"] = sum(1 for q in r20 if q is not None and q >= 0.09)
-    f["ndn20"] = sum(1 for q in r20 if q is not None and q <= -0.09)
-    f["limdn"] = 1 if r[60] is not None and r[60] <= -0.09 else 0
+    f["nup20"] = sum(1 for q in r20 if q is not None and q >= LIMIT)
+    f["ndn20"] = sum(1 for q in r20 if q is not None and q <= -LIMIT)
+    f["limdn"] = 1 if r[60] is not None and r[60] <= -LIMIT else 0
     if None not in r[51:]:
         f["risk"] = _sd(r[51:])
     if ok20:
@@ -2181,7 +2182,7 @@ class HouseFund:
         b = self.brain
         b["w"][D] = {k: list(b["lin"]["w"][k]) for k in LEARNERS}
         order = {k: "".join(c for _, c in sorted(zip([-x for x in v], codes))) for k, v in self.model_scores(X, codes, D).items()}
-        down = {c for j in range(i - 19, i + 1) for c, m in self.moves(j).items() if m[0] is not None and m[0] <= -0.09}
+        down = {c for j in range(i - 19, i + 1) for c, m in self.moves(j).items() if m[0] is not None and m[0] <= -LIMIT}
         share = sum(1 for c in codes if c in down) / len(codes)
         b["ranks"][D] = {"n": len(codes), "o": order, "f": sorted(down) if share < SAFE_SHARE else []}
 

@@ -41,6 +41,8 @@ PARAMS = dict(objective="regression", learning_rate=0.03, num_leaves=15, min_dat
               bagging_freq=1, lambda_l2=100.0, max_bin=63, verbose=-1, force_col_wise=True)
 NET = dict(hidden=(32, 16), epochs=8, rate=0.001, batch=4096, l2=0.0001)         # 神經網路：35 → 32 → 16 → 1，全部的資料看 8 遍（用韓國股票挑的）
 RANDOM_RUNS = 5                    # 「隨便選」玩幾次取平均
+OLD_LIMITS = (0.063, 0.0805, 0.0651)         # 2015-06-01 以前一天最多漲跌 7%：當成漲跌停、不正常的漲跌、整天鎖住的門檻都要小一點
+NOW_LIMITS = (hf.LIMIT, hf.MOVE_MAX, hf.LOCKED)
 G = {}                             # 整理好的資料（分給 4 個程序一起算）
 
 
@@ -54,6 +56,11 @@ def parallel(func, jobs, n=4):
         return [func(j) for j in jobs]
     with multiprocessing.get_context("fork").Pool(n) as pool:
         return pool.map(func, jobs, 1)
+
+
+def limits(day):
+    """那一天的 (當成漲跌停, 不正常的漲跌, 整天鎖住) 門檻"""
+    return OLD_LIMITS if day < "20150601" else NOW_LIMITS
 
 
 # ---------------- 抓資料 ----------------
@@ -76,13 +83,13 @@ def parse_chart(js, index=False):
 
 def twse(url, get=None):
     """查一次證交所（get = 要檔案的時候用 hf.HTTP_FILE）；被擋（或沒連上）就等一下，換一條新的連線再試（雲端每次連線的對外位址可能不同，有些會被證交所擋）"""
-    for k in range(8):
-        hf.SLEEP(hf.REQUEST_GAP * (k + 1))
+    for k in range(20):
+        hf.SLEEP(hf.REQUEST_GAP * min(k + 1, 4))           # 等太久沒有用，換一條連線才有用
         try:
             return (get or hf.HTTP)(url)
         except (OSError, ValueError) as err:
-            log("證交所：", err, "等一下再試")
-    raise SystemExit("證交所一直連不上，晚一點再試")
+            log(url.split("/")[2], err, "等一下再試")
+    raise SystemExit("一直連不上，晚一點再跑一次（抓過的會跳過）")
 
 
 def stock_codes():
@@ -182,25 +189,32 @@ def true_prices(days):
     return out
 
 
-def full(folder, parquet):
-    """用「包含已經下市公司」的完整股價換掉資料夾裡的股價。只留那個月真的在上市名單（證交所的本益比表）裡的日子；比完整股價更新的日子接上原本的 Yahoo"""
-    import duckdb
-    folder, lists = Path(folder), {}
-    for p in sorted((folder / "firm").glob("val_*.json.gz")):                      # 那個月底的名單，這個月和下個月都算（月中下市的才不會漏掉最後幾天）
-        codes, ym = set(json.loads(gzip.decompress(p.read_bytes()))), p.name[4:10]
+def listed(folder):
+    """每個月有哪些公司 → {年月: {代號}}：看月底的本益比表，還沒有那張表的年代看每月營收。這個月和下個月都算（月中下市的才不會漏掉最後幾天）"""
+    lists, files = {}, {k: {p.name[4:10]: p for p in (Path(folder) / "firm").glob(f"{k}_*.json.gz")} for k in ("rev", "val")}
+    for ym, p in sorted({**files["rev"], **files["val"]}.items()):
+        codes = set(json.loads(gzip.decompress(p.read_bytes())))
         for m in (ym, hf.months_before(ym + "01", -1)):
             lists[m] = lists.get(m, set()) | codes
+    return lists
+
+
+def full(folder, parquet, first=DATA_FROM, last="99999999", extra=("91",)):
+    """用「包含已經下市公司」的完整股價換掉資料夾裡的股價（first～last 這一段）。只留那個月真的在名單裡的日子；比完整股價更新的日子接上原本的 Yahoo。
+    extra = 不在名單裡也要的代號開頭（91 開頭 = 存託憑證，不在本益比表裡）"""
+    import duckdb
+    folder, lists = Path(folder), listed(folder)
     if not lists:
         raise SystemExit("還沒有上市名單（資料夾/firm/val_…），先跑一次 download")
     rows = duckdb.sql(f"""select stock_id, strftime(date, '%Y%m%d'), open, high, low, close, trading_volume, trading_money from read_parquet('{Path(parquet).as_posix()}')
-        where length(stock_id) = 4 and stock_id >= '1' and least(open, high, low, close, trading_volume, trading_money) > 0 and date >= '{DATA_FROM[:4]}-{DATA_FROM[4:6]}-{DATA_FROM[6:]}'
+        where length(stock_id) = 4 and stock_id >= '1' and least(open, high, low, close, trading_volume, trading_money) > 0 and strftime(date, '%Y%m%d') between '{first}' and '{last}'
         order by 1, 2""").fetchall()
     stocks, count = {}, dict(new=0, old=0)
     for code, day, *x in rows:
         stocks.setdefault(code, []).append((day, x))
     end = max(d[-1][0] for d in stocks.values())
     for code, d in stocks.items():
-        good = {day: r for (day, _), r in zip(d, true_prices([x for _, x in d])) if code in lists.get(day[:6], ()) or code.startswith("91")}      # 91 開頭 = 存託憑證，不在本益比表裡
+        good = {day: r for (day, _), r in zip(d, true_prices([x for _, x in d])) if code in lists.get(day[:6], ()) or code.startswith(extra)}
         path = folder / f"{code}.json.gz"
         yahoo = json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {}
         same = [day for day in yahoo if day in good]
@@ -211,7 +225,7 @@ def full(folder, parquet):
             good.update({day: r[:5] + [r[5] * k] for day, r in yahoo.items() if day > end})
         path.write_bytes(gzip.compress(json.dumps(good).encode(), 5))
         count["old" if yahoo else "new"] += 1
-    log(f"完整股價到 {end}：換掉 {count['old']} 支、補上 {count['new']} 支已經下市的")
+    log(f"完整股價到 {end}：換掉 {count['old']} 支、補上 {count['new']} 支（Yahoo 沒有的，大多已經下市）")
 
 
 # ---------------- 整理資料 ----------------
@@ -251,7 +265,7 @@ def pet_months(raw, days):
         for y, d in zip(have, have[1:]):
             (c0, a0), (c1, a1) = ((rows[x][3], rows[x][5]) for x in (y, d))
             ref = a0 * c1 / a1                             # 昨天的收盤價扣掉配息
-            if abs(a1 / a0 - 1) > min((1 + hf.MOVE_MAX) ** (at[d] - at[y]) - 1, 0.4):
+            if abs(a1 / a0 - 1) > min((1 + limits(d)[1]) ** (at[d] - at[y]) - 1, 0.4):
                 ref = c1
             if abs(ref / c0 - 1) > 1e-5:
                 events.setdefault(d, {})[code] = [c0, ref]
@@ -272,15 +286,18 @@ def clue_chunk(span):
 
     def mv(i):
         if i not in moves:
+            hf.MOVE_MAX = limits(dates[i])[1]
             moves[i] = hf.day_moves(mk, dates, i) if i > first else {c: (None,) * 3 for c in days[dates[i]]["s"]}
         return moves[i]
     for p in range(max(span[0], hf.HISTORY_NEED - 1, G["start"] - 1), span[1]):
+        hf.LIMIT = limits(dates[p])[0]
         table = hf.clue_table(mk, dates, p, mv)
         if len(table) >= hf.RANK_MIN:
             X = hf.rank_scores(table)
             firm = hf.firm_scores(firm_table(mk, dates[p], table))[0]
             out.append((p + 1, [at[c] for c in table], np.array([X[c] for c in table], np.float32), np.array([firm[c] for c in table])))
         moves.pop(p - hf.HISTORY_NEED, None)
+    hf.LIMIT, hf.MOVE_MAX, _ = NOW_LIMITS
     return out
 
 
@@ -305,17 +322,18 @@ def prepare(folder):
     G["ptr"] = np.searchsorted(G["day"], np.arange(T + 1))
     px = np.full((6, T, N), np.nan)                        # 還原（含息）以後的開盤、收盤、均價；原本的收盤、成交、漲跌
     for t, d in enumerate(dates):
-        prev = days[dates[t - 1]]["s"] if t else {}
+        prev, most = days[dates[t - 1]]["s"] if t else {}, limits(d)[1]
         for c, r in days[d]["s"].items():
             f = raw[c][d][5] / r[3]
-            move = hf.MOVE_MAX * 2 if r[6] is None else r[6] / (r[3] - r[6])
-            px[:, t, at[c]] = r[0] * f, r[3] * f, hf.est_noon_price(r) * f, r[3], 1, move if c in prev and abs(move) <= hf.MOVE_MAX else np.nan
+            move = most * 2 if r[6] is None else r[6] / (r[3] - r[6])
+            px[:, t, at[c]] = r[0] * f, r[3] * f, hf.est_noon_price(r) * f, r[3], 1, move if c in prev and abs(move) <= most else np.nan
     op, cl, buy, close, _, ret = px
     before = np.vstack([np.full(N, np.nan), cl[:-1]])
+    limit, _, locked = np.array([limits(d) for d in dates]).T[:, :, None]
     with np.errstate(invalid="ignore"):
-        G["buy"] = np.where(buy / before - 1 >= hf.LOCKED, np.nan, buy)           # 整天鎖漲停：買不到
-        G["ten"] = np.where(buy / before - 1 <= -hf.LOCKED, np.nan, (op + buy) / 2)     # 整天鎖跌停：賣不掉
-        crash = np.cumsum(np.nan_to_num(ret) <= -0.09, 0)
+        G["buy"] = np.where(buy / before - 1 >= locked, np.nan, buy)           # 整天鎖漲停：買不到
+        G["ten"] = np.where(buy / before - 1 <= -locked, np.nan, (op + buy) / 2)     # 整天鎖跌停：賣不掉
+        crash = np.cumsum(np.nan_to_num(ret) <= -limit, 0)
     G["sell"], G["open"], G["have"] = (op + buy) / 2, op, np.cumsum(np.isfinite(cl), 0)
     down = crash.copy()
     down[20:] -= crash[:-20]
@@ -554,12 +572,17 @@ def rank_table(score):
     return out
 
 
+def targets(y):
+    """老師要學的答案：抱 10、20、40、60 天的漲跌排名平均（y = {抱幾天: answer()}）"""
+    G["target"] = G["np"].mean([by_day(rank_z, y[h]) for h in TARGET_HS], 0) * 0.15
+    G["target"] = by_day(lambda v: v - v.mean(), G["target"])
+
+
 def check():
     """十年成績：每種學法的準度、每種賣法扣掉成本的成績、大盤、隨便選"""
     np, ev = G["np"], G["eval"]
     y = {h: answer(h) for h in TARGET_HS + hf.HORIZONS}
-    G["target"] = np.mean([by_day(rank_z, y[h]) for h in TARGET_HS], 0) * 0.15
-    G["target"] = by_day(lambda v: v - v.mean(), G["target"])
+    targets(y)
     sums = {k: np.full(len(G["day"]), np.nan) for k in ("tree", "net")}
     for kind, a, b, p in parallel(walk, [(kind, i, seed) for i in reversed(range(0, len(ev), EVERY)) for kind in sums for seed in SEEDS]):
         sums[kind][a:b] = np.nan_to_num(sums[kind][a:b]) + p                      # 兩次的分數加起來

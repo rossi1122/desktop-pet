@@ -4831,6 +4831,119 @@ check(set(got49["2222"]) == set(day49) and max(got49["1111"]) == "20260504" and 
       f"完整股價以後的日子要接上 Yahoo（還原價換算成同一把尺）：{got49['1111'].get('20260504')}")
 check(max(got49["4444"]) == day49[-1], "接的那天股價差太多（Yahoo 後來的分割換算錯了）就不要接")
 _sh37.rmtree(dir49, ignore_errors=True)
+# 2015-06-01 以前一天最多漲跌 7%：當成漲跌停的門檻要照日期；還沒有本益比表的年代，名單看每月營收
+check(tool37.limits("20150529") == (0.063, 0.0805, 0.0651) and tool37.limits("20150601") == (hf.LIMIT, hf.MOVE_MAX, hf.LOCKED) == (0.09, 0.115, 0.093), "漲跌停的門檻要照日期")
+o50 = tool37.pet_months({"1111": {"20150528": [10, 10, 10, 10, 9, 10], "20150529": [11, 11, 11, 11, 9, 11]}}, {"20150528": {"s": {"1111": [10] * 7}}, "20150529": {"s": {"1111": [11] * 7}}})[1]
+n50 = tool37.pet_months({"1111": {"20150602": [10, 10, 10, 10, 9, 10], "20150603": [11, 11, 11, 11, 9, 11]}}, {"20150602": {"s": {"1111": [10] * 7}}, "20150603": {"s": {"1111": [11] * 7}}})[1]
+check(o50 == {"20150529": {"1111": [10, 11]}} and n50 == {}, f"以前漲 10% 是不正常的跳動，現在是正常的漲停：{o50} {n50}")
+(dir49 / "firm").mkdir(parents=True)
+gz49(dir49 / "firm" / "rev_200401.json.gz", {"1111": [1, 1], "2222": [1, 1]}); gz49(dir49 / "firm" / "rev_200402.json.gz", {"9999": [1, 1]}); gz49(dir49 / "firm" / "val_20040227.json.gz", {"1111": [0, 0, 0]})
+check(tool37.listed(dir49) == {"200401": {"1111", "2222"}, "200402": {"1111", "2222"}, "200403": {"1111"}}, f"有本益比表就看它，沒有才看營收：{tool37.listed(dir49)}")
+_sh37.rmtree(dir49, ignore_errors=True)
+
+# 考試工具（tools/exam_house_model.py）：新資料有沒有用，每次都用同一把尺考
+_sp50 = _ilu.spec_from_file_location("exam_house_model", ROOT / "tools" / "exam_house_model.py")
+ex50 = _ilu.module_from_spec(_sp50)
+_sp50.loader.exec_module(ex50)
+check(ex50.latest([("20260304", 7.0), ("20260303", 5.0)], ["20260302", "20260303", "20260304", "20260305", "20270408", "20270409"]) == [None, None, 5.0, 7.0, 7.0, None]
+      and ex50.latest([], ["20260302"]) == [None], "公布日的下一個交易日才可以用（不偷看未來），最多用 400 天")
+check(abs(ex50.block_t([1.0] * 60 + [2.0] * 60 + [3.0] * 60 + [float("nan")]) - 12 ** 0.5) < 1e-9 and ex50.block_t([1.0] * 200) == 0, "每 60 天一塊的 t 值算錯")
+good50 = dict(top5=0.08, top2=0.0, fake=0.04)
+part50 = lambda **k: [dict(dict(top5=0.1, game=0.05, fake=0.02, lose=0.05, lose0=0.04, days=100), **k), dict(top5=0.2, game=0.01, fake=0.0, lose=0.0, lose0=0.0, days=300)]
+ok50 = lambda checks: all(ok for _, ok in checks)
+check(ok50(ex50.practice_passed(good50)) and not any(ok50(ex50.practice_passed(dict(good50, **x))) for x in (dict(top5=0.079), dict(top2=-0.01), dict(fake=0.05), dict(top5=-0.1, fake=-0.2))), "練習卷的標準不對")
+check(ok50(ex50.final_passed(part50(), 2.0)) and not any(ok50(ex50.final_passed(part50(**x), t)) for x, t in ((dict(), 1.9), (dict(top5=-0.01), 3), (dict(lose=0.07), 3), (dict(game=-0.05), 3), (dict(fake=0.5), 3)))
+      and not ok50(ex50.final_passed([dict(p, top5=0.07) for p in part50()], 3)), "正式卷的標準不對：五個條件都要過")
+val50 = {"tables": [{"fields": ["股票代號", "公司名稱", "本益比", "每股股利", "股利年度", "殖利率(%)", "股價淨值比", "財報年/季"],
+                     "data": [["1240", "茂生  ", "20.00", "0.5", 114, "0.96", "1.25", "115Q3"], ["1107", "建台", "N/A", "0", 99, "0.00", "N/A"], ["006201", "ETF", "9", "0", 99, "1", "1"]]}]}
+own50 = {"tables": [{"fields": ["排行", "代號", "名稱", "發行股數(A)"], "data": [["1", "6211", "福登", "46,734,763"], ["2", "70001", "權證", "1"]]}]}
+check(ex50.parse_otc_value(val50) == {"1240": [0.05, 0.96, 0.8], "1107": [0.0, 0.0, None]} and ex50.parse_otc_value(own50) == {"6211": [None] * 3}, f"上櫃本益比表：{ex50.parse_otc_value(val50)}")
+row50 = lambda *c: "<tr align=right><td align=center>" + "</td><Td nowrap>  ".join(c) + "</td></tr>"
+web50 = ("<table><tr><th class=tt>公司<br>代號</th><th>公司名稱</th></tr>" + row50("1240", "茂生農經", "282,821", "251,724", "250,266", "12.35") + row50("4171", "瑞基", "-15", "18,177", "0", "&nbsp;")
+         + row50("5555", "沒公布", "&nbsp;", "1", "2", "3") + "<tr><th>合計</th><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr></table>").encode("cp950")
+check(ex50.parse_otc_revenue(web50) == {"1240": [282821, 250266], "4171": [-15, 0]}, f"上櫃營收網頁：{ex50.parse_otc_revenue(web50)}")
+ask50, nap50 = [], []
+
+
+def page50(url):
+    """假的公開資訊觀測站：第 1 次回很短的「安全性考量」網頁"""
+    ask50.append(url)
+    return web50 + b" " * 50_000 if len(ask50) > 1 else b"FOR SECURITY REASONS"
+
+
+_file50 = ex50.hf.HTTP_FILE
+ex50.hf.HTTP, ex50.hf.HTTP_FILE, ex50.hf.SLEEP = (lambda url, *a, **k: (ask50.append(url), val50)[1]), page50, nap50.append
+try:
+    with _cl37.redirect_stdout(_io.StringIO()):
+        got50 = ex50.monthly("otc", "201203", "20120330")
+        old50 = ex50.monthly("otc", "201105", "20110531")
+finally:
+    ex50.hf.HTTP, ex50.hf.HTTP_FILE, ex50.hf.SLEEP = _real_http37, _file50, _real_sleep37
+check(got50 == ({"1240": [282821, 250266], "4171": [-15, 0]}, {"1240": [0.05, 0.96, 0.8], "1107": [0.0, 0.0, None]}) and [u.split("/")[-1] for u in ask50[:2]] == ["t21sc03_101_3_0.html"] * 2
+      and "peQryDate?date=2012%2F03%2F30" in ask50[2] and "qfii?type=Daily&date=2011%2F05%2F31" in ask50[4] and nap50[:3] == [5, 10, 5], f"上櫃的資料：被擋要等一下再試、日期要對：{ask50} {nap50}")
+dir50, did50 = tmp37("build50"), []
+save50 = ex50.index_days, ex50.monthly, ex50.tool.full
+ex50.index_days = lambda start: {x: [1] * 6 for x in ("20031230", "20041230", "20050929", "20050930", "20051031", "20150105")}
+ex50.monthly = lambda sheet, ym, day: (did50.append((sheet, ym, day)), ({"1101": [1, 2]}, {"1101": [0, 0, 0]} if ym >= "200509" else {}))[1]
+ex50.tool.full = lambda where, *a: did50.append(a)
+try:
+    with _cl37.redirect_stdout(_io.StringIO()):
+        ex50.build(dir50, "old", "x.parquet")
+        ex50.build(dir50, "old", "x.parquet")
+finally:
+    ex50.index_days, ex50.monthly, ex50.tool.full = save50
+full50 = ("x.parquet", "20040201", "20141231", ("91",))
+check(did50 == [("old", "200412", "20041230"), ("old", "200509", "20050930"), ("old", "200510", "20051031"), full50, full50]
+      and sorted(p.name for p in (dir50 / "old" / "firm").iterdir()) == ["rev_200412.json.gz", "rev_200509.json.gz", "rev_200510.json.gz", "val_20050930.json.gz", "val_20051031.json.gz"], f"準備正式卷：只抓 2004～2014 年、抓過的要跳過：{did50}")
+_sh37.rmtree(dir50, ignore_errors=True)
+if ex50.np is not None:                                          # 開發用的套件，沒有裝就跳過
+    np50, T50 = ex50.np, 30
+    v50 = [3, 1, 1, 0, 0, 0, 7, 0] * 5
+    want50 = hf.rank_scores({str(i): [v] for i, v in enumerate(v50)}, 1)
+    check(max(abs(a - want50[str(i)][0]) for i, a in enumerate(ex50.ranks(np50.array(v50)))) < 1e-12, "考試工具的名次分數要跟寵物一樣（同分拿平均名次）")
+    same50, order50, count50 = (lambda v: np50.full((T50, 1), v)), np50.zeros((T50, 60), np50.int64), np50.zeros(T50, np50.int64)
+    count50[0] = 1                                               # 只有第 0 天可以買：50 元買、之後每天 10:00 都是 60 元，名次一直是最後
+    acc50 = ex50.accounts(np50.array([0]), order50, count50, same50(50.0), same50(60.0), same50(1.0), same50(1), same50(False), T50, 0)
+    check(acc50[0, 0, 1] == 20 and abs(acc50[0, 0, 0] - _m37.log(60 / 50 * 0.993)) < 1e-9 and np50.isnan(acc50[0, 1:]).all(), f"前幾名帳戶：先抱 20 天、名次掉出去就賣、扣 0.7%：{acc50[0, 0]}")
+    path50 = ex50.game(0, T50, order50, count50, same50(1.0), same50(1), same50(50.0), same50(50.0), same50(60.0), same50(False))
+    # 錢分兩份：500 元買 9 股（每股 50.05）＋手續費 1 元；賣 9 × 60 × 0.999，扣手續費 1 元、證交稅 1 元
+    check(abs(path50[0] - (1000 - 9 * 50.05 - 1 + 9 * 50)) < 1e-6 and abs(path50[-1] - (1000 - 9 * 50.05 - 1 + 9 * 60 * 0.999 - 2)) < 1e-6, f"整局的手續費、稅算錯：{path50[0]} {path50[-1]}")
+if ex50.np is not None and _ilu.find_spec("numba"):              # 假市場從頭考一次：真的有用的線索要過，反過來用就不能過
+    rng50, T50, N50, dir50 = np50.random.default_rng(5), 320, 60, tmp37("exam50")
+    days50 = [(_dt.date(2025, 1, 1) + _dt.timedelta(days=i)).strftime("%Y%m%d") for i in range(T50)]
+    luck50 = rng50.permutation(np50.linspace(-0.003, 0.003, N50))                          # 每家公司每天固定多漲一點或少漲一點
+    raw50 = 30 * np50.exp(np50.cumsum(luck50 + rng50.normal(0, 0.01, (T50, N50)), 0))
+    n50, yes50 = T50 * N50, np50.ones((T50, N50), bool)
+    np50.savez(dir50 / "exam_now.npz", X=np50.zeros((n50, 1)), firm=np50.zeros(n50), day=np50.repeat(np50.arange(T50), N50), stock=np50.tile(np50.arange(N50), T50), ptr=np50.arange(T50 + 1) * N50,
+               buy=raw50, ten=raw50, raw=raw50, flag=~yes50, cheap=yes50, target=np50.tile(luck50, T50), eval=np50.arange(5, T50 - 1), dates=np50.array(days50),
+               codes=np50.array([str(1101 + j) for j in range(N50)]), tree=rng50.normal(size=(4, n50)), net=rng50.normal(size=(4, n50)))
+    (dir50 / "x.csv").write_text("公布日,代號,數字\n" + "".join(f"{days50[0]},{1101 + j},{v:.6f}\n" for j, v in enumerate(luck50)), encoding="utf-8")
+    seeds50, ex50.SEEDS, many50, ex50.tool.parallel = ex50.SEEDS, (1, 2, 3, 4), ex50.tool.parallel, lambda func, jobs, n=4: [func(j) for j in jobs]      # 測試裡不要分身
+    try:
+        with _cl37.redirect_stdout(_io.StringIO()) as say50:
+            up50, down50 = ex50.clue(dir50, "now", "up", dir50 / "x.csv"), ex50.clue(dir50, "now", "down", dir50 / "x.csv", "low")
+    finally:
+        ex50.SEEDS, ex50.tool.parallel = seeds50, many50
+    check(up50["top5"] > 0.3 > -0.3 > down50["top5"] and abs(up50["fake"]) < up50["top5"] / 2 and up50["ic"] > 0.05 > -0.05 > down50["ic"] and say50.getvalue().count("練習卷過了") == say50.getvalue().count("練習卷沒過") == 1,
+          f"考試工具分不出有用和沒用的線索：{up50} {down50}")
+    stop50 = []
+    _sh37.copy(dir50 / "exam_now.npz", dir50 / "exam_old.npz")
+    for name50, sheet50 in (("down", "old"), ("new", "otc"), ("up", "old"), ("up", "old")):      # 練習卷沒過、沒考過練習卷、可以考、考過了
+        ex50.SEEDS, ex50.tool.parallel = (1, 2, 3, 4), lambda func, jobs, n=4: [func(j) for j in jobs]
+        try:
+            with _cl37.redirect_stdout(_io.StringIO()):
+                stop50.append(ex50.clue(dir50, sheet50, name50, dir50 / "x.csv")["sheet"])
+        except SystemExit as err50:
+            stop50.append(str(err50)[:4])
+        finally:
+            ex50.SEEDS, ex50.tool.parallel = seeds50, many50
+    check(stop50 == ["練習卷還", "練習卷還", "old", "這一份考"], f"練習卷沒過就不能考正式卷，正式卷只能考一次：{stop50}")
+    for weak50 in (True, False):
+        with _cl37.redirect_stdout(_io.StringIO()) as say50:
+            ex50.join(dir50, "up")
+        check("過關" in say50.getvalue() and "✗" not in say50.getvalue() and ("證據比較弱" in say50.getvalue()) == weak50, f"正式卷接起來說過不過：{say50.getvalue()}")
+        _sh37.copy(dir50 / "exam_old_up.npz", dir50 / "exam_otc_up.npz")
+    _sh37.rmtree(dir50, ignore_errors=True)
 with _cl37.redirect_stdout(_io.StringIO()) as say37:
     tool37.compare(md37, md37)
 check(all(m["name"] in say37.getvalue() for m in hf.MODELS) and all(s["name"] in say37.getvalue() for s in hf.STRATEGIES), "新舊模型要並排比")
