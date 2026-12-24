@@ -89,7 +89,8 @@ COVER28 = {"nap": ("hand", "neck", "head"), "lounge": ("hand", "neck", "head"), 
            "tea": ("hand",), "drink": ("hand", "neck"),          # v1.30：手拿著茶杯、水盆擋住脖子
            # v1.47：趴在暖石頭上、手拿算盤／牙刷／牙線盒、頭上戴漱口杯、躲在窗簾後面
            "warm_rock": ("hand",), "brush_sword": ("hand",), "floss_count": ("hand",), "abacus": ("hand",),
-           "cup_hat": ("head",), "curtain": ("hand", "neck", "eyes", "head")}
+           "cup_hat": ("head",), "curtain": ("hand", "neck", "eyes", "head"),
+           "moss_nap": ("hand",), "sunbathe": ("eyes",)}      # v1.50：窩在苔蘚上、戴小墨鏡
 need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
 for c in ("gecko", "cat", "tooth"):
     check(c in pet.chars, f"缺少角色 {c}")
@@ -7840,11 +7841,12 @@ w47.mouseReleaseEvent(_ev40)
 ms47 = d.mount_state()
 check(ms47["owned"].get("cloud_sheep") == "2026-12-24" and ms47["riding"] == "cloud_sheep" and pet.mount and pet.mount["id"] == "cloud_sheep",
       f"收服雲朵綿羊要進圖鑑、自動騎上去：{ms47}")
-check(pet.check_mount_arrival(day47) is None and d.next_mount_due(cat47, ms47, _dt47.date(2026, 12, 25)) is None, "同一天不會送兩隻、全部收完就不送")
+cat47_old = [m for m in cat47 if m["added"] <= "2026-12-24"]          # v1.50 以後每天會多一隻，只看那天以前的
+check(pet.check_mount_arrival(day47) is None and d.next_mount_due(cat47_old, ms47, _dt47.date(2026, 12, 25)) is None, "同一天不會送兩隻、全部收完就不送")
 ms_acc47 = {"owned": {}, "riding": "", "last_arrival": ""}
 got47 = []
 for dd47 in (24, 24, 25, 26):
-    mm47 = d.next_mount_due(cat47, ms_acc47, _dt47.date(2026, 12, dd47))
+    mm47 = d.next_mount_due(cat47_old, ms_acc47, _dt47.date(2026, 12, dd47))
     if mm47:
         ms_acc47["owned"][mm47["id"]] = f"2026-12-{dd47}"; ms_acc47["last_arrival"] = f"2026-12-{dd47}"
     got47.append(mm47 and mm47["id"])
@@ -7971,6 +7973,191 @@ if st_bk47 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_bk47, encoding="utf-8")
+
+# ======================= v1.50.0 藍白小帆船（漂流瓶）、坐騎小技能、冒險者等級、料理星等、猜拳連勝、下班時間感知、新動作、換場、配件 =======================
+import datetime as _dt50
+st_bk50 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+pet.__dict__.pop("action", None)
+pet.finish_switch("gecko"); pet.hatch = None; pet.bubble.hide(); pet.state = "idle"; pet.mount = None; pet.fan = None
+if pet.mount_arrival is not None:
+    pet.mount_arrival.timer.stop(); pet.mount_arrival.close(); pet.mount_arrival = None
+cat50 = d.load_mount_catalog()
+pet.mount_catalog = cat50
+boat50 = next((m for m in cat50 if m["id"] == "sailboat"), None)
+check(boat50 is not None and boat50["added"] == "2026-12-25" and boat50["kind"] == "water"
+      and boat50["arrival"] == "bottle_ship" and boat50["arrival"] in d.ARRIVALS
+      and hasattr(d.MountArrival, "paint_arrival_bottle_ship"), "缺少今天的新坐騎（藍白小帆船、漂流瓶）")
+for st_, n_ in boat50["frames"].items():
+    for k in range(n_):
+        for layer in ("back", "front"):
+            check((d.MOUNT_DIR / "sailboat" / f"{st_}_{layer}_{k}.png").exists(), f"小帆船少了 {st_}_{layer}_{k}.png")
+check(len({m["arrival"] for m in cat50}) == len(cat50) and len({m["name"] for m in cat50}) == len(cat50)
+      and len({m["id"] for m in cat50}) == len(cat50), "坐騎和出現方式不能跟以前重複")
+check(cat50.index(boat50) > 0 and cat50[cat50.index(boat50) - 1]["kind"] != "water", "今天的坐騎種類要跟前一隻不一樣")
+check(all(f in d.INGREDIENTS for f in boat50.get("food", [])) and boat50.get("food"), "小帆船最愛吃的要是料理鍋的食材")
+# 今天送小帆船：出現動畫每一格都畫得出來、有在動 → 收服 → 進圖鑑、自動騎上去；同一天不送第二隻
+st_file.unlink(missing_ok=True)
+ms50 = d.mount_state(); ms50["owned"] = {"chubby_bunny": "2026-12-23", "cloud_sheep": "2026-12-24"}; ms50["last_arrival"] = "2026-12-24"
+d.save_mount_state(ms50)
+day50 = _dt50.date(2026, 12, 25)
+m50 = pet.check_mount_arrival(day50)
+check(m50 is not None and m50["id"] == "sailboat", f"今天應該送小帆船：{m50 and m50['id']}")
+w50 = pet.mount_arrival
+w50.timer.stop()
+shots50 = {}
+for t in range(w50.total + 3):
+    w50.t = t
+    w50.repaint()
+    img50 = w50.grab().toImage()
+    check(not img50.isNull(), f"漂流瓶第 {t} 格畫不出來")
+    if t in (10, 60, 85, w50.total + 2):
+        shots50[t] = img50
+check(len({shots50[k].cacheKey() for k in shots50}) == 4 and shots50[10] != shots50[60] and shots50[60] != shots50[85]
+      and shots50[85] != shots50[w50.total + 2], "出現動畫要有在動")
+check(pet.check_mount_arrival(day50) is None, "已經有一隻在等就不能再送")
+xp_before50 = int(pet.adv.get("xp", 0))
+w50.mouseReleaseEvent(_ev40)
+ms50 = d.mount_state()
+check(ms50["owned"].get("sailboat") == "2026-12-25" and ms50["riding"] == "sailboat" and pet.mount and pet.mount["id"] == "sailboat",
+      f"收服小帆船要進圖鑑、自動騎上去：{ms50}")
+check(int(pet.adv.get("xp", 0)) == xp_before50 + d.ADV_XP["mount"], "收服坐騎要拿冒險經驗值")
+check(pet.check_mount_arrival(day50) is None and d.next_mount_due(cat50, ms50, day50) is None, "同一天不會送兩隻")
+cx50 = d.MountCodexDialog(pet)
+check(dict(cx50.cells).get("sailboat") is True, "小帆船要出現在圖鑑")
+cx50.close()
+pet.fan = None
+# 三隻角色都騎得上小帆船：在水上、畫得出來、跟沒騎不一樣
+for c in ("gecko", "cat", "tooth"):
+    pet.finish_switch(c)
+    check(pet.ride("sailboat", quiet=True) and pet.mount_lift() == 0, f"{c} 騎不上小帆船")
+    for stt, dr in (("idle", 1), ("walk", -1)):
+        pet.state, pet.direction = stt, dr
+        for fr in range(0, 30, 7):
+            pet.frame = fr
+            pet.repaint()
+            check(not pet.grab().toImage().isNull(), f"{c} 騎小帆船 {stt} 畫不出來")
+    pet.state = "idle"; pet.frame = 0; pet.repaint()
+    ridden50 = pet.grab().toImage()
+    pet.mount = None; pet.repaint()
+    check(ridden50 != pet.grab().toImage(), f"{c} 騎小帆船的樣子跟沒騎一樣")
+pet.finish_switch("gecko"); pet.ride("sailboat", quiet=True); pet.state = "idle"
+# 坐騎小技能：親密度不到 10 不能用；滿了可以用，用的時候有動作、時間到就停
+ms50 = d.mount_state(); ms50["love"] = {"sailboat": 9}; d.save_mount_state(ms50)
+check(not pet.mount_skill_ready() and not pet.use_mount_skill(), "親密度不到 10 不能用小技能")
+ms50 = d.mount_state(); ms50["love"] = {"sailboat": 10, "cloud_sheep": 10, "chubby_bunny": 10}; d.save_mount_state(ms50)
+check(pet.mount_skill_ready() and pet.use_mount_skill(now=1000.0), "親密度滿 10 要可以用小技能")
+check(pet.mount_skill_phase(now=1001.0) is not None and pet.mount_skill_phase(now=1000.0 + d.MOUNT_SKILL_SECS + 1) is None, "小技能時間算錯")
+pet.skill_t0 = time.time(); pet.repaint(); check(not pet.grab().toImage().isNull(), "濺水花畫不出來")
+for mid50 in ("cloud_sheep", "chubby_bunny"):
+    pet.ride(mid50, quiet=True); pet.use_mount_skill(now=1000.0)
+    check(pet.mount_skill_lift(now=1000.0 + d.MOUNT_SKILL_SECS * 0.25) > 0 and pet.mount_skill_lift(now=1000.0 + d.MOUNT_SKILL_SECS + 1) == 0,
+          f"{mid50} 的小技能要往上跳／飛")
+    pet.skill_t0 = time.time(); pet.repaint(); check(not pet.grab().toImage().isNull(), f"{mid50} 用小技能畫不出來")
+pet.skill_t0 = 0.0
+pet.fan = None
+menu50 = d.build_menu(pet)
+mm50 = next((a.menu() for a in menu50.actions() if a.menu() and a.text().startswith("坐騎")), None)
+check(mm50 is not None and any(a.text().startswith("使出小技能") and a.isEnabled() for a in mm50.actions()), "右鍵 → 坐騎 要有小技能")
+pet.dismount(); pet.state = "idle"
+# 冒險者等級：經驗值算等級、升級放煙火
+check(d.adv_level(0) == (1, 0, 30) and d.adv_level(29) == (1, 29, 30) and d.adv_level(30) == (2, 0, 60) and d.adv_level(95) == (3, 5, 90),
+      "冒險者等級算錯")
+check(d.adv_title(1) == "見習旅人" and d.adv_title(12) == "傳說的冒險者", "稱號不對")
+pet.adv["xp"] = 25; pet.save_adv(); pet.fireworks = 0; pet.fan = None
+lv50 = pet.gain_xp("cook")
+check(lv50 == 2 and pet.fireworks > 0 and pet.fan is not None, f"升級要放煙火、舉起愛心：{lv50}")
+pet.fan = None; pet.fireworks = 0
+check(pet.gain_xp("fish") is None and pet.adv["xp"] == 39 and d.adv_state()["xp"] == 39, "沒升級不放煙火、經驗要存起來")
+check(pet.gain_xp("unknown") is None, "不認識的事不給經驗")
+lvd50 = d.AdvLevelDialog(pet); check(lvd50.level == 2, "等級視窗不對"); lvd50.close()
+# 料理星等：同一道煮 3 次升一星，效果時間變長；失敗料理沒有星
+check([d.dish_stars(n) for n in (0, 2, 3, 6, 9, 30)] == [0, 0, 1, 2, 3, 3], "星等算錯")
+pet.adv["dish_made"] = {}; pet.adv["bag"] = {"fish": 6, "herb": 6}; pet.save_adv()
+base50 = pet.buff_minutes("herb_fish", 2)
+xp0 = int(pet.adv["xp"])
+for _ in range(3):
+    check(pet.cook_now(["fish", "herb"]) == "herb_fish", "煮不出香草烤魚")
+check(pet.adv["dish_made"]["herb_fish"] == 3 and pet.dish_star("herb_fish") == 1 and int(pet.adv["xp"]) >= xp0 + 3 * d.ADV_XP["cook"],
+      f"煮 3 次要升一星、拿經驗：{pet.adv['dish_made']}")
+check(abs(pet.buff_minutes("herb_fish", 2) - base50 * 1.25) < 0.11 and "★" in pet.dish_effect_text("herb_fish", 2), "升星後效果要變久")
+pet.adv["dish_made"]["dubious"] = 9
+check(pet.dish_star("dubious") == 0, "失敗料理不會升星")
+dsd50 = d.DishStarDialog(pet); check(dsd50.rows.get("herb_fish") == 1 and "dubious" not in dsd50.rows, "料理星等視窗不對"); dsd50.close()
+pet.fan = None; pet.bubble.hide()
+menu50b = d.build_menu(pet)
+am50 = next((a.menu() for a in menu50b.actions() if a.menu() and a.text().startswith("冒險")), None)
+check(am50 is not None and any(a.text().startswith("冒險者等級 Lv.") for a in am50.actions())
+      and any(a.text().startswith("料理星等") for a in am50.actions()), "冒險選單要有等級和料理星等")
+# 猜拳連勝：連贏 3 次送猜拳小徽章（平手不斷、輸了歸零）
+class _Rnd50:
+    def __init__(self, seq): self.seq = list(seq)
+    def choice(self, lst): return self.seq.pop(0)
+badges50 = int(pet.adv.get("badges", 0))
+rp50 = d.RpsDialog(pet, rnd=_Rnd50(["scissors", "scissors", "rock", "scissors", "paper", "scissors", "scissors", "scissors"]))
+res50 = [rp50.play("rock") for _ in range(8)]
+check(res50 == ["win", "win", "draw", "win", "lose", "win", "win", "win"], f"猜拳結果不對：{res50}")
+st50 = d.load_json(st_file, {})
+check(st50.get("rps_streak") == 3 and st50.get("rps_best") == 3 and int(pet.adv["badges"]) == badges50 + 2
+      and int(d.adv_state()["badges"]) == badges50 + 2, f"連勝 3 次要送徽章：{st50.get('rps_streak')} {pet.adv['badges']}")
+check("3 連勝" in rp50.streak_lab.text(), "猜拳視窗要寫連勝紀錄")
+rp50.close()
+pet.set_state("idle", 1)
+# 下班時間感知：18 點以後第一次說「今天辛苦了」，一天一次；設 0 關掉
+st50 = d.load_json(st_file, {}); st50.pop("offwork_day", None)
+st50["focus_stats"] = {"2026-12-25": {"rounds": 3, "minutes": 75}}; st50["water"] = {"date": "2026-12-25", "cups": 5}
+d.save_json(st_file, st50)
+check(pet.check_offwork(_dt50.datetime(2026, 12, 25, 17, 30)) is None, "還沒下班不說")
+txt50 = pet.check_offwork(_dt50.datetime(2026, 12, 25, 18, 5))
+check(txt50 and "辛苦了" in txt50 and "3 輪" in txt50 and "5 杯" in txt50, f"下班要報告今天：{txt50}")
+check(pet.check_offwork(_dt50.datetime(2026, 12, 25, 20, 0)) is None, "一天只說一次")
+d.S["offwork_hour"] = 0
+check(pet.check_offwork(_dt50.datetime(2026, 12, 26, 19, 0)) is None, "設 0 要關掉")
+d.S["offwork_hour"] = 18
+check("offwork_hour" in d.DEFAULT_SETTINGS and "offwork_hour" in (ROOT / "README.md").read_text(encoding="utf-8"), "README 設定表格要有 offwork_hour")
+pet.bubble.hide(); pet.state = "idle"
+# 新動作（每隻 5 個）
+for sp50, acts50 in (("gecko", ["stalk", "moss_nap", "wipe_mouth", "log_climb", "moon_gaze"]),
+                     ("cat", ["feather", "tail_wrap", "yarn_paw", "blep", "push_cup"]),
+                     ("tooth", ["floss_swing", "cheese", "water_cup", "sunbathe", "chased"])):
+    meta50 = json.loads((ROOT / "sprites" / sp50 / "meta.json").read_text(encoding="utf-8"))
+    have50 = {a["id"] for a in meta50["actions"]}
+    for a in acts50:
+        check(a in have50 and all((ROOT / "sprites" / sp50 / f / f"{a}_{k}.png").exists()
+                                  for f in ("base", "overear_cloak", "wired_night", "base_dune") for k in range(4)), f"{sp50} 少了新動作 {a}")
+    pet.finish_switch(sp50)
+    for a in acts50:
+        check(pet.do_action(a) and pet.state == a, f"{sp50} 做不了 {a}")
+        pet.repaint(); check(not pet.grab().toImage().isNull(), f"{sp50} 的 {a} 畫不出來")
+        pet.state = "idle"
+pet.finish_switch("gecko")
+# 新換場：每一格都畫得出來
+for tr50 in ("mosaic", "thunder", "ink"):
+    check(tr50 in d.TRANSITIONS and hasattr(pet, "paint_trans_" + tr50), f"缺少換場 {tr50}")
+    pet.hatch = {"t": 0, "kind": tr50, "to": "cat", "from": "gecko"}
+    for t in range(0, d.TRANSITIONS[tr50]["end"], 3):
+        pet.hatch["t"] = t
+        img = d.QImage(pet.width(), pet.height(), d.QImage.Format_ARGB32); img.fill(0)
+        qp = d.QPainter(img); qp.translate(0, d.TOP)
+        try:
+            getattr(pet, "paint_trans_" + tr50)(qp)
+        except Exception as err:
+            check(False, f"換場 {tr50} 第 {t} 格出錯：{err}")
+        qp.end()
+pet.hatch = None
+# 新配件（10 個）
+acc50 = json.loads((ROOT / "sprites" / "accessories" / "catalog.json").read_text(encoding="utf-8"))
+new50 = [a for a in acc50 if a.get("added") == "2026-12-25"]
+check(len(new50) >= 10 and all((ROOT / "sprites" / "accessories" / f"{a['id']}.png").exists() for a in new50), f"新配件不夠：{len(new50)}")
+# 日語單字：至少 30 天的存量、不重複
+bank50 = d.jlpt_words()
+check(len(bank50) >= 208 and len(bank50) - 3 * (_dt50.date.today() - _dt50.date(2026, 12, 21)).days >= 90, f"單字存量不夠：{len(bank50)}")
+words50 = json.loads((ROOT / "jlpt" / "words.json").read_text(encoding="utf-8"))["words"]
+check(len({w["word"] for w in words50}) == len(words50), "單字不能重複")
+pet.bubble.hide(); pet.state = "idle"; pet.mount = None; pet.fan = None
+if st_bk50 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_bk50, encoding="utf-8")
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:

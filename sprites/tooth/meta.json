@@ -119,6 +119,26 @@
   "abacus_1": 0,
   "abacus_2": 0,
   "abacus_3": 0,
+  "floss_swing_0": 2,
+  "floss_swing_1": 0,
+  "floss_swing_2": 2,
+  "floss_swing_3": 0,
+  "cheese_0": 0,
+  "cheese_1": 0,
+  "cheese_2": 0,
+  "cheese_3": 0,
+  "water_cup_0": 0,
+  "water_cup_1": 0,
+  "water_cup_2": 0,
+  "water_cup_3": 0,
+  "sunbathe_0": 4,
+  "sunbathe_1": 4,
+  "sunbathe_2": 4,
+  "sunbathe_3": 4,
+  "chased_0": 0,
+  "chased_1": -2,
+  "chased_2": 0,
+  "chased_3": -2,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -1881,6 +1901,350 @@
     35
    ]
   },
+  "floss_swing_0": {
+   "hand": [
+    62,
+    32
+   ],
+   "head": [
+    30,
+    12
+   ],
+   "eyes": [
+    30,
+    22
+   ],
+   "neck": [
+    30,
+    37
+   ]
+  },
+  "floss_swing_1": {
+   "hand": [
+    64,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_swing_2": {
+   "hand": [
+    66,
+    32
+   ],
+   "head": [
+    34,
+    12
+   ],
+   "eyes": [
+    34,
+    22
+   ],
+   "neck": [
+    34,
+    37
+   ]
+  },
+  "floss_swing_3": {
+   "hand": [
+    64,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cheese_0": {
+   "hand": [
+    52,
+    41
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cheese_1": {
+   "hand": [
+    42,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cheese_2": {
+   "hand": [
+    52,
+    41
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cheese_3": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_cup_0": {
+   "hand": [
+    52,
+    41
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_cup_1": {
+   "hand": [
+    42,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_cup_2": {
+   "hand": [
+    42,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_cup_3": {
+   "hand": [
+    52,
+    41
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "sunbathe_0": {
+   "hand": [
+    56,
+    50
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "sunbathe_1": {
+   "hand": [
+    56,
+    50
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "sunbathe_2": {
+   "hand": [
+    56,
+    50
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "sunbathe_3": {
+   "hand": [
+    56,
+    50
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "chased_0": {
+   "hand": [
+    62,
+    47
+   ],
+   "head": [
+    34,
+    10
+   ],
+   "eyes": [
+    34,
+    20
+   ],
+   "neck": [
+    34,
+    35
+   ]
+  },
+  "chased_1": {
+   "hand": [
+    67,
+    28
+   ],
+   "head": [
+    35,
+    8
+   ],
+   "eyes": [
+    35,
+    18
+   ],
+   "neck": [
+    35,
+    33
+   ]
+  },
+  "chased_2": {
+   "hand": [
+    67,
+    43
+   ],
+   "head": [
+    36,
+    10
+   ],
+   "eyes": [
+    36,
+    20
+   ],
+   "neck": [
+    36,
+    35
+   ]
+  },
+  "chased_3": {
+   "hand": [
+    67,
+    28
+   ],
+   "head": [
+    35,
+    8
+   ],
+   "eyes": [
+    35,
+    18
+   ],
+   "neck": [
+    35,
+    33
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -2647,6 +3011,42 @@
    55,
    5
   ],
+  "floss_swing_0": [
+   3,
+   32,
+   55,
+   5
+  ],
+  "floss_swing_2": [
+   7,
+   32,
+   55,
+   5
+  ],
+  "chased_0": [
+   7,
+   32,
+   55,
+   5
+  ],
+  "chased_1": [
+   8,
+   32,
+   55,
+   5
+  ],
+  "chased_2": [
+   9,
+   32,
+   55,
+   5
+  ],
+  "chased_3": [
+   8,
+   32,
+   55,
+   5
+  ],
   "lounge_0": null,
   "lounge_1": null,
   "lounge_2": null,
@@ -2798,6 +3198,44 @@
    "hold": 10,
    "once": false,
    "secs": 5
+  },
+  {
+   "id": "floss_swing",
+   "label": "用牙線盪鞦韆",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "cheese",
+   "label": "吃一小塊起司",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "water_cup",
+   "label": "喝白開水沖一沖",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "sunbathe",
+   "label": "戴小墨鏡曬太陽",
+   "frames": 4,
+   "hold": 16,
+   "once": false,
+   "secs": 8
+  },
+  {
+   "id": "chased",
+   "label": "被蛀牙蟲追著跑",
+   "frames": 4,
+   "hold": 4,
+   "once": false,
+   "secs": 3
   },
   {
    "id": "chair",

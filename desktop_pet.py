@@ -121,6 +121,8 @@ DEFAULT_SETTINGS = {
     "_ui_theme 可用值": "adventure(冒險風：溫暖白羊皮紙＋古銅邊框＋深青綠按鈕、深色對話框) / classic(原本的奶油橘)",
     "glider_enabled": True,
     "mounts_enabled": True,
+    "offwork_hour": 18,
+    "_offwork_hour 說明": "下班時間感知：每天這個時間（24 小時制）以後第一次看到你，寵物伸懶腰說「今天辛苦了」、報告今天專注幾輪、喝幾杯水；0 = 關掉",
     "postcards_enabled": True,
     "_postcards_enabled 說明": "每天傍晚 5 點以後寵物寄一張原創風景明信片，收進明信片冊（右鍵 → 冒險 → 明信片冊）",
     "three_things_enabled": True,
@@ -4126,6 +4128,36 @@ QUEST_NEEDS = {"fish": "fishing_enabled", "cook": "forage_enabled", "map": "map_
                "water": "water_enabled", "game": "minigames_enabled",
                "eyes": "eye_minutes", "stand": "sit_minutes", "feed": "feed_enabled"}
 QUEST_REWARD, QUEST_BONUS, SHOP_PRICE = 10, 10, 30
+# v1.50 冒險者等級：做這些事會拿到經驗值，升級時頭上放一段原創的小煙火
+ADV_XP = {"quest": 15, "cook": 8, "fish": 6, "mount": 20, "seed": 5}
+ADV_XP_NAMES = {"quest": "完成任務", "cook": "煮料理", "fish": "釣到魚", "mount": "收服坐騎", "seed": "找到光芽"}
+ADV_LEVEL_STEP = 30                # Lv.1 → 2 要 30 經驗，之後每一級多 30（Lv.2 → 3 要 60…）
+ADV_TITLES = [(1, "見習旅人"), (3, "森林散步家"), (5, "營火老手"), (8, "地圖收藏家"), (12, "傳說的冒險者")]
+# v1.50 料理星等：同一道料理煮 3 次升一星（最多 3 星），每一星料理效果多 25% 的時間
+DISH_STAR_EVERY, DISH_STAR_MAX, DISH_STAR_BONUS = 3, 3, 0.25
+# v1.50 猜拳連勝：連贏 3 次送一枚猜拳小徽章（算一枚試煉徽章）
+RPS_STREAK_BADGE = 3
+
+
+def adv_level(xp):
+    """經驗值 → (等級, 這一級已經有幾點, 升下一級要幾點)"""
+    xp, lv = max(0, int(xp)), 1
+    while xp >= ADV_LEVEL_STEP * lv:
+        xp -= ADV_LEVEL_STEP * lv
+        lv += 1
+    return lv, xp, ADV_LEVEL_STEP * lv
+
+
+def adv_title(lv):
+    title = ADV_TITLES[0][1]
+    for need, name in ADV_TITLES:
+        if lv >= need:
+            title = name
+    return title
+
+
+def dish_stars(count):
+    return max(0, min(DISH_STAR_MAX, int(count) // DISH_STAR_EVERY))
 SHOP_SPECIAL_PRICE, FRAME_PRICE = 50, 40
 
 
@@ -4186,7 +4218,9 @@ ADV_DEFAULT = {"hp": 6, "hearts": 3, "stamina": 0, "extra": 0, "badges": 0, "tri
                "codex": {}, "keys": 0, "keys_total": 0, "key_days": {}, "chest_week": "", "chests": 0,
                "fish": 0, "badges_total": 0, "map": {}, "tune_day": "", "fortune_day": "",
                # 冒險第五彈：成就徽章、小遊戲
-               "achv": {}, "games": {}, "games_played": 0, "game_gems": {}, "maps_done": 0, "fortunes": 0}
+               "achv": {}, "games": {}, "games_played": 0, "game_gems": {}, "maps_done": 0, "fortunes": 0,
+               # v1.50 冒險者等級、料理星等
+               "xp": 0, "dish_made": {}}
 MAX_HEARTS, MAX_STAMINA, BADGES_PER_UPGRADE = 10, 5, 4
 GLIDE_SECONDS = 7.0                       # 體力 0 段時可以滑翔幾秒，每升一段 +30%
 POT_MAX = 5                               # 一次最多放 5 個食材
@@ -6623,6 +6657,9 @@ TRANSITIONS = {
     "magic_hat": {"name": "魔術帽", "switch": 62, "end": 124},      # v1.47
     "stage":     {"name": "舞台布幕", "switch": 52, "end": 112},
     "star_iris": {"name": "星星遮罩", "switch": 44, "end": 98},
+    "mosaic":    {"name": "像素馬賽克", "switch": 40, "end": 84},     # v1.50
+    "thunder":   {"name": "打雷閃光", "switch": 46, "end": 96},
+    "ink":       {"name": "墨水滴", "switch": 50, "end": 110},
 }
 
 
@@ -9191,6 +9228,10 @@ class RpsDialog(MovableCard):
         self.msg = QLabel(f"{char_name(pet.character)}：剪刀、石頭…")
         self.msg.setWordWrap(True)
         lay.addWidget(self.msg)
+        self.streak_lab = QLabel(self.streak_text())
+        self.streak_lab.setStyleSheet("color:#8A7A5A; font-size:12px;")
+        self.streak_lab.setWordWrap(True)
+        lay.addWidget(self.streak_lab)
         row = QHBoxLayout()
         self.buttons = {}
         for key, name in (("scissors", "✌ 剪刀"), ("rock", "✊ 石頭"), ("paper", "✋ 布")):
@@ -9210,6 +9251,15 @@ class RpsDialog(MovableCard):
         today = datetime.date.today().isoformat()
         rec = st.get("rps") if (st.get("rps") or {}).get("date") == today else {"date": today, "wins": 0}
         text = f"你出{RPS[me]}，{char_name(self.pet.character)}出{RPS[pet_hand]}…"
+        streak = int(st.get("rps_streak", 0))                  # v1.50 連勝紀錄（平手不算斷）
+        badge = False
+        if res == "win":
+            streak += 1
+            st["rps_best"] = max(int(st.get("rps_best", 0)), streak)
+            badge = streak % RPS_STREAK_BADGE == 0
+        elif res == "lose":
+            streak = 0
+        st["rps_streak"] = streak
         if res == "win":
             if rec["wins"] < RPS_GEMS_PER_DAY:
                 rec["wins"] += 1
@@ -9223,11 +9273,80 @@ class RpsDialog(MovableCard):
             self.pet.set_state("cheer", 1.2)
         else:
             text += "平手！再一次！"
+        if res == "win" and streak > 1:
+            text += f"\n{streak} 連勝！"
         st["rps"] = rec
         save_json(STATE_FILE, st)
+        if badge:                                               # 連贏 3 次：猜拳小徽章（算一枚試煉徽章）
+            self.pet.adv["badges"] = int(self.pet.adv.get("badges", 0)) + 1
+            self.pet.adv["badges_total"] = int(self.pet.adv.get("badges_total", 0)) + 1
+            self.pet.save_adv()
+            text += f"送你一枚「猜拳小徽章」（試煉徽章 +1）"
         self.msg.setText(text)
+        self.streak_lab.setText(self.streak_text())
         self.last = (me, pet_hand, res)
         return res
+
+    @staticmethod
+    def streak_text():
+        st = load_json(STATE_FILE, {})
+        return (f"目前 {int(st.get('rps_streak', 0))} 連勝・最高紀錄 {int(st.get('rps_best', 0))} 連勝"
+                f"（連贏 {RPS_STREAK_BADGE} 次送一枚猜拳小徽章）")
+
+
+class AdvLevelDialog(MovableCard):
+    """冒險者等級：現在幾級、稱號、怎麼拿經驗值"""
+    def __init__(self, pet):
+        super().__init__(None)
+        lv, cur, need = adv_level(pet.adv.get("xp", 0))
+        self.level = lv
+        lay = dialog_frame(self, f"冒險者等級 Lv.{lv}<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"稱號：{adv_title(lv)}・經驗 {cur} / {need}</span>", heart_pixmap(48), 380)
+        bar = QProgressBar()
+        bar.setRange(0, need)
+        bar.setValue(cur)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(10)
+        lay.addWidget(bar)
+        rows = "<br>".join(f"・{ADV_XP_NAMES[k]}：+{v}" for k, v in ADV_XP.items())
+        nxt = next((f"Lv.{n}「{t}」" for n, t in ADV_TITLES if n > lv), "已經是最高的稱號了！")
+        lab = QLabel(f"<b>怎麼拿經驗值</b><br>{rows}<br><br>下一個稱號：{nxt}<br>"
+                     "<span style='color:#8A7A5A; font-size:12px;'>升級的時候頭上會放一段小煙火</span>")
+        lab.setTextFormat(Qt.RichText)
+        lab.setWordWrap(True)
+        lay.addWidget(lab)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
+
+
+class DishStarDialog(MovableCard):
+    """料理星等：每道煮過的料理煮了幾次、幾顆星（星星越多效果越久）"""
+    def __init__(self, pet):
+        super().__init__(None)
+        made = {k: v for k, v in pet.adv.get("dish_made", {}).items() if k in DISHES and k not in FAILED_DISHES}
+        lay = dialog_frame(self, "料理星等<br><span style='font-size:13px; font-weight:normal;'>"
+                                 f"同一道料理煮 {DISH_STAR_EVERY} 次升一星（最多 {DISH_STAR_MAX} 星），"
+                                 f"每一星效果多 {int(DISH_STAR_BONUS * 100)}% 的時間</span>", item_pm("cookpot_0", 48), 400)
+        self.rows = {}
+        if not made:
+            lay.addWidget(QLabel("還沒煮過料理喔～右鍵 → 冒險 → 料理鍋"))
+        for dish, n in sorted(made.items(), key=lambda kv: (-kv[1], kv[0])):
+            stars = dish_stars(n)
+            self.rows[dish] = stars
+            nxt = "（滿星！）" if stars >= DISH_STAR_MAX else f"（再煮 {DISH_STAR_EVERY * (stars + 1) - n} 次升星）"
+            row = QHBoxLayout()
+            ic = QLabel()
+            ic.setPixmap(item_pm(f"dish_{dish}", 28))
+            row.addWidget(ic)
+            lab = QLabel(f"<b>{DISHES[dish][0]}</b>　<span style='color:#D09A20;'>{'★' * stars}{'☆' * (DISH_STAR_MAX - stars)}</span>"
+                         f"<br><span style='font-size:12px;'>煮了 {n} 次{nxt}</span>")
+            lab.setTextFormat(Qt.RichText)
+            row.addWidget(lab, 1)
+            lay.addLayout(row)
+        close = secondary(QPushButton("關閉"))
+        close.clicked.connect(self.reject)
+        button_row(lay, close)
 
 
 NAP_MINUTES = 20
@@ -9245,12 +9364,18 @@ FLY_LIFT = 0.45                     # 飛行坐騎離地多高（寵物大小的
 ARRIVALS = {
     "run_in": {"name": "從遠方蹦蹦跳跳跑過來", "frames": 84},
     "cloud_drift": {"name": "雲朵飄過來散開", "frames": 100},          # v1.47 雲朵綿羊
+    "bottle_ship": {"name": "漂流瓶漂過來，小船從瓶子裡變出來", "frames": 120},   # v1.50 藍白小帆船
 }
 # v1.47 坐騎餵食、騎乘小旅行
 MOUNT_LOVE_MAX = 10                 # 親密度最多 10 顆愛心
 MOUNT_FEED_PER_DAY = 3              # 每隻坐騎一天最多餵 3 次
 MOUNT_SPEED_PER_LOVE = 0.04         # 每 1 顆愛心走快 4%（滿了快 40%）
 RIDE_TRIP_SECS = 600                # 騎著坐騎滿 10 分鐘 → 小旅行回來帶一個食材（一天一次）
+# v1.50 坐騎親密度滿 10 顆愛心的小技能（依坐騎種類）
+MOUNT_SKILLS = {"ground": ("跳高高", "用力一蹬，跳得比平常高好多"),
+                "fly": ("飛高高", "一下子往上飛高，再慢慢飄下來"),
+                "water": ("濺水花", "船身一晃，濺起一大圈水花")}
+MOUNT_SKILL_SECS = 2.4
 MOUNT_LINES = {"gecko": "哇！可以騎著散步了，守宮的小短腿終於可以休息～",
                "cat": "喵！牠好軟喔，可以讓我坐上去嗎？",
                "tooth": "好高喔！齒坐上去了，牙齒也要繫好安全帶！"}
@@ -9517,6 +9642,118 @@ class MountArrival(QWidget):
             p.restore()
 
 
+    def paint_sea(self, p, t, alpha=1.0):
+        """出現動畫底下的一條小海：藍色的水＋往右跑的淺色浪"""
+        if alpha <= 0:
+            return
+        p.save()
+        p.setOpacity(max(0.0, min(1.0, alpha)))
+        s64 = self.ms / 64
+        top = self.h_ - self.ms * 0.12
+        p.fillRect(QRectF(0, top, self.w_, self.h_ - top), QColor(92, 170, 228))
+        p.setPen(QPen(QColor(150, 206, 244), max(1.0, s64)))
+        step = self.ms * 0.16
+        off = (t * 0.6 * s64) % step
+        x = -step + off
+        while x < self.w_:
+            p.drawArc(QRectF(x, top - 2 * s64, step, 4 * s64), 200 * 16, 140 * 16)
+            x += step
+        p.restore()
+
+    def paint_bottle(self, p, cx, bottom, scale, tilt, cork=True, glow=0.0):
+        """原創的漂流瓶：淡青色的玻璃瓶躺著漂，瓶口在右邊，裡面有一艘迷你小船的影子"""
+        s = self.ms / 64 * scale
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(cx, bottom)
+        p.rotate(tilt)
+        body = QRectF(-20 * s, -14 * s, 32 * s, 14 * s)
+        p.setPen(QPen(QColor(70, 120, 130), max(1.0, 1.2 * s)))
+        p.setBrush(QColor(190, 236, 236, 200))
+        p.drawRoundedRect(body, 6 * s, 6 * s)
+        p.drawRect(QRectF(12 * s, -10 * s, 8 * s, 6 * s))                  # 瓶頸
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 170))                               # 玻璃的反光
+        p.drawRoundedRect(QRectF(-16 * s, -12 * s, 20 * s, 3 * s), 1.5 * s, 1.5 * s)
+        p.setBrush(QColor(196, 128, 74, 200))                                # 瓶子裡的小船影子
+        p.drawPolygon(QPolygonF([QPointF(-12 * s, -5 * s), QPointF(4 * s, -6 * s), QPointF(1 * s, -2 * s), QPointF(-9 * s, -2 * s)]))
+        p.setBrush(QColor(88, 150, 220, 200))
+        p.drawPolygon(QPolygonF([QPointF(-4 * s, -12 * s), QPointF(-4 * s, -6 * s), QPointF(2 * s, -6 * s)]))
+        if cork:
+            p.setPen(QPen(QColor(110, 70, 40), max(1.0, s)))
+            p.setBrush(QColor(196, 150, 96))
+            p.drawRect(QRectF(20 * s, -10 * s, 4 * s, 6 * s))
+        if glow > 0:                                                         # 瓶口發光（小船要出來了）
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 236, 150, int(180 * glow)))
+            p.drawEllipse(QPointF(21 * s, -7 * s), 7 * s * glow, 7 * s * glow)
+        p.restore()
+
+    def paint_arrival_bottle_ship(self, p, t):
+        """漂流瓶漂過來：一個原創的玻璃漂流瓶從左邊隨著小浪漂過來 → 停在中間晃一晃、瓶口發光 →
+        軟木塞「啵」地彈飛 → 一艘迷你小船從瓶口滑出來越變越大，落在水面上，瓶子慢慢沉下去不見"""
+        drift, pop, grow = 52, 70, 104                        # 第幾格漂到、第幾格塞子彈開、第幾格小船變好
+        cx = self.w_ / 2
+        sea = 1.0 if t < grow else max(0.0, 1 - (t - grow) / (self.total - grow))
+        self.paint_sea(p, t, sea)
+        water = self.h_ - self.ms * 0.1
+        bob = math.sin(t * 0.25) * self.ms * 0.03
+        if t < pop:
+            k = min(1.0, t / drift)
+            ease = 1 - (1 - k) ** 2
+            x = -self.ms * 0.4 + (cx - self.ms * 0.1 + self.ms * 0.4) * ease
+            tilt = math.sin(t * 0.3) * (8 if t < drift else 4)
+            glow = max(0.0, (t - drift) / (pop - drift))
+            self.paint_bottle(p, x, water + bob, 1.6, tilt, cork=True, glow=glow)
+            return
+        bx = cx - self.ms * 0.1
+        sink = min(1.0, (t - pop) / (self.total - pop))
+        self.paint_bottle(p, bx, water + bob + self.ms * 0.25 * sink, 1.6, -10 * sink, cork=False,
+                          glow=max(0.0, 1 - (t - pop) / 14))
+        u = min(1.0, (t - pop) / (grow - pop))               # 小船從瓶口滑出來、變大
+        mouth_x = bx + 22 * self.ms / 64 * 1.6
+        ease = 1 - (1 - u) ** 3
+        sx = mouth_x + (cx + self.ms * 0.25 - mouth_x) * ease
+        hop = math.sin(u * math.pi) * self.ms * 0.35
+        self.draw_mount(p, sx, water + self.ms * 0.1 - hop, scale=0.15 + 0.85 * ease, state="idle",
+                        step=t // 14, opacity=min(1.0, 0.3 + u * 2))
+        v = (t - pop) / 26                                    # 軟木塞往上彈飛、轉著掉下去
+        if v < 1:
+            p.save()
+            p.setRenderHint(QPainter.Antialiasing)
+            ccx = mouth_x + self.ms * 0.4 * v
+            ccy = water - self.ms * 0.3 - self.ms * 0.9 * v + self.ms * 1.2 * v * v
+            p.translate(ccx, ccy)
+            p.rotate(v * 540)
+            s = self.ms / 64 * 1.6
+            p.setPen(QPen(QColor(110, 70, 40), max(1.0, s)))
+            p.setBrush(QColor(196, 150, 96))
+            p.drawRect(QRectF(-2 * s, -3 * s, 4 * s, 6 * s))
+            p.restore()
+            p.save()                                          # 彈開那一下的小星星
+            p.setPen(QPen(QColor(255, 220, 120), max(1.0, SIZE / 40)))
+            for n in range(6):
+                a = n * math.pi / 3 + 0.2
+                r = self.ms * (0.1 + 0.4 * v)
+                x, y = mouth_x + math.cos(a) * r, water - self.ms * 0.2 + math.sin(a) * r * 0.7
+                s_ = self.ms * 0.04 * (1 - v)
+                p.drawLine(QPointF(x - s_, y), QPointF(x + s_, y))
+                p.drawLine(QPointF(x, y - s_), QPointF(x, y + s_))
+            p.restore()
+        if t >= grow:                                         # 落水的水花
+            w = (t - grow) / 10
+            if w < 1:
+                p.save()
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, int(220 * (1 - w))))
+                for n in range(5):
+                    a = math.pi + n * math.pi / 4
+                    r = self.ms * (0.3 + 0.3 * w)
+                    p.drawEllipse(QPointF(cx + self.ms * 0.25 + math.cos(a) * r, water + math.sin(a) * r * 0.5),
+                                  self.ms * 0.04, self.ms * 0.04)
+                p.restore()
+
+
 class MountCodexDialog(MovableCard):
     """坐騎圖鑑：拿到的看得到樣子和日期；還沒拿到的只有影子和？？？"""
     def __init__(self, pet):
@@ -9587,6 +9824,12 @@ def add_mount_menu(menu, pet):
         fd.setEnabled(left > 0 and not pet.hatch)
         fd.triggered.connect(lambda: pet.feed_mount())
         mm.addAction(fd)
+        sk_name, sk_desc = pet.mount_skill()                    # v1.50 親密度滿 10 顆愛心的小技能
+        sk = QAction(f"使出小技能：{sk_name}（{sk_desc}）" if pet.mount_skill_ready()
+                     else f"小技能：{sk_name}（親密度滿 {MOUNT_LOVE_MAX} 顆愛心解鎖）", mm)
+        sk.setEnabled(pet.mount_skill_ready())
+        sk.triggered.connect(lambda: pet.use_mount_skill())
+        mm.addAction(sk)
     if mine:
         secs, done = pet.ride_trip_info()
         tp = QAction("騎乘小旅行：今天的已經完成，明天再出發！" if done else
@@ -9666,6 +9909,7 @@ class Pet(QWidget):
         self.sun_times = load_json(STATE_FILE, {}).get("last_sun") or None
         # 節日、筆電電量、網路斷線
         self.holiday_item, self.fireworks = None, 0
+        self.skill_t0 = 0.0                                       # v1.50 坐騎小技能開始的時間
         self.battery, self.batt_warned = None, 0
         self.offline, self.net_bad = False, 0
         self.refresh_holiday()
@@ -11309,7 +11553,40 @@ class Pet(QWidget):
         pm = mount_composite(load_mount_pixmaps(m, 64)["idle"][0])
         self.fanfare(pm, f"收服了坐騎「{m['name']}」！\n{MOUNT_LINES.get(self.character, '')}")
         self.ride(mid, quiet=True)
+        self.gain_xp("mount")
         return True
+
+    # ---------- v1.50 坐騎小技能（親密度滿 10 顆愛心）----------
+    def mount_skill(self):
+        return MOUNT_SKILLS.get((self.mount or {}).get("kind"), MOUNT_SKILLS["ground"])
+
+    def mount_skill_ready(self):
+        return bool(self.mount) and mount_love(self.mount["id"]) >= MOUNT_LOVE_MAX and not self.hatch
+
+    def use_mount_skill(self, now=None):
+        if not self.mount_skill_ready():
+            return False
+        self.skill_t0 = now or time.time()
+        name, _desc = self.mount_skill()
+        self.speak(f"「{self.mount['name']}」使出小技能：{name}！", 3)
+        return True
+
+    def mount_skill_phase(self, now=None):
+        """小技能播到哪裡了（0～1）；沒有在用就是 None"""
+        t0 = getattr(self, "skill_t0", 0.0)
+        if not t0 or not self.mount:
+            return None
+        u = ((now or time.time()) - t0) / MOUNT_SKILL_SECS
+        return u if 0 <= u <= 1 else None
+
+    def mount_skill_lift(self, now=None):
+        """跳高高、飛高高：這一格往上抬多少像素（最多抬到頭頂預留的空間）"""
+        u = self.mount_skill_phase(now)
+        if u is None or self.mount.get("kind") == "water":
+            return 0.0
+        if self.mount.get("kind") == "fly":
+            return TOP * 0.85 * (math.sin(u * math.pi) ** 0.6)
+        return TOP * 0.9 * abs(math.sin(u * math.pi * 2)) * (1 - u * 0.4)     # 地上的：連跳兩下
 
     # ---------- v1.47 坐騎餵食、騎乘小旅行 ----------
     def mount_speed(self):
@@ -11418,6 +11695,11 @@ class Pet(QWidget):
         """騎在坐騎上：坐騎後面 → 縮小的角色坐在鞍上 → 坐騎前面（蓋住腿，看起來坐在上面）"""
         m = self.mount
         p.save()
+        lift = self.mount_skill_lift()
+        if lift:                                                 # v1.50 小技能：跳高高、飛高高
+            p.translate(0, -lift)
+        if m.get("kind") == "water" and self.mount_skill_phase() is not None:
+            self.paint_splash(p, self.mount_skill_phase())       # v1.50 小技能：濺水花
         if m.get("kind") == "fly":                               # 飛行坐騎：在空中慢慢上下浮動
             p.translate(0, SIZE / 64 * 2.5 * math.sin(self.frame * 0.07))
         if m.get("kind") == "water":                             # 水上坐騎：底下有小水波
@@ -11433,6 +11715,20 @@ class Pet(QWidget):
         self.paint_character(p, oy=oy)
         p.restore()
         self.paint_mount(p, "front")
+        p.restore()
+
+    def paint_splash(self, p, u):
+        """濺水花：一圈水滴往兩邊噴起來再落下"""
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(140, 200, 245, int(230 * (1 - u))))
+        for i in range(8):
+            side = -1 if i % 2 else 1
+            k = 0.25 + 0.1 * (i // 2)
+            x = SIZE / 2 + side * SIZE * (0.15 + 0.4 * u) * (1 + 0.3 * (i // 2))
+            y = SIZE - SIZE * k * math.sin(u * math.pi) * 1.4
+            p.drawEllipse(QPointF(x, y), SIZE * 0.035, SIZE * 0.045)
         p.restore()
 
     def paint_ripples(self, p):
@@ -11942,6 +12238,9 @@ class Pet(QWidget):
                 QTimer.singleShot(2600, lambda: self.fanfare(gem_pixmap(64), text))
             else:
                 self.fanfare(gem_pixmap(64), text)
+        n_q = len([x for x in newly if x in QUESTS])
+        if n_q:
+            self.gain_xp("quest", n_q)                  # v1.50 冒險者等級
         if "bonus" in newly:
             self.give_key("quests")                     # 今天的任務全部完成 → 一把小鑰匙
         if newly and self.on_status_changed:
@@ -13145,11 +13444,77 @@ class Pet(QWidget):
         a["dishes"].setdefault(dish, []).append(len(pot))     # 記住用了幾個食材（越多效果越強）
         if dish not in a["recipes"]:
             a["recipes"].append(dish)
+        made = a.setdefault("dish_made", {})
+        before = dish_stars(made.get(dish, 0))
+        made[dish] = int(made.get(dish, 0)) + 1
         self.save_adv()
         self.codex_add(f"dish:{dish}")
         bump_daily("cook")
+        after = dish_stars(made[dish])
+        if after > before and dish not in FAILED_DISHES:          # v1.50 料理升星
+            self.speak(f"「{DISHES[dish][0]}」煮得越來越拿手，升到 {'★' * after}！效果會更久", 4)
+        self.gain_xp("cook")
         self.check_quests()
         return dish
+
+    def dish_star(self, dish):
+        return 0 if dish in FAILED_DISHES else dish_stars(self.adv.get("dish_made", {}).get(dish, 0))
+
+    def buff_minutes(self, dish, n):
+        """料理效果幾分鐘：原本最多 30 分鐘，每一星再多 25%"""
+        mins = DISHES[dish][3]
+        return round(min(30, mins * n) * (1 + DISH_STAR_BONUS * self.dish_star(dish)), 1)
+
+    # ---------- v1.50 冒險者等級 ----------
+    def adv_xp_info(self):
+        return adv_level(self.adv.get("xp", 0))
+
+    def gain_xp(self, kind, n=1):
+        """拿經驗值；升級的話舉起愛心、頭上放小煙火。回傳新的等級（沒升級回傳 None）"""
+        if kind not in ADV_XP or not adventure():
+            return None
+        before = adv_level(self.adv.get("xp", 0))[0]
+        self.adv["xp"] = int(self.adv.get("xp", 0)) + ADV_XP[kind] * n
+        self.save_adv()
+        lv = adv_level(self.adv["xp"])[0]
+        if lv <= before:
+            return None
+        self.fireworks = FIREWORK_FRAMES
+        text = f"冒險者等級升到 Lv.{lv}！\n稱號：{adv_title(lv)}"
+        if self.fan:
+            QTimer.singleShot(2600, lambda: self.fanfare(heart_pixmap(64), text))
+        else:
+            self.fanfare(heart_pixmap(64), text)
+        return lv
+
+    # ---------- v1.50 下班時間感知 ----------
+    def check_offwork(self, now=None):
+        """每天下班時間以後第一次：伸懶腰說「今天辛苦了」，報告今天專注幾輪、喝幾杯水"""
+        hour = int(S.get("offwork_hour") or 0)
+        now = now or datetime.datetime.now()
+        if not hour or now.hour < hour or self.fs_hidden or self.focusing() or self.hatch:
+            return None
+        st = load_json(STATE_FILE, {})
+        day = now.date().isoformat()
+        if st.get("offwork_day") == day:
+            return None
+        st["offwork_day"] = day
+        save_json(STATE_FILE, st)
+        rounds = st.get("focus_stats", {}).get(day, {}).get("rounds", 0)
+        w = st.get("water", {})
+        cups = w.get("cups", 0) if w.get("date") == day else 0
+        parts = []
+        if rounds:
+            parts.append(f"專注了 {rounds} 輪")
+        if cups:
+            parts.append(f"喝了 {cups} 杯水")
+        text = "今天辛苦了！" + ("今天" + "、".join(parts) + "，" if parts else "") + "要記得好好休息喔～"
+        for aid in ("stretch", "yawn", "shine", "wave"):            # 伸個懶腰（每隻角色挑自己有的動作）
+            if self.action(aid) and self.state not in ("drag", "fall", "faint") and not self.mount:
+                self.do_action(aid)
+                break
+        self.speak(text, 6)
+        return text
 
     def dish_effect_text(self, dish, n=None):
         lst = self.adv["dishes"].get(dish) or [1]
@@ -13163,7 +13528,8 @@ class Pet(QWidget):
         if eff == "hearty":
             parts.append(f"補滿愛心，再加 {max(1, n // 2):g} 顆金色愛心")
         elif eff in BUFFS:
-            parts.append(f"{BUFFS[eff]}（{BUFF_DESC[eff]}）{min(30, mins * n)} 分鐘")
+            stars = self.dish_star(dish)
+            parts.append(f"{BUFFS[eff]}（{BUFF_DESC[eff]}）{self.buff_minutes(dish, n):g} 分鐘" + (f"（{'★' * stars}）" if stars else ""))
         return "、".join(parts)
 
     def eat(self, dish):
@@ -13191,7 +13557,7 @@ class Pet(QWidget):
             a["extra"] = max(int(a["extra"]), 2 * max(1, n // 2))
             self.show_hud(4)
         elif eff in BUFFS:
-            a["buffs"][eff] = time.time() + min(30, mins * n) * 60
+            a["buffs"][eff] = time.time() + self.buff_minutes(dish, n) * 60
         self.save_adv()
         self.idle_time = 0
         fav = dish in FAVORITE_DISH.get(self.character, set())
@@ -13315,6 +13681,7 @@ class Pet(QWidget):
         text = (f"找到迷路的光芽！（第 {n} 顆）晶石 +3" + (f"\n還撿到「{INGREDIENTS[ing]}」" if ing else "")
                 + (f"\n獲得稱號「{title}」！" if title else ""))
         self.fanfare(item_pm("sprout_1", 64), text)
+        self.gain_xp("seed")
         self.check_quests()
         return n
 
@@ -13601,6 +13968,7 @@ class Pet(QWidget):
         self.save_adv()
         self.codex_add("fishing")
         self.fanfare(item_pm("ing_fish", 64), "大豐收！一次釣到 2 條河魚！" if n == 2 else "釣到了「河魚」！")
+        self.gain_xp("fish")
         self.check_quests()
         return n
 
@@ -14608,6 +14976,131 @@ class Pet(QWidget):
             q.end()
             self.draw_fx(p, fx)
 
+    def paint_trans_mosaic(self, p):
+        """像素馬賽克：角色越來越糊、變成一顆一顆大方塊，最大的時候換人，再一格一格變清楚"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["mosaic"]["switch"], TRANSITIONS["mosaic"]["end"]
+        if t < sw:
+            k = min(1.0, t / (sw - 4))
+        else:
+            k = max(0.0, 1 - (t - sw) / (end - sw - 6))
+        block = max(1, int(round(1 + 15 * k * k)))            # 1 → 16 像素一格（64 格的座標）
+        img = self.char_image()
+        if block <= 1:
+            p.drawImage(QPointF(0, -TOP), img)
+            return
+        w, h = max(1, 64 // block), max(1, 88 // block)
+        small = img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform, False)
+        p.drawImage(QRectF(0, -TOP, SIZE, SIZE + TOP), small)
+        p.restore()
+        if k > 0.6:                                           # 方塊最大的時候：四周飄出幾個小方塊
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            for i in range(6):
+                a = i * 1.05 + t * 0.1
+                r = 20 + 10 * k
+                col = (QColor(236, 96, 80), QColor(250, 214, 110), QColor(74, 170, 164))[i % 3]
+                q.fillRect(QRectF(32 + math.cos(a) * r, 58 + math.sin(a) * r * 0.7, 2, 2), col)
+            q.end()
+            self.draw_fx(p, fx)
+
+    def paint_bolt(self, q, x, alpha):
+        """一道原創的像素閃電（鋸齒狀，從上往下）"""
+        if alpha <= 0:
+            return
+        pts = [(x, 0), (x - 5, 22), (x + 2, 22), (x - 6, 46), (x + 1, 46), (x - 3, 70)]
+        for w, col in ((3, QColor(250, 214, 110, alpha)), (1, QColor(255, 255, 240, alpha))):
+            q.setPen(QPen(col, w))
+            for a, b in zip(pts, pts[1:]):
+                q.drawLine(QPointF(*a), QPointF(*b))
+
+    def paint_trans_thunder(self, p):
+        """打雷閃光：天上飄來一朵烏雲、轟隆抖兩下 → 一道閃電劈下來、整個畫面閃白 → 新角色站在原地冒小火花"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["thunder"]["switch"], TRANSITIONS["thunder"]["end"]
+        shake = (2 if t % 4 < 2 else -2) * SIZE / 64 if sw - 16 <= t < sw else 0
+        p.save()
+        p.translate(shake, 0)
+        if t < sw:
+            img = self.tint(self.char_image(), QColor(60, 60, 90), 70 * min(1.0, t / 20))   # 烏雲來了，暗一點
+            p.drawImage(QPointF(0, -TOP), img)
+        else:
+            self.paint_character(p)
+        p.restore()
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        cloud_a = int(255 * (min(1.0, t / 14) if t < sw + 10 else max(0.0, 1 - (t - sw - 10) / 24)))
+        if cloud_a > 0:                                       # 原創的烏雲（三顆灰色圓）
+            q.setPen(Qt.NoPen)
+            for dx, dy_, r in ((-10, 2, 7), (0, -2, 9), (10, 2, 7)):
+                q.setBrush(QColor(70, 74, 96, cloud_a))
+                q.drawEllipse(QPointF(32 + dx, 8 + dy_), r + 1, r * 0.8 + 1)
+                q.setBrush(QColor(120, 124, 150, cloud_a))
+                q.drawEllipse(QPointF(32 + dx - 1, 7 + dy_), r, r * 0.8)
+        if sw - 4 <= t < sw + 8:                              # 閃電劈下來
+            self.paint_bolt(q, 36, int(255 * (1 - max(0, t - sw) / 8)))
+        if sw + 2 <= t < sw + 30:                             # 新角色身邊的小火花
+            u = (t - sw - 2) / 28
+            for i in range(6):
+                a = i * math.pi / 3 + 0.4
+                self.fx_sparkle(q, 32 + math.cos(a) * (12 + 16 * u), 60 + math.sin(a) * (10 + 10 * u),
+                                2 if u < 0.5 else 1, QColor(250, 214, 110))
+        q.end()
+        self.draw_fx(p, fx)
+        if sw - 2 <= t < sw + 6:                              # 整片閃白
+            p.save()
+            p.setOpacity(0.85 * (1 - abs(t - sw - 1) / 5))
+            p.fillRect(QRectF(0, -TOP, SIZE, SIZE + TOP), QColor(255, 255, 240))
+            p.restore()
+
+    def paint_trans_ink(self, p):
+        """墨水滴：上面滴下一滴深藍墨水，落地「啪」一聲擴散成一圈圈漣漪把舊角色蓋住，
+        墨水退回成一個小點、往上收回去，站在那裡的已經是新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["ink"]["switch"], TRANSITIONS["ink"]["end"]
+        land = 20                                             # 第幾格墨水滴落地
+        if t < sw:
+            self.paint_character(p)
+        else:
+            self.paint_character(p, opacity=min(1.0, (t - sw) / 16))
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        q.setPen(Qt.NoPen)
+        ink, ink_l = QColor(44, 52, 110), QColor(90, 104, 180)
+        if t < land:                                          # 墨水滴往下掉
+            y = 2 + 82 * (t / land) ** 2
+            q.setBrush(ink)
+            q.drawEllipse(QPointF(32, y), 3, 4)
+            q.drawPolygon(QPolygonF([QPointF(30, y - 2), QPointF(34, y - 2), QPointF(32, y - 8)]))
+        elif t < sw + 4:                                      # 擴散：越來越大的墨水，把角色蓋住
+            u = min(1.0, (t - land) / (sw - land - 6))
+            r = 6 + 40 * (1 - (1 - u) ** 2)
+            q.setBrush(ink)
+            q.drawEllipse(QPointF(32, 86 - r * 0.9), r, r)
+            q.setBrush(ink_l)
+            q.drawEllipse(QPointF(28, 86 - r * 1.2), r * 0.3, r * 0.2)
+            for i in range(3):                                # 一圈一圈的漣漪
+                rr = r + 3 + i * 4
+                q.setPen(QPen(QColor(90, 104, 180, max(0, 200 - i * 60)), 1))
+                q.setBrush(Qt.NoBrush)
+                q.drawEllipse(QPointF(32, 86 - r * 0.9), rr, rr)
+                q.setPen(Qt.NoPen)
+        else:                                                 # 收回去：墨水縮小、往上飛走
+            u = min(1.0, (t - sw - 4) / (end - sw - 14))
+            r = 46 * (1 - u) ** 2
+            if r > 0.8:
+                q.setBrush(ink)
+                q.drawEllipse(QPointF(32, 86 - 46 * 0.9 * (1 - u) - 70 * u * u), r, r)
+            for i in range(4):                                # 甩出來的小墨點
+                a = i * math.pi / 2 + 0.6
+                d_ = 10 + 30 * u
+                q.setBrush(QColor(44, 52, 110, int(255 * (1 - u))))
+                q.drawEllipse(QPointF(32 + math.cos(a) * d_, 60 + math.sin(a) * d_ * 0.7), 1.5, 1.5)
+        q.end()
+        self.draw_fx(p, fx)
+
     def paint_hatch(self, p):
         t = self.hatch["t"]
         if t < 18:                                       # 舊角色淡出，蛋「啵」一聲變出來
@@ -14797,6 +15290,10 @@ def add_adventure_menu(menu, pet):
         info = QAction(f"愛心 {hearts_text(a)}　體力 {a['stamina']} 段", am)
         info.setEnabled(False)
         am.addAction(info)
+    lv, cur, need = adv_level(a.get("xp", 0))                    # v1.50 冒險者等級
+    lvl = QAction(f"冒險者等級 Lv.{lv}「{adv_title(lv)}」（經驗 {cur} / {need}）", am)
+    lvl.triggered.connect(lambda: show_dialog(AdvLevelDialog(pet)))
+    am.addAction(lvl)
     buffs = [f"{BUFFS[k]}（剩 {int((t - now) // 60) + 1} 分）" for k, t in a["buffs"].items() if t > now and k in BUFFS]
     if buffs:
         b = QAction("料理效果：" + "、".join(buffs), am)
@@ -14808,6 +15305,10 @@ def add_adventure_menu(menu, pet):
     ck = QAction(f"料理鍋（食材 {n_ing} 個、料理 {n_dish} 份）", am)
     ck.triggered.connect(lambda: show_dialog(CookDialog(pet)))
     am.addAction(ck)
+    n_star = sum(dish_stars(v) for k, v in a.get("dish_made", {}).items() if k not in FAILED_DISHES)
+    dsr = QAction(f"料理星等（煮 {DISH_STAR_EVERY} 次升一星・目前 {n_star} 顆星）", am)
+    dsr.triggered.connect(lambda: show_dialog(DishStarDialog(pet)))
+    am.addAction(dsr)
     done = pet.trial_done_today()
     tr = QAction("今日試煉（已完成，明天再來）" if done else "今日試煉（3 題日語，拿試煉徽章）", am)
     tr.setEnabled(not done)
@@ -15467,6 +15968,7 @@ def main():
         g_timer = QTimer(app)
         g_timer.timeout.connect(pet.check_gift)
         g_timer.timeout.connect(pet.check_ride_trip)               # v1.47 騎乘小旅行：每分鐘算一次騎了多久
+        g_timer.timeout.connect(pet.check_offwork)                 # v1.50 下班時間感知
         g_timer.start(60 * 1000)
         QTimer.singleShot(9000, pet.check_mount_arrival)          # 坐騎送上門：開機後一次，之後每 10 分鐘看一下（一天最多一隻）
         mt_timer = QTimer(app)

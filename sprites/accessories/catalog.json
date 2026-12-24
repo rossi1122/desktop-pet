@@ -660,5 +660,105 @@
   ],
   "added": "2026-12-24",
   "event": true
+ },
+ {
+  "id": "sailor_cap",
+  "name": "水手小帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   21
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "starfish_clip",
+  "name": "海星髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "paper_boat_hat",
+  "name": "紙船帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   21
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "dive_mask",
+  "name": "潛水面鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "anchor_pendant",
+  "name": "船錨項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "shell_necklace",
+  "name": "貝殼項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "life_ring",
+  "name": "救生圈",
+  "slot": "neck",
+  "pivot": [
+   16,
+   12
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "spyglass",
+  "name": "小望遠鏡",
+  "slot": "hand",
+  "pivot": [
+   8,
+   23
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "ship_wheel",
+  "name": "小船舵",
+  "slot": "hand",
+  "pivot": [
+   16,
+   28
+  ],
+  "added": "2026-12-25"
+ },
+ {
+  "id": "message_bottle",
+  "name": "漂流瓶",
+  "slot": "hand",
+  "pivot": [
+   16,
+   27
+  ],
+  "added": "2026-12-25"
  }
 ]

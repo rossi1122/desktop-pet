@@ -66,5 +66,39 @@
     -1
    ]
   }
+ },
+ {
+  "id": "sailboat",
+  "name": "藍白小帆船",
+  "kind": "water",
+  "seat": 50,
+  "rider_dx": -10,
+  "rider_scale": 0.62,
+  "added": "2026-12-25",
+  "arrival": "bottle_ship",
+  "arrival_name": "漂流瓶漂過來，小船從瓶子裡變出來",
+  "desc": "原木色的小船身配藍白條紋的三角帆，桅杆頂有一面小黃旗。載著你在桌面上划水，船尾留下白色浪花。",
+  "food": [
+   "fish",
+   "pineapple",
+   "honey"
+  ],
+  "ride": 14,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    1
+   ],
+   "move": [
+    0,
+    -1,
+    0,
+    1
+   ]
+  }
  }
 ]

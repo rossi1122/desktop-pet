@@ -112,6 +112,26 @@
   "mealworm_1": 0,
   "mealworm_2": 0,
   "mealworm_3": 0,
+  "stalk_0": 2,
+  "stalk_1": 3,
+  "stalk_2": 3,
+  "stalk_3": 2,
+  "moss_nap_0": 4,
+  "moss_nap_1": 4,
+  "moss_nap_2": 4,
+  "moss_nap_3": 4,
+  "wipe_mouth_0": 0,
+  "wipe_mouth_1": 0,
+  "wipe_mouth_2": 0,
+  "wipe_mouth_3": 0,
+  "log_climb_0": 0,
+  "log_climb_1": -4,
+  "log_climb_2": -6,
+  "log_climb_3": -2,
+  "moon_gaze_0": 4,
+  "moon_gaze_1": 4,
+  "moon_gaze_2": 4,
+  "moon_gaze_3": 4,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -1734,6 +1754,350 @@
     35
    ]
   },
+  "stalk_0": {
+   "hand": [
+    48,
+    45
+   ],
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    37
+   ]
+  },
+  "stalk_1": {
+   "hand": [
+    48,
+    46
+   ],
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "stalk_2": {
+   "hand": [
+    48,
+    46
+   ],
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "stalk_3": {
+   "hand": [
+    48,
+    45
+   ],
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    37
+   ]
+  },
+  "moss_nap_0": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "moss_nap_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "moss_nap_2": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "moss_nap_3": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "wipe_mouth_0": {
+   "hand": [
+    35,
+    25
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "wipe_mouth_1": {
+   "hand": [
+    37,
+    30
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "wipe_mouth_2": {
+   "hand": [
+    35,
+    25
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "wipe_mouth_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "log_climb_0": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "log_climb_1": {
+   "hand": [
+    47,
+    42
+   ],
+   "head": [
+    32,
+    5
+   ],
+   "eyes": [
+    32,
+    15
+   ],
+   "neck": [
+    32,
+    31
+   ]
+  },
+  "log_climb_2": {
+   "hand": [
+    47,
+    40
+   ],
+   "head": [
+    32,
+    3
+   ],
+   "eyes": [
+    32,
+    13
+   ],
+   "neck": [
+    32,
+    29
+   ]
+  },
+  "log_climb_3": {
+   "hand": [
+    48,
+    41
+   ],
+   "head": [
+    32,
+    7
+   ],
+   "eyes": [
+    32,
+    17
+   ],
+   "neck": [
+    32,
+    33
+   ]
+  },
+  "moon_gaze_0": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "moon_gaze_1": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "moon_gaze_2": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "moon_gaze_3": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -2584,6 +2948,44 @@
    "once": true
   },
   {
+   "id": "stalk",
+   "label": "狩獵前壓低身體、尾巴尖抖抖",
+   "frames": 4,
+   "hold": 4,
+   "once": false,
+   "secs": 3
+  },
+  {
+   "id": "moss_nap",
+   "label": "窩在苔蘚上睡覺（白天）",
+   "frames": 4,
+   "hold": 18,
+   "once": false,
+   "secs": 10
+  },
+  {
+   "id": "wipe_mouth",
+   "label": "用前腳擦擦嘴巴",
+   "frames": 4,
+   "hold": 10,
+   "once": true
+  },
+  {
+   "id": "log_climb",
+   "label": "慢慢爬上小木頭再爬下來",
+   "frames": 4,
+   "hold": 16,
+   "once": true
+  },
+  {
+   "id": "moon_gaze",
+   "label": "晚上坐著看月亮",
+   "frames": 4,
+   "hold": 18,
+   "once": false,
+   "secs": 8
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -2713,6 +3115,7 @@
    23,
    5
   ],
+  "wipe_mouth_1": null,
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,

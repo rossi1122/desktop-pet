@@ -1663,6 +1663,222 @@
    "pos": "な形容詞",
    "example": "この店はとても有名です。",
    "example_zh": "這家店非常有名。"
+  },
+  {
+   "level": "N5",
+   "word": "船",
+   "reading": "ふね",
+   "meaning": "船",
+   "pos": "名詞",
+   "example": "大きい船が港に着きました。",
+   "example_zh": "大船抵達了港口。"
+  },
+  {
+   "level": "N5",
+   "word": "池",
+   "reading": "いけ",
+   "meaning": "池塘",
+   "pos": "名詞",
+   "example": "公園の池に魚がいます。",
+   "example_zh": "公園的池塘裡有魚。"
+  },
+  {
+   "level": "N5",
+   "word": "箱",
+   "reading": "はこ",
+   "meaning": "箱子",
+   "pos": "名詞",
+   "example": "猫は箱の中で寝ています。",
+   "example_zh": "貓在箱子裡睡覺。"
+  },
+  {
+   "level": "N5",
+   "word": "服",
+   "reading": "ふく",
+   "meaning": "衣服",
+   "pos": "名詞",
+   "example": "新しい服を買いました。",
+   "example_zh": "買了新衣服。"
+  },
+  {
+   "level": "N5",
+   "word": "庭",
+   "reading": "にわ",
+   "meaning": "庭院",
+   "pos": "名詞",
+   "example": "庭に花がたくさん咲いています。",
+   "example_zh": "庭院裡開了很多花。"
+  },
+  {
+   "level": "N5",
+   "word": "玄関",
+   "reading": "げんかん",
+   "meaning": "玄關",
+   "pos": "名詞",
+   "example": "靴は玄関で脱いでください。",
+   "example_zh": "請在玄關脫鞋。"
+  },
+  {
+   "level": "N5",
+   "word": "台所",
+   "reading": "だいどころ",
+   "meaning": "廚房",
+   "pos": "名詞",
+   "example": "母は台所で料理をしています。",
+   "example_zh": "媽媽在廚房做菜。"
+  },
+  {
+   "level": "N5",
+   "word": "お風呂",
+   "reading": "おふろ",
+   "meaning": "浴缸；洗澡",
+   "pos": "名詞",
+   "example": "毎晩お風呂に入ります。",
+   "example_zh": "每天晚上泡澡。"
+  },
+  {
+   "level": "N5",
+   "word": "階段",
+   "reading": "かいだん",
+   "meaning": "樓梯",
+   "pos": "名詞",
+   "example": "階段をゆっくり上ります。",
+   "example_zh": "慢慢地爬樓梯。"
+  },
+  {
+   "level": "N5",
+   "word": "公園",
+   "reading": "こうえん",
+   "meaning": "公園",
+   "pos": "名詞",
+   "example": "日曜日に公園を散歩します。",
+   "example_zh": "星期天在公園散步。"
+  },
+  {
+   "level": "N5",
+   "word": "郵便局",
+   "reading": "ゆうびんきょく",
+   "meaning": "郵局",
+   "pos": "名詞",
+   "example": "郵便局で切手を買います。",
+   "example_zh": "在郵局買郵票。"
+  },
+  {
+   "level": "N5",
+   "word": "交番",
+   "reading": "こうばん",
+   "meaning": "派出所",
+   "pos": "名詞",
+   "example": "道がわからない時は交番で聞きます。",
+   "example_zh": "不知道路的時候到派出所問。"
+  },
+  {
+   "level": "N5",
+   "word": "乗る",
+   "reading": "のる",
+   "meaning": "搭乘；騎",
+   "pos": "動詞",
+   "example": "毎朝バスに乗ります。",
+   "example_zh": "每天早上搭公車。"
+  },
+  {
+   "level": "N5",
+   "word": "降りる",
+   "reading": "おりる",
+   "meaning": "下（車）",
+   "pos": "動詞",
+   "example": "次の駅で電車を降ります。",
+   "example_zh": "在下一站下電車。"
+  },
+  {
+   "level": "N5",
+   "word": "渡る",
+   "reading": "わたる",
+   "meaning": "渡過；過（馬路）",
+   "pos": "動詞",
+   "example": "橋を渡ると駅があります。",
+   "example_zh": "過了橋就有車站。"
+  },
+  {
+   "level": "N5",
+   "word": "曲がる",
+   "reading": "まがる",
+   "meaning": "轉彎",
+   "pos": "動詞",
+   "example": "二つ目の角を右に曲がってください。",
+   "example_zh": "請在第二個轉角右轉。"
+  },
+  {
+   "level": "N5",
+   "word": "止まる",
+   "reading": "とまる",
+   "meaning": "停下",
+   "pos": "動詞",
+   "example": "赤信号で車が止まりました。",
+   "example_zh": "紅燈時車子停了下來。"
+  },
+  {
+   "level": "N5",
+   "word": "着く",
+   "reading": "つく",
+   "meaning": "抵達",
+   "pos": "動詞",
+   "example": "九時に学校に着きます。",
+   "example_zh": "九點抵達學校。"
+  },
+  {
+   "level": "N5",
+   "word": "出かける",
+   "reading": "でかける",
+   "meaning": "出門",
+   "pos": "動詞",
+   "example": "週末は家族と出かけます。",
+   "example_zh": "週末和家人出門。"
+  },
+  {
+   "level": "N5",
+   "word": "入る",
+   "reading": "はいる",
+   "meaning": "進入",
+   "pos": "動詞",
+   "example": "どうぞ部屋に入ってください。",
+   "example_zh": "請進房間。"
+  },
+  {
+   "level": "N5",
+   "word": "出る",
+   "reading": "でる",
+   "meaning": "出去；離開",
+   "pos": "動詞",
+   "example": "八時に家を出ます。",
+   "example_zh": "八點出門。"
+  },
+  {
+   "level": "N5",
+   "word": "呼ぶ",
+   "reading": "よぶ",
+   "meaning": "叫；呼喚",
+   "pos": "動詞",
+   "example": "名前を呼ばれたら返事をしてください。",
+   "example_zh": "被叫到名字時請回答。"
+  },
+  {
+   "level": "N5",
+   "word": "暗い",
+   "reading": "くらい",
+   "meaning": "暗的",
+   "pos": "い形容詞",
+   "example": "夜の道は暗いです。",
+   "example_zh": "晚上的路很暗。"
+  },
+  {
+   "level": "N5",
+   "word": "明るい",
+   "reading": "あかるい",
+   "meaning": "明亮的",
+   "pos": "い形容詞",
+   "example": "この部屋はとても明るいです。",
+   "example_zh": "這個房間非常明亮。"
   }
  ]
 }

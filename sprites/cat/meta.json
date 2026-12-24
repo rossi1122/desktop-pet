@@ -116,6 +116,26 @@
   "curtain_1": 0,
   "curtain_2": 0,
   "curtain_3": 0,
+  "feather_0": 0,
+  "feather_1": 0,
+  "feather_2": 0,
+  "feather_3": 1,
+  "tail_wrap_0": 4,
+  "tail_wrap_1": 4,
+  "tail_wrap_2": 4,
+  "tail_wrap_3": 4,
+  "yarn_paw_0": 0,
+  "yarn_paw_1": -1,
+  "yarn_paw_2": 0,
+  "yarn_paw_3": 0,
+  "blep_0": 0,
+  "blep_1": 0,
+  "blep_2": 0,
+  "blep_3": 0,
+  "push_cup_0": 0,
+  "push_cup_1": 0,
+  "push_cup_2": 0,
+  "push_cup_3": 0,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -1758,6 +1778,366 @@
   "curtain_1": {},
   "curtain_2": {},
   "curtain_3": {},
+  "feather_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "feather_1": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "feather_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "feather_3": {
+   "hand": [
+    47,
+    47
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "tail_wrap_0": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "tail_wrap_1": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "tail_wrap_2": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "tail_wrap_3": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "yarn_paw_0": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "yarn_paw_1": {
+   "hand": [
+    51,
+    22
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "yarn_paw_2": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "yarn_paw_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "blep_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "blep_1": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "blep_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "blep_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "push_cup_0": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "push_cup_1": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "push_cup_2": {
+   "hand": [
+    51,
+    23
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "push_cup_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -2614,6 +2994,44 @@
    "hold": 16,
    "once": false,
    "secs": 7
+  },
+  {
+   "id": "feather",
+   "label": "盯著飄下來的羽毛",
+   "frames": 4,
+   "hold": 12,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "tail_wrap",
+   "label": "坐好用尾巴圍住前腳",
+   "frames": 4,
+   "hold": 18,
+   "once": false,
+   "secs": 8
+  },
+  {
+   "id": "yarn_paw",
+   "label": "伸爪子勾毛線球",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 4
+  },
+  {
+   "id": "blep",
+   "label": "舔毛到一半舌頭忘了收",
+   "frames": 4,
+   "hold": 16,
+   "once": true
+  },
+  {
+   "id": "push_cup",
+   "label": "把桌上的小杯子推下去",
+   "frames": 4,
+   "hold": 14,
+   "once": true
   },
   {
    "id": "chair",
