@@ -3236,14 +3236,14 @@ def tree_ok37(n):
 
 check(all(tree_ok37(n) for n in md37["trees"]), "模型檔裡的樹壞掉了")
 x37 = [[round(((i * 37 + k * 11 + i * k * 5) % 347) / 100 - 1.73, 2) for k in range(N37)] for i in range(12)]
-GOLD37 = [-0.041937, -0.039527, -0.031531, -0.010867, -0.00752, 0.00657, 0.043055, -0.022275, -0.013016, 0.026154, -0.043645, -0.018123]
+GOLD37 = [-0.037654, -0.041734, -0.023646, -0.003384, -0.015127, -0.003639, 0.050755, -0.012176, -0.0197, 0.025131, -0.054515, -0.022267]
 s37 = [hf.tree_score(md37["trees"], x) for x in x37]
 check(max(abs(a - b) for a, b in zip(s37, GOLD37)) < 2e-5, f"純 Python 算的分數要跟訓練工具（LightGBM）自己算的一樣：{[round(a - b, 6) for a, b in zip(s37, GOLD37)]}")
 base37 = sum(n[2] for n in md37["trees"])
 check(all(abs(base37 + sum(hf.tree_why(md37["trees"], x)) - s) < 1e-9 for x, s in zip(x37, s37)), "每個線索加減的分數加起來要等於總分")
 check(all([len(w) for w, _ in n] == [32, 16, 1] and all(len(b) == len(w) and all(len(q) == size and all(isinstance(v, float) for v in q) for q in w) for (w, b), size in zip(n, (N37, 32, 16)))
           for n in md37["nets"]) and md37["nets"][0] != md37["nets"][1], "模型檔裡的神經網路壞掉了（35 → 32 → 16 → 1）")
-GOLD44 = [-1.512455, -0.081399, 0.404687, -0.032212, -0.073323, -2.367303, 0.387131, 0.012551, -0.22529, 0.727268, -0.761901, -0.297906]
+GOLD44 = [-0.646884, -0.253701, 0.308725, 0.069008, 0.189075, -2.131849, 0.323679, 0.52487, -0.299159, 0.848797, -0.820051, -0.420166]
 s44 = [sum(hf.net_score(n, x) for n in md37["nets"]) for x in x37]
 check(max(abs(a - b) for a, b in zip(s44, GOLD44)) < 2e-5 and len(GOLD44) == 12, f"純 Python 算的神經網路分數要跟訓練工具（numpy）算的一樣：{[round(a, 6) for a in s44]}")
 zero44 = sum(hf.net_score(n, [0.0] * N37) for n in md37["nets"])
@@ -3952,6 +3952,20 @@ check(hX.brain["v"] == 8 and hX.champ() == "firm" and hX.brain["hist"] == bV["hi
 evX = run37(2027, 5, 3, 9, 50, h=hX)
 check(types37(evX) == ["upgrade"] and len(fake37b.calls) >= 14 and all("C04003" in u or "BWIBBU" in u for u in fake37b.calls) and len(set(fake37b.calls)) == len(fake37b.calls)
       and hX.brain["done"] == "20270430" and hX.order("20270430") == hC.order("20270430"), f"從 v1.47 升級：只要補抓公司成績就能排出新的名次：{types37(evX)} {len(fake37b.calls)}")
+# 從 v1.48 升級（格式一樣，只是模型檔換成用完整名單訓練的，製作日期不同）：什麼都不用重抓，馬上用新模型重新排名次；錢、股票、換過的紀錄留著
+dirZ = tmp37("z48")
+_sh37.copytree(hC.dir, dirZ, dirs_exist_ok=True)
+bZ = json.loads((dirZ / "brain.json").read_text(encoding="utf-8"))
+check(bZ["made"] == hf.model_data()["made"] != "20261222" and hf.HouseFund(dirZ).brain["done"] == bZ["done"], "模型沒有換就不要重算；新模型的製作日期要跟 v1.48 的（20261222）不一樣，寵物才知道換了")
+bZ.update(made="20261222", hist=bV["hist"])
+(dirZ / "brain.json").write_text(json.dumps(bZ), encoding="utf-8")
+fake37b.calls.clear()
+hZ = hf.HouseFund(dirZ)
+check(hZ.brain["made"] == hf.model_data()["made"] and hZ.brain["done"] == "" and hZ.champ() == "firm" and hZ.brain["hist"] == bV["hist"] and hZ.state["cash"] == hC.state["cash"] and hZ.state["pos"] == hC.state["pos"],
+      "從 v1.48 升級：錢和手上的股票不能動，模型的記憶重新開始")
+evZ = run37(2027, 5, 3, 9, 50, h=hZ)
+check(types37(evZ) == ["upgrade"] and not fake37b.calls and hZ.brain["done"] == "20270430" and hZ.order("20270430") == hC.order("20270430") and types37(run37(2027, 5, 3, 9, 51, h=hZ)) == [],
+      f"從 v1.48 升級：不用重抓資料，馬上排出新的名次，只說一次：{types37(evZ)} {len(fake37b.calls)}")
 # 營收晚公布、檔案打不開、月底的本益比表抓不到：試 3 次就先用舊的（不能卡住），之後 6 小時再問一次；公布以後補上
 hY = hf.HouseFund(tmp37("y47"), lambda: dict(hf.DEFAULT_CFG))
 _sh37.copytree(hX.dir, hY.dir, dirs_exist_ok=True)
@@ -4254,7 +4268,7 @@ t_, fv = (txt37(pc37[0]) if pc37 else ""), buy37["fav"]
 check(pc37 and buy37["pos"]["code"] in t_ and buy37["pos"]["name"] in t_ and "為什麼選它" in t_ and f"模型排第 {fv['rank']} 名" in t_ and "每一次都可能賠" in t_
       and all(d.html.escape(x) in t_ for x in fv["reasons"]) and buy37["plan"] in t_ and "其他候選" in t_ and buy37["top"][1]["code"] in t_ and "不是投資建議" in t_
       and ("扣分的地方" in t_) == bool(fv["minus"]), f"紙飛機攤開要變成選股卡（代號、名稱、名次、原因、之後怎麼賣、其他候選）：{t_}")
-check(f"模型沒學過的 2006～2014 年是 {new37['ranks']['20']['avg'][0] * 100:+.1f}%、{new37['ranks']['20']['win'][0] * 100:.0f}%" in t_ and "過去十年" in t_
+check(f"模型沒學過的 2006～2014 年{'只有' if new37['ranks']['20']['avg'][0] < ev37['ranks']['20']['avg'][0] else '是'} {new37['ranks']['20']['avg'][0] * 100:+.1f}%、{new37['ranks']['20']['win'][0] * 100:.0f}%" in t_ and "過去十年" in t_
       and "年只有 +1.0%、50%" in d.gain_text({"gain": 0.02, "win": 0.6, "gain0": 0.01, "win0": 0.5}), f"選股卡要老實寫沒學過的年份是多少（比十年歷史差才說「只有」）：{t_}")
 close37(*pc37)
 check(not pet.house_ui and not pet.house_q, "卡片都關掉後佇列要清空")
@@ -4304,8 +4318,8 @@ close37(*sc37)
 mc37 = find37(d.ModelCard)
 check(mc37 and all(m["name"] in txt37(mc37[0]) for m in hf.MODELS) and "多 1.9 分" in txt37(mc37[0]), "換學法要跳卡片，列出每一種的準度")
 close37()
-pet.on_house_events([{"type": "upgrade", "made": "20261222"}])
-check("換新模型" in pet.bubble.text and "公司成績" in pet.bubble.text and "都留著" in pet.bubble.text and pet.bubble.on_click, "換新模型要說一聲（點了打開模型比較）")
+pet.on_house_events([{"type": "upgrade", "made": "20261224"}])
+check("換新模型" in pet.bubble.text and "後來下市的公司" in pet.bubble.text and "都留著" in pet.bubble.text and pet.bubble.on_click, "換新模型要說一聲（點了打開模型比較）")
 pet.bubble.on_click()
 check(find37(d.ModelDialog), "點升級的泡泡要打開模型比較")
 close37()
@@ -4328,7 +4342,7 @@ for cls37 in (d.HouseDialog, d.ReportDialog, d.ClueDialog, d.StrategyDialog, d.M
     if cls37 is d.ModelDialog:
         check(t_.count(f"它沒學過的 2006～2014 年：準度 {new37['ic'] * 100:.1f} 分") == 1, f"現在用的學法要寫沒學過的年份準不準：{t_}")
     if cls37 is d.StrategyDialog:
-        check(t_.count("<br>模型沒學過的 2006～2014 年：每個月") == 7 and "十年歷史偏樂觀" in t_ and f"每個月只有 {new37['strategies']['rank30'] * 100:+.1f}%（十年歷史 {ev37['strategies']['rank30']['month'] * 100:+.1f}%）" in t_ and "跌掉大約 69%" in t_, f"7 種賣法都要寫沒學過的年份賺多少：{t_}")
+        check(t_.count("<br>模型沒學過的 2006～2014 年：每個月") == 7 and "十年歷史偏樂觀" in t_ and f"每個月只有 {new37['strategies']['rank30'] * 100:+.1f}%（十年歷史 {ev37['strategies']['rank30']['month'] * 100:+.1f}%）" in t_ and "跌掉大約 71%" in t_, f"7 種賣法都要寫沒學過的年份賺多少：{t_}")
         check("★現在用" in t_ and "以後不一定一樣" in t_ and "大盤每個月" in t_ and "不算股息" in t_ and all(html_ in t_ for html_ in ("前 15% 才續抱", "抱 60 天", "賠超過")), "賣法比較要標出現在用哪一個、寫清楚是模擬的")
     if cls37 is d.ClueDialog:
         check(all(f[1] in t_ for f in hf.FEATURES + hf.FIRM) and all(f[1] in t_ for f in hf.FAMILIES + hf.FIRM_FAMILIES) and "越小越加分" in t_ and "300 棵" in t_ and "2 個小型神經網路" in t_ and "「合議＋公司成績」" in t_
@@ -4786,6 +4800,37 @@ with _cl37.redirect_stdout(_io.StringIO()):
 hf.HTTP, hf.SLEEP = _real_http37, _real_sleep37
 check(codes37 == ["1234", "2330", "6789"] and asks37[:4] == ["20151210", "20151210", "20161210", "20161209"] and naps37[:4] == [5, 10, 5, 5]
       and len(asks37) == d.datetime.date.today().year - 2015 + 3, f"每年挑一天的股票清單：被擋要等一下再試、放假往前一天、下市的也要有、不要 ETF：{codes37} {asks37[:5]} {naps37[:5]}")
+# 訓練工具：把「包含已經下市公司」的完整股價（還原價＋成交金額）換回當時真正的股價，只留真的在上市名單裡的日子，更新的日子接上 Yahoo
+real49 = [round(60 + 0.1 * (i % 7), 1) for i in range(20)] + [round(55 + 0.1 * (i % 7), 1) for i in range(20)]       # 第 20 天除息 5 元（以前的還原價都要縮小）
+adj49 = lambda i, x: x * (55 / 60) if i < 20 else x
+rows49 = [[adj49(i, x), adj49(i, x + 0.3), adj49(i, x - 0.3), adj49(i, x), 1000 + i, (1000 + i) * (x + 0.1)] for i, x in enumerate(real49)]
+got49 = tool37.true_prices(rows49)
+check(max(abs(g[3] / x - 1) for g, x in zip(got49, real49)) < 0.006 and max(abs(g[1] / (x + 0.3) - 1) for g, x in zip(got49, real49)) < 0.006 and [g[4] for g in got49] == [r[4] for r in rows49] and [g[5] for g in got49] == [r[3] for r in rows49],
+      f"還原價要換回當時真正的股價（除息前後的倍數不一樣）：{[g[3] for g in got49]}")
+check([tool37.near_tick(x) for x in (9.987, 33.33, 77.77, 123.4, 777.7, 2123)] == [9.99, 33.35, 77.8, 123.5, 778, 2125], "真正的股價要剛好在跳動單位上")
+import gzip as _gz49, types as _ty49
+day49 = [f"2026{m:02d}{x:02d}" for m in (3, 4) for x in range(1, 21)]
+dir49 = tmp37("full49")
+(dir49 / "firm").mkdir(parents=True, exist_ok=True)
+gz49 = lambda path, x: path.write_bytes(_gz49.compress(json.dumps(x).encode()))
+for ym49 in ("20260227", "20260331", "20260430"):
+    gz49(dir49 / "firm" / f"val_{ym49}.json.gz", {"1111": [0, 0, 0], "4444": [0, 0, 0], **({"2222": [0, 0, 0]} if ym49 < "20260401" else {})})
+yahoo49 = lambda k: {**{x: [v, v, v, v, 9, v * 2] for x, v in zip(day49[30:], [k * r for r in real49[30:]])}, "20260504": [56 * k, 56 * k, 56 * k, 56 * k, 9, 112 * k]}
+gz49(dir49 / "1111.json.gz", yahoo49(1)); gz49(dir49 / "4444.json.gz", yahoo49(20))
+sql49 = []
+_old49 = sys.modules.get("duckdb")
+sys.modules["duckdb"] = _ty49.SimpleNamespace(sql=lambda q: (sql49.append(q), _ty49.SimpleNamespace(fetchall=lambda: [(c, x, *r) for c in ("1111", "2222", "3333", "4444", "9103") for x, r in zip(day49, rows49)]))[1])
+try:
+    with _cl37.redirect_stdout(_io.StringIO()) as say49:
+        tool37.full(dir49, "x/daily.parquet")
+finally:
+    sys.modules.pop("duckdb") if _old49 is None else sys.modules.__setitem__("duckdb", _old49)
+got49 = {x.name[:4]: json.loads(_gz49.decompress(x.read_bytes())) for x in dir49.glob("*.json.gz")}
+check(set(got49) == {"1111", "2222", "4444", "9103"} and "x/daily.parquet" in sql49[0] and "補上 2 支" in say49.getvalue(), f"只補那時候真的上市的公司（3333 不在名單），存託憑證（91 開頭）也要：{set(got49)} {say49.getvalue()}")
+check(set(got49["2222"]) == set(day49) and max(got49["1111"]) == "20260504" and len(got49["1111"]) == 41 and abs(got49["1111"]["20260504"][5] / 56 - 1) < 1e-9 and got49["1111"]["20260504"][3] == 56,
+      f"完整股價以後的日子要接上 Yahoo（還原價換算成同一把尺）：{got49['1111'].get('20260504')}")
+check(max(got49["4444"]) == day49[-1], "接的那天股價差太多（Yahoo 後來的分割換算錯了）就不要接")
+_sh37.rmtree(dir49, ignore_errors=True)
 with _cl37.redirect_stdout(_io.StringIO()) as say37:
     tool37.compare(md37, md37)
 check(all(m["name"] in say37.getvalue() for m in hf.MODELS) and all(s["name"] in say37.getvalue() for s in hf.STRATEGIES), "新舊模型要並排比")
@@ -6190,7 +6235,7 @@ check(act41.text() == "美股保險：關著", f"選單要看得到美股保險�
 act41.trigger(); app.processEvents()
 dg41 = next(w for w in d._OPEN_WINDOWS if isinstance(w, d.InsureDialog))
 ex41, t_ = hf.us_exam(), txt37(dg41)
-check(all(x in t_ for x in ("規則", "最近 200 天的平均", "手上的股票照原本的賣法", "同時抱 2 支", "2006～2014 年", "2.92 倍", "不到 1% 會賠錢", "2.20 倍", "0% 會賠錢", "3.47 倍", "3.08 倍", "2008 年", "-37% 變成 -2%", "2009 年", "+127% 變成 +18%",
+check(all(x in t_ for x in ("規則", "最近 200 天的平均", "手上的股票照原本的賣法", "同時抱 2 支", "2006～2014 年", "2.22 倍", "4% 會賠錢", "2.01 倍", "2% 會賠錢", "3.34 倍", "3.17 倍", "0% 會賠錢", "2008 年", "-45% 變成 +15%", "2009 年", "+115% 變成 +23%",
                               "沒有通過事先寫好的標準", "不是投資建議")) and not dg41.on.isChecked() and dg41.status.text() == "現在：關著" and "Yahoo Finance（S&P 500）" not in t_,
       f"美股保險的視窗要老實寫好處和壞處：{t_}")
 chk41 = []

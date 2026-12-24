@@ -7825,7 +7825,7 @@ class ClueDialog(MovableCard):
         lay.addWidget(FitScroll(box, 0.55))
         md = house_fund.model_data()
         lay.addWidget(house_label((
-            f"這是「{model_name(house_fund.DEFAULT_MODEL)}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票），"
+            f"這是「{model_name(house_fund.DEFAULT_MODEL)}」學到的：{md['rows']:,} 筆真實股價（{md['first'][:4]}～{md['upto'][:4]} 年、{md['stocks']:,} 支上市股票，包含後來下市的），"
             f"{len(md['trees'])} 棵小決策樹（老師傅）和 {len(md['nets'])} 個小型神經網路各打一半分數，再加上公司成績（營收、便不便宜，直接照名次加分）。"
             "佔幾 % = 打分數的時候這個線索影響多少。<br>"
             "每個線索先換成「當天在所有股票裡排第幾」，模型會把好幾個線索合起來看，所以「越大越加分」只是大方向。<br>"
@@ -10322,7 +10322,7 @@ class Pet(QWidget):
             elif t == "closed":
                 self.speak("今天股市休市，買房基金也休息一天～", 8)
             elif t == "upgrade":
-                self.speak("買房基金換新模型了：挑股票的時候也會看公司成績（每月營收、便不便宜）。錢和手上的股票都留著\n點我看", 20,
+                self.speak("買房基金換新模型了：這次連後來下市的公司也學過，不會只看活到今天的公司。錢和手上的股票都留著\n點我看", 20,
                            on_click=lambda: show_dialog(ModelDialog(self)))
             elif t == "restart":
                 self.speak(("買房基金換成新玩法（寵物自己決定什麼時候賣），進度歸零，從 1,000 元重新開始！"

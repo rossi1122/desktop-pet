@@ -2,7 +2,9 @@
 
     pip install numpy lightgbm
     python tools/train_house_model.py download 資料夾              從 Yahoo Finance 抓 2013 年底到今天的每日股價（大約 1,100 支、20 分鐘），
-                                                              再從證交所抓公司成績（每月營收、月底的本益比表，大約 260 個檔、30 分鐘）；抓過的會跳過，要最新的就換一個新資料夾
+                                                              再從證交所抓公司成績（每月營收、月底的本益比表，大約 290 個檔、30 分鐘）；抓過的會跳過，要最新的就換一個新資料夾
+    python tools/train_house_model.py full 資料夾 daily.parquet     補上已經下市的公司（Yahoo 沒有）：先自己下載 https://huggingface.co/datasets/ediblepesto/stock_tw 的 daily.parquet
+                                                              （MIT 授權，要另外 pip install duckdb）。沒有這一步也可以訓練，但是模型只看過活到今天的公司
     python tools/train_house_model.py train 資料夾 新模型.json       檢驗（走一步學一步）＋用全部資料訓練，最後跟現在的 house_model.json 比
 
 做法和理由寫在 docs/HOUSE_FUND_RESEARCH.md。
@@ -30,6 +32,7 @@ FIRST = 2015                       # 從哪一年開始學
 DATA_FROM = "20131201"             # 股價從哪一天開始抓：「過去一年的走勢」要往前看 13 個月底
 EVAL_FROM = "20170101"             # 從哪一天開始檢驗（前兩年只拿來學）
 FIRM_FROM = "201510"               # 公司成績從哪個月開始抓：不用訓練、只有檢驗的時候用，營收要往前看 12 個月
+LIST_FROM = "201312"               # 本益比表從哪個月開始抓：也拿來當「那個月有哪些上市公司」的名單
 TARGET_HS = (10, 20, 40, 60)       # 樹學的答案：抱這幾種天數的漲跌排名，平均起來
 EVERY = 500                        # 檢驗的時候每幾個交易日重新訓練一次（只用那天以前就知道的答案）
 SEEDS = (1, 2)                     # 樹和神經網路各練兩次（亂數不同），分數加起來
@@ -143,9 +146,72 @@ def download_firm(folder):
         if FIRM_FROM <= ym <= new and not path.exists():
             path.write_bytes(gzip.compress(json.dumps(hf.parse_revenue(twse(hf.REV_URL.format(ym=ym), hf.HTTP_FILE))[1]).encode(), 5))
         path = folder / f"val_{last[ym]}.json.gz"
-        if FIRM_FROM <= ym and not path.exists():
+        if LIST_FROM <= ym and not path.exists():
             path.write_bytes(gzip.compress(json.dumps(hf.parse_value(twse(hf.VAL_URLS[0].format(date=last[ym])))).encode(), 5))
     log(f"公司成績 {len(list(folder.glob('*.json.gz')))} 份")
+
+
+def near_tick(price):
+    """最近的一個跳動單位（10 元以下 0.01、50 元以下 0.05、100 元以下 0.1、500 元以下 0.5、1,000 元以下 1、以上 5）"""
+    step = next((t for top, t in ((10, 0.01), (50, 0.05), (100, 0.1), (500, 0.5), (1000, 1)) if price < top), 5)
+    return round(round(price / step) * step, 2)
+
+
+def true_prices(days):
+    """[[還原以後的開, 高, 低, 收, 成交股數, 成交金額]…]（照日期）→ [[當時真正的開, 高, 低, 收, 股數, 還原收盤價]…]。
+    當時真正的均價 = 金額 ÷ 股數，一定在當天的高低之間 → 「真正 ÷ 還原」的倍數有一個範圍；配息、配股才會變，所以把每一天的範圍疊起來，連續 3 天對不上就是新的一段"""
+    span, cuts, lo, hi, off, i = [], [], 0.0, math.inf, 0, 0
+    for o, h, w, c, v, m in days:
+        span.append((m / v / max(h, o, c) * 0.998, m / v / min(w, o, c) * 1.002))
+    while i < len(span):
+        a, b = max(lo, span[i][0]), min(hi, span[i][1])
+        if a <= b:
+            lo, hi, off = a, b, 0
+        else:
+            off += 1
+            if off == 3:
+                cuts.append((i - 2, (lo + hi) / 2))
+                lo, hi, off, i = 0.0, math.inf, 0, i - 3
+        i += 1
+    cuts.append((len(span), (lo + hi) / 2))
+    out, start = [], 0
+    for end, f in cuts:
+        for o, h, w, c, v, _ in days[start:end]:
+            out.append([near_tick(x * f) for x in (o, max(h, o, c), min(w, o, c), c)] + [v, c])
+        start = end
+    return out
+
+
+def full(folder, parquet):
+    """用「包含已經下市公司」的完整股價換掉資料夾裡的股價。只留那個月真的在上市名單（證交所的本益比表）裡的日子；比完整股價更新的日子接上原本的 Yahoo"""
+    import duckdb
+    folder, lists = Path(folder), {}
+    for p in sorted((folder / "firm").glob("val_*.json.gz")):                      # 那個月底的名單，這個月和下個月都算（月中下市的才不會漏掉最後幾天）
+        codes, ym = set(json.loads(gzip.decompress(p.read_bytes()))), p.name[4:10]
+        for m in (ym, hf.months_before(ym + "01", -1)):
+            lists[m] = lists.get(m, set()) | codes
+    if not lists:
+        raise SystemExit("還沒有上市名單（資料夾/firm/val_…），先跑一次 download")
+    rows = duckdb.sql(f"""select stock_id, strftime(date, '%Y%m%d'), open, high, low, close, trading_volume, trading_money from read_parquet('{Path(parquet).as_posix()}')
+        where length(stock_id) = 4 and stock_id >= '1' and least(open, high, low, close, trading_volume, trading_money) > 0 and date >= '{DATA_FROM[:4]}-{DATA_FROM[4:6]}-{DATA_FROM[6:]}'
+        order by 1, 2""").fetchall()
+    stocks, count = {}, dict(new=0, old=0)
+    for code, day, *x in rows:
+        stocks.setdefault(code, []).append((day, x))
+    end = max(d[-1][0] for d in stocks.values())
+    for code, d in stocks.items():
+        good = {day: r for (day, _), r in zip(d, true_prices([x for _, x in d])) if code in lists.get(day[:6], ()) or code.startswith("91")}      # 91 開頭 = 存託憑證，不在本益比表裡
+        path = folder / f"{code}.json.gz"
+        yahoo = json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {}
+        same = [day for day in yahoo if day in good]
+        if len(good) < 30:
+            continue
+        if same and abs(good[max(same)][3] / yahoo[max(same)][3] - 1) < 0.02:     # 差太多 = Yahoo 後來的分割換算錯了，不要接
+            k = good[max(same)][5] / yahoo[max(same)][5]
+            good.update({day: r[:5] + [r[5] * k] for day, r in yahoo.items() if day > end})
+        path.write_bytes(gzip.compress(json.dumps(good).encode(), 5))
+        count["old" if yahoo else "new"] += 1
+    log(f"完整股價到 {end}：換掉 {count['old']} 支、補上 {count['new']} 支已經下市的")
 
 
 # ---------------- 整理資料 ----------------
@@ -601,7 +667,7 @@ def train(folder, out):
     for key, hl in hf.LEARNERS.items():
         A, b = ridge(0.5 ** ((last - G["at_day"]) / hl), everything)
         lin[key] = dict(A=[float(f"{x:.7g}") for x in A[tri]], b=[float(f"{x:.7g}") for x in b])
-    js = dict(v=hf.MODEL_V, made=G["dates"][-1], first=G["dates"][G["day"].min()], upto=G["dates"][-1], last_buy=G["dates"][G["day"][rows].max()], rows=len(rows),
+    js = dict(v=hf.MODEL_V, made=hf.ymd(hf.now_tw().date()), first=G["dates"][G["day"].min()], upto=G["dates"][-1], last_buy=G["dates"][G["day"][rows].max()], rows=len(rows),                                       # made 要跟舊模型不一樣，寵物才知道換了
               days=len(np.unique(G["day"])),
               stocks=int(len(np.unique(G["stock"]))), keys=hf.KEYS, trees=trees, nets=nets, imp=imp, shape=shape, lin=lin, evidence=evidence)
     Path(out).write_text(json.dumps(js, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -629,6 +695,8 @@ def compare(new, old):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["download"] and len(sys.argv) == 3:
         download(sys.argv[2])
+    elif sys.argv[1:2] == ["full"] and len(sys.argv) == 4:
+        full(sys.argv[2], sys.argv[3])
     elif sys.argv[1:2] == ["train"] and len(sys.argv) == 4:
         train(sys.argv[2], sys.argv[3])
     else:
