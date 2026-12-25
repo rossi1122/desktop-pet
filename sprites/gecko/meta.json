@@ -132,6 +132,18 @@
   "moon_gaze_1": 4,
   "moon_gaze_2": 4,
   "moon_gaze_3": 4,
+  "tail_pillow_0": 4,
+  "tail_pillow_1": 4,
+  "tail_pillow_2": 4,
+  "tail_pillow_3": 4,
+  "puddle_look_0": 0,
+  "puddle_look_1": 2,
+  "puddle_look_2": 2,
+  "puddle_look_3": 1,
+  "firefly_watch_0": 0,
+  "firefly_watch_1": 0,
+  "firefly_watch_2": 0,
+  "firefly_watch_3": 0,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -175,7 +187,15 @@
   "tea_0": -6,
   "tea_1": -6,
   "tea_2": -6,
-  "tea_3": -6
+  "tea_3": -6,
+  "bento_0": 4,
+  "bento_1": 4,
+  "bento_2": 4,
+  "bento_3": 4,
+  "water_plant_0": 0,
+  "water_plant_1": 0,
+  "water_plant_2": 0,
+  "water_plant_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2098,6 +2118,206 @@
     39
    ]
   },
+  "tail_pillow_0": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "tail_pillow_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "tail_pillow_2": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "tail_pillow_3": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "puddle_look_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "puddle_look_1": {
+   "hand": [
+    48,
+    45
+   ],
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    37
+   ]
+  },
+  "puddle_look_2": {
+   "hand": [
+    48,
+    45
+   ],
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    37
+   ]
+  },
+  "puddle_look_3": {
+   "hand": [
+    47,
+    47
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "firefly_watch_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_watch_1": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_watch_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_watch_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -2809,6 +3029,118 @@
     32,
     29
    ]
+  },
+  "bento_0": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_2": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_3": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "water_plant_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_1": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_3": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "actions": [
@@ -2986,6 +3318,29 @@
    "secs": 8
   },
   {
+   "id": "tail_pillow",
+   "label": "把胖尾巴捲到前面抱著打盹",
+   "frames": 4,
+   "hold": 18,
+   "once": false,
+   "secs": 10
+  },
+  {
+   "id": "puddle_look",
+   "label": "在小水坑邊看自己的倒影",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "firefly_watch",
+   "label": "看螢火蟲飛過去",
+   "frames": 4,
+   "hold": 12,
+   "once": false,
+   "secs": 5
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3084,6 +3439,23 @@
    "once": false,
    "secs": 8,
    "daily": true
+  },
+  {
+   "id": "bento",
+   "label": "坐著吃便當",
+   "frames": 4,
+   "hold": 14,
+   "once": false,
+   "secs": 8,
+   "daily": true
+  },
+  {
+   "id": "water_plant",
+   "label": "澆一盆小盆栽",
+   "frames": 4,
+   "hold": 14,
+   "once": true,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -3135,7 +3507,8 @@
   "tea_0": null,
   "tea_1": null,
   "tea_2": null,
-  "tea_3": null
+  "tea_3": null,
+  "bento_1": null
  },
  "rot": {
   "nap_0": 90,

@@ -760,5 +760,138 @@
    27
   ],
   "added": "2026-12-25"
+ },
+ {
+  "id": "turtle_cap",
+  "name": "烏龜殼小帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   21
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "eggshell_hat",
+  "name": "蛋殼帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "clover_clip",
+  "name": "四葉草髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "daisy_clip",
+  "name": "小白花髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "sleep_mask",
+  "name": "打呼眼罩",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "leaf_glasses",
+  "name": "葉子眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "pebble_necklace",
+  "name": "圓石項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "moss_scarf",
+  "name": "苔蘚圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   11
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "dandelion",
+  "name": "蒲公英",
+  "slot": "hand",
+  "pivot": [
+   11,
+   28
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "garden_trowel",
+  "name": "小鏟子",
+  "slot": "hand",
+  "pivot": [
+   8,
+   26
+  ],
+  "added": "2026-12-26"
+ },
+ {
+  "id": "traveler_star",
+  "name": "旅人星章",
+  "slot": "neck",
+  "pivot": [
+   16,
+   6
+  ],
+  "added": "2026-12-26",
+  "event": true
+ },
+ {
+  "id": "laurel_wreath",
+  "name": "月桂頭環",
+  "slot": "head",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-26",
+  "event": true
+ },
+ {
+  "id": "golden_compass",
+  "name": "金色羅盤",
+  "slot": "hand",
+  "pivot": [
+   16,
+   26
+  ],
+  "added": "2026-12-26",
+  "event": true
  }
 ]

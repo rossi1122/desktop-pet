@@ -1879,6 +1879,222 @@
    "pos": "い形容詞",
    "example": "この部屋はとても明るいです。",
    "example_zh": "這個房間非常明亮。"
+  },
+  {
+   "level": "N5",
+   "word": "朝ご飯",
+   "reading": "あさごはん",
+   "meaning": "早餐",
+   "pos": "名詞",
+   "example": "毎朝七時に朝ご飯を食べます。",
+   "example_zh": "每天早上七點吃早餐。"
+  },
+  {
+   "level": "N5",
+   "word": "昼ご飯",
+   "reading": "ひるごはん",
+   "meaning": "午餐",
+   "pos": "名詞",
+   "example": "昼ご飯は会社の近くで食べます。",
+   "example_zh": "午餐在公司附近吃。"
+  },
+  {
+   "level": "N5",
+   "word": "晩ご飯",
+   "reading": "ばんごはん",
+   "meaning": "晚餐",
+   "pos": "名詞",
+   "example": "今日の晩ご飯はカレーです。",
+   "example_zh": "今天的晚餐是咖哩。"
+  },
+  {
+   "level": "N5",
+   "word": "お弁当",
+   "reading": "おべんとう",
+   "meaning": "便當",
+   "pos": "名詞",
+   "example": "母がお弁当を作ってくれました。",
+   "example_zh": "媽媽幫我做了便當。"
+  },
+  {
+   "level": "N5",
+   "word": "パン",
+   "reading": "パン",
+   "meaning": "麵包",
+   "pos": "名詞",
+   "example": "朝はパンと牛乳です。",
+   "example_zh": "早上吃麵包配牛奶。"
+  },
+  {
+   "level": "N5",
+   "word": "りんご",
+   "reading": "りんご",
+   "meaning": "蘋果",
+   "pos": "名詞",
+   "example": "りんごを二つ買いました。",
+   "example_zh": "買了兩顆蘋果。"
+  },
+  {
+   "level": "N5",
+   "word": "塩",
+   "reading": "しお",
+   "meaning": "鹽",
+   "pos": "名詞",
+   "example": "スープに塩を少し入れます。",
+   "example_zh": "在湯裡加一點鹽。"
+  },
+  {
+   "level": "N5",
+   "word": "砂糖",
+   "reading": "さとう",
+   "meaning": "糖",
+   "pos": "名詞",
+   "example": "コーヒーに砂糖を入れません。",
+   "example_zh": "咖啡裡不加糖。"
+  },
+  {
+   "level": "N5",
+   "word": "料理",
+   "reading": "りょうり",
+   "meaning": "料理；做菜",
+   "pos": "名詞・する動詞",
+   "example": "父は料理が上手です。",
+   "example_zh": "爸爸很會做菜。"
+  },
+  {
+   "level": "N5",
+   "word": "コップ",
+   "reading": "コップ",
+   "meaning": "杯子",
+   "pos": "名詞",
+   "example": "コップに水を入れてください。",
+   "example_zh": "請把水倒進杯子裡。"
+  },
+  {
+   "level": "N5",
+   "word": "お皿",
+   "reading": "おさら",
+   "meaning": "盤子",
+   "pos": "名詞",
+   "example": "お皿を洗いました。",
+   "example_zh": "把盤子洗好了。"
+  },
+  {
+   "level": "N5",
+   "word": "箸",
+   "reading": "はし",
+   "meaning": "筷子",
+   "pos": "名詞",
+   "example": "箸でご飯を食べます。",
+   "example_zh": "用筷子吃飯。"
+  },
+  {
+   "level": "N5",
+   "word": "冷蔵庫",
+   "reading": "れいぞうこ",
+   "meaning": "冰箱",
+   "pos": "名詞",
+   "example": "牛乳は冷蔵庫の中にあります。",
+   "example_zh": "牛奶在冰箱裡。"
+  },
+  {
+   "level": "N5",
+   "word": "甘い",
+   "reading": "あまい",
+   "meaning": "甜的",
+   "pos": "い形容詞",
+   "example": "このケーキはとても甘いです。",
+   "example_zh": "這個蛋糕非常甜。"
+  },
+  {
+   "level": "N5",
+   "word": "辛い",
+   "reading": "からい",
+   "meaning": "辣的",
+   "pos": "い形容詞",
+   "example": "この料理は少し辛いです。",
+   "example_zh": "這道菜有點辣。"
+  },
+  {
+   "level": "N5",
+   "word": "熱い",
+   "reading": "あつい",
+   "meaning": "燙的；熱的（東西）",
+   "pos": "い形容詞",
+   "example": "お茶が熱いですから、気をつけてください。",
+   "example_zh": "茶很燙，請小心。"
+  },
+  {
+   "level": "N5",
+   "word": "冷たい",
+   "reading": "つめたい",
+   "meaning": "冰的；冷的（東西）",
+   "pos": "い形容詞",
+   "example": "冷たい水が飲みたいです。",
+   "example_zh": "想喝冰水。"
+  },
+  {
+   "level": "N5",
+   "word": "少し",
+   "reading": "すこし",
+   "meaning": "一點點",
+   "pos": "副詞",
+   "example": "日本語が少し話せます。",
+   "example_zh": "會說一點日語。"
+  },
+  {
+   "level": "N5",
+   "word": "たくさん",
+   "reading": "たくさん",
+   "meaning": "很多",
+   "pos": "副詞",
+   "example": "公園に人がたくさんいます。",
+   "example_zh": "公園裡有很多人。"
+  },
+  {
+   "level": "N5",
+   "word": "一緒に",
+   "reading": "いっしょに",
+   "meaning": "一起",
+   "pos": "副詞",
+   "example": "一緒に昼ご飯を食べませんか。",
+   "example_zh": "要不要一起吃午餐？"
+  },
+  {
+   "level": "N5",
+   "word": "喫茶店",
+   "reading": "きっさてん",
+   "meaning": "咖啡店；茶館",
+   "pos": "名詞",
+   "example": "駅の前の喫茶店で友達に会います。",
+   "example_zh": "在車站前的咖啡店跟朋友見面。"
+  },
+  {
+   "level": "N5",
+   "word": "掃除",
+   "reading": "そうじ",
+   "meaning": "打掃",
+   "pos": "名詞・する動詞",
+   "example": "日曜日に部屋を掃除します。",
+   "example_zh": "星期天打掃房間。"
+  },
+  {
+   "level": "N5",
+   "word": "洗濯",
+   "reading": "せんたく",
+   "meaning": "洗衣服",
+   "pos": "名詞・する動詞",
+   "example": "天気がいいから洗濯をします。",
+   "example_zh": "天氣很好所以洗衣服。"
+  },
+  {
+   "level": "N5",
+   "word": "磨く",
+   "reading": "みがく",
+   "meaning": "刷（牙）；擦亮",
+   "pos": "動詞",
+   "example": "寝る前に歯を磨きます。",
+   "example_zh": "睡前刷牙。"
   }
  ]
 }

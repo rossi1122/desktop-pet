@@ -139,6 +139,18 @@
   "chased_1": -2,
   "chased_2": 0,
   "chased_3": -2,
+  "dumbbell_0": 0,
+  "dumbbell_1": 0,
+  "dumbbell_2": 0,
+  "dumbbell_3": 0,
+  "star_count_0": 4,
+  "star_count_1": 4,
+  "star_count_2": 4,
+  "star_count_3": 4,
+  "harmonica_0": 0,
+  "harmonica_1": 0,
+  "harmonica_2": 0,
+  "harmonica_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -182,7 +194,15 @@
   "tea_0": -5,
   "tea_1": -5,
   "tea_2": -5,
-  "tea_3": -5
+  "tea_3": -5,
+  "bento_0": 4,
+  "bento_1": 4,
+  "bento_2": 4,
+  "bento_3": 4,
+  "water_plant_0": 0,
+  "water_plant_1": 0,
+  "water_plant_2": 0,
+  "water_plant_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2245,6 +2265,190 @@
     33
    ]
   },
+  "dumbbell_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "dumbbell_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "dumbbell_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "dumbbell_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "star_count_0": {
+   "hand": [
+    64,
+    34
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "star_count_1": {
+   "hand": [
+    65,
+    33
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "star_count_2": {
+   "hand": [
+    64,
+    34
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "star_count_3": {
+   "hand": [
+    56,
+    50
+   ],
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "harmonica_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "harmonica_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "harmonica_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "harmonica_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -2956,6 +3160,118 @@
     32,
     30
    ]
+  },
+  "bento_0": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_1": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_2": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_3": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "water_plant_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -3238,6 +3554,30 @@
    "secs": 3
   },
   {
+   "id": "dumbbell",
+   "label": "舉小啞鈴（鈣質很多）",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "star_count",
+   "label": "晚上不睡覺數星星",
+   "frames": 4,
+   "hold": 16,
+   "once": false,
+   "secs": 8
+  },
+  {
+   "id": "harmonica",
+   "label": "吹原創的小口琴",
+   "frames": 4,
+   "hold": 9,
+   "once": false,
+   "secs": 5
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3331,6 +3671,23 @@
    "hold": 16,
    "once": false,
    "secs": 8,
+   "daily": true
+  },
+  {
+   "id": "bento",
+   "label": "坐著吃便當",
+   "frames": 4,
+   "hold": 14,
+   "once": false,
+   "secs": 8,
+   "daily": true
+  },
+  {
+   "id": "water_plant",
+   "label": "澆一盆小盆栽",
+   "frames": 4,
+   "hold": 14,
+   "once": true,
    "daily": true
   }
  ],

@@ -4137,6 +4137,10 @@ ADV_TITLES = [(1, "見習旅人"), (3, "森林散步家"), (5, "營火老手"), 
 DISH_STAR_EVERY, DISH_STAR_MAX, DISH_STAR_BONUS = 3, 3, 0.25
 # v1.50 猜拳連勝：連贏 3 次送一枚猜拳小徽章（算一枚試煉徽章）
 RPS_STREAK_BADGE = 3
+# v1.51 冒險者等級獎勵：每升 5 級送一個原創的限定配件（商店買不到）
+ADV_LEVEL_REWARDS = {5: "traveler_star", 10: "laurel_wreath", 15: "golden_compass"}
+# v1.51 坐騎散步足跡：騎著坐騎走路時每隔幾秒在桌面地圖上留一個腳印，一天最多留幾個
+PRINT_EVERY_SECS, PRINT_MAX = 3, 120
 
 
 def adv_level(xp):
@@ -4487,6 +4491,25 @@ class Campfire(QWidget):
         self.deleteLater()
 
 
+def gold_frame_pm(pm, size):
+    """v1.51 料理滿 3 星：圖示外面多一圈金色的框（四個角有小亮點）"""
+    out = QPixmap(size, size)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(214, 160, 40), max(2.0, size / 14)))
+    p.setBrush(QColor(255, 240, 180, 120))
+    m = size * 0.06
+    p.drawRoundedRect(QRectF(m, m, size - 2 * m, size - 2 * m), size * 0.18, size * 0.18)
+    inner = pm.scaled(int(size * 0.78), int(size * 0.78), Qt.KeepAspectRatio, Qt.FastTransformation)
+    p.drawPixmap((size - inner.width()) // 2, (size - inner.height()) // 2, inner)
+    p.setPen(QColor(255, 250, 220))
+    for x, y in ((m * 2, m * 2), (size - m * 2, m * 2), (m * 2, size - m * 2), (size - m * 2, size - m * 2)):
+        p.drawPoint(QPointF(x, y))
+    p.end()
+    return out
+
+
 class CookDialog(MovableCard):
     """料理鍋：從食材袋挑最多 5 個下鍋 → 煮出料理 → 馬上吃或收進料理袋；還有料理圖鑑"""
     def __init__(self, pet):
@@ -4555,7 +4578,7 @@ class CookDialog(MovableCard):
             name, heal, eff, mins = DISHES[dish]
             r = QHBoxLayout()
             ic = QLabel()
-            ic.setPixmap(item_pm(f"dish_{dish}", 48))
+            ic.setPixmap(self.dish_pm(dish, 48))
             r.addWidget(ic)
             r.addWidget(QLabel(f"<b>煮好了：「{name}」</b><br><span style='color:#6A5A40;'>{self.pet.dish_effect_text(dish)}</span>"), 1)
             self.v.addLayout(r)
@@ -4576,7 +4599,7 @@ class CookDialog(MovableCard):
         if dishes:
             self.v.addWidget(QLabel("<b>料理袋</b>"))
             for k, n in dishes.items():
-                self.v.addWidget(self._icon_btn(item_pm(f"dish_{k}", 28), f"吃「{DISHES[k][0]}」（還有 {len(n)} 份）",
+                self.v.addWidget(self._icon_btn(self.dish_pm(k, 28), f"吃「{DISHES[k][0]}」（還有 {len(n)} 份）",
                                                 lambda _=False, kk=k: self.eat(kk, from_bag=True)))
         found = [k for k in DISHES if k in a["recipes"]]
         book = QLabel(f"<b>料理圖鑑</b>　已發現 {len(found)} / {len(DISHES)} 道<br>"
@@ -4588,6 +4611,16 @@ class CookDialog(MovableCard):
         self.scroll.viewport().setAutoFillBackground(False)
         self.scroll.updateGeometry()
         self.scroll.verticalScrollBar().setValue(pos)
+
+    def dish_pm(self, dish, size):
+        """料理圖示；滿 3 星的料理加金色外框（self.gold 記下來，測試看得到）"""
+        pm = item_pm(f"dish_{dish}", size)
+        if not hasattr(self, "gold"):
+            self.gold = set()
+        if self.pet.dish_star(dish) >= DISH_STAR_MAX:
+            self.gold.add(dish)
+            return gold_frame_pm(pm, size)
+        return pm
 
     def add(self, ing):
         if self.result or len(self.pot) >= POT_MAX or self.pet.adv["bag"].get(ing, 0) <= self.pot.count(ing):
@@ -4984,6 +5017,10 @@ class MapView(QWidget):
                                   rect.width() * 0.2, rect.height() * 0.22)
                 p.setPen(QColor(150, 140, 126))
                 p.drawText(rect, Qt.AlignCenter | Qt.TextWordWrap, MAP_NAMES[z] if z in ever else "？？？")
+        self.prints_drawn = 0
+        for fx_, fy_, kind, dr in self.pet.today_prints():             # v1.51 坐騎散步足跡
+            self.paint_print(p, 6 + fx_ * (W - 12), 6 + fy_ * (H - 12), kind, dr)
+            self.prints_drawn += 1
         geo = self.pet.screen_geo()
         px = 6 + (self.pet.x() + SIZE / 2 - geo.left()) / max(1, geo.width()) * (W - 12)
         py = 6 + (self.pet.y() + TOP + SIZE / 2 - geo.top()) / max(1, geo.height()) * (H - 12)
@@ -4991,6 +5028,30 @@ class MapView(QWidget):
         p.setBrush(QColor(214, 70, 60))
         p.drawEllipse(QPointF(max(8, min(W - 8, px)), max(8, min(H - 8, py))), 6, 6)
         p.end()
+
+
+    @staticmethod
+    def paint_print(p, x, y, kind, dr=1):
+        """一個坐騎足跡：地上的＝兩個小腳印、飛的＝一朵小雲、水上的＝一道小浪"""
+        p.save()
+        p.translate(x, max(8, y - 4))
+        if kind == "fly":
+            p.setPen(QPen(QColor(150, 170, 210, 200), 1))
+            p.setBrush(QColor(255, 255, 255, 220))
+            for dx, r in ((-3, 2.6), (0, 3.4), (3, 2.6)):
+                p.drawEllipse(QPointF(dx, 0), r, r * 0.8)
+        elif kind == "water":
+            p.setPen(QPen(QColor(80, 150, 210, 220), 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(QRectF(-6, -2, 6, 4), 0, 180 * 16)
+            p.drawArc(QRectF(0, -2, 6, 4), 180 * 16, 180 * 16)
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(120, 84, 50, 190))
+            for dx, dy in ((-2.5 * dr, -1.5), (2.5 * dr, 1.5)):
+                p.drawEllipse(QPointF(dx, dy), 1.6, 1.2)
+                p.drawEllipse(QPointF(dx + 1.6 * dr, dy - 1.2), 0.6, 0.6)
+        p.restore()
 
 
 class MapDialog(MovableCard):
@@ -5004,6 +5065,7 @@ class MapDialog(MovableCard):
         self.view = MapView(pet)
         lay.addWidget(self.view, 0, Qt.AlignCenter)
         tip = QLabel(f"把{char_name(pet.character)}拖到螢幕的上面、中間，或撐滑翔翼飄過去，就能揭開霧。"
+                     "騎著坐騎散步會留下足跡（地上的是腳印、飛的是小雲、水上的是小浪）。"
                      f"全部點亮可以拿到 {MAP_REWARD} 晶石" + ("和 1 把小鑰匙" if S["weekly_chest"] else "") + "（每天早上重新起霧）")
         tip.setWordWrap(True)
         tip.setStyleSheet("font-size: 13px; color:#6A5A40;")
@@ -6660,6 +6722,9 @@ TRANSITIONS = {
     "mosaic":    {"name": "像素馬賽克", "switch": 40, "end": 84},     # v1.50
     "thunder":   {"name": "打雷閃光", "switch": 46, "end": 96},
     "ink":       {"name": "墨水滴", "switch": 50, "end": 110},
+    "umbrella":  {"name": "雨傘轉一圈", "switch": 48, "end": 100},     # v1.51
+    "hourglass": {"name": "沙漏", "switch": 56, "end": 108},
+    "firework":  {"name": "煙火", "switch": 54, "end": 112},
 }
 
 
@@ -9224,7 +9289,9 @@ class RpsDialog(MovableCard):
         super().__init__(None)
         self.pet, self.rnd = pet, rnd or random
         lay = dialog_frame(self, "猜拳！<br><span style='font-size:13px; font-weight:normal;'>"
-                                 f"贏了得 1 顆晶石（一天最多 {RPS_GEMS_PER_DAY} 顆）</span>", gem_pixmap(48), 360)
+                                 f"贏了得 1 顆晶石（一天最多 {RPS_GEMS_PER_DAY} 顆）"
+                                 + ("<br>騎著坐騎猜拳：贏了坐騎親密度 +1（一天一次）" if pet.mount else "")
+                                 + "</span>", gem_pixmap(48), 360)
         self.msg = QLabel(f"{char_name(pet.character)}：剪刀、石頭…")
         self.msg.setWordWrap(True)
         lay.addWidget(self.msg)
@@ -9276,7 +9343,18 @@ class RpsDialog(MovableCard):
         if res == "win" and streak > 1:
             text += f"\n{streak} 連勝！"
         st["rps"] = rec
+        mount_love_up = False
+        if res == "win" and self.pet.mount and st.get("rps_mount_day") != today:     # v1.51 坐騎版：騎著贏了，坐騎親密度 +1（一天一次）
+            st["rps_mount_day"] = today
+            mount_love_up = True
         save_json(STATE_FILE, st)
+        if mount_love_up:
+            mid = self.pet.mount["id"]
+            ms = mount_state()
+            love = min(MOUNT_LOVE_MAX, mount_love(mid, ms) + 1)
+            ms["love"][mid] = love
+            save_mount_state(ms)
+            text += f"\n「{self.pet.mount['name']}」也替你開心，親密度 {love_hearts(love)}"
         if badge:                                               # 連贏 3 次：猜拳小徽章（算一枚試煉徽章）
             self.pet.adv["badges"] = int(self.pet.adv.get("badges", 0)) + 1
             self.pet.adv["badges_total"] = int(self.pet.adv.get("badges_total", 0)) + 1
@@ -9310,7 +9388,10 @@ class AdvLevelDialog(MovableCard):
         lay.addWidget(bar)
         rows = "<br>".join(f"・{ADV_XP_NAMES[k]}：+{v}" for k, v in ADV_XP.items())
         nxt = next((f"Lv.{n}「{t}」" for n, t in ADV_TITLES if n > lv), "已經是最高的稱號了！")
-        lab = QLabel(f"<b>怎麼拿經驗值</b><br>{rows}<br><br>下一個稱號：{nxt}<br>"
+        rew = "、".join(f"Lv.{n}「{pet.acc_items[a]['name'] if a in pet.acc_items else a}」" + ("✔" if lv >= n else "")
+                       for n, a in sorted(ADV_LEVEL_REWARDS.items()))
+        self.rewards_text = rew
+        lab = QLabel(f"<b>怎麼拿經驗值</b><br>{rows}<br><br>下一個稱號：{nxt}<br>等級獎勵（限定配件）：{rew}<br>"
                      "<span style='color:#8A7A5A; font-size:12px;'>升級的時候頭上會放一段小煙火</span>")
         lab.setTextFormat(Qt.RichText)
         lab.setWordWrap(True)
@@ -9365,6 +9446,7 @@ ARRIVALS = {
     "run_in": {"name": "從遠方蹦蹦跳跳跑過來", "frames": 84},
     "cloud_drift": {"name": "雲朵飄過來散開", "frames": 100},          # v1.47 雲朵綿羊
     "bottle_ship": {"name": "漂流瓶漂過來，小船從瓶子裡變出來", "frames": 120},   # v1.50 藍白小帆船
+    "egg_hatch": {"name": "從一顆大蛋孵出來", "frames": 116},          # v1.51 會打呼的大烏龜
 }
 # v1.47 坐騎餵食、騎乘小旅行
 MOUNT_LOVE_MAX = 10                 # 親密度最多 10 顆愛心
@@ -9376,6 +9458,7 @@ MOUNT_SKILLS = {"ground": ("跳高高", "用力一蹬，跳得比平常高好多
                 "fly": ("飛高高", "一下子往上飛高，再慢慢飄下來"),
                 "water": ("濺水花", "船身一晃，濺起一大圈水花")}
 MOUNT_SKILL_SECS = 2.4
+MOUNT_SKILL_FANCY = 10              # v1.51 小技能第二段：同一隻坐騎用滿 10 次，技能多一圈光
 MOUNT_LINES = {"gecko": "哇！可以騎著散步了，守宮的小短腿終於可以休息～",
                "cat": "喵！牠好軟喔，可以讓我坐上去嗎？",
                "tooth": "好高喔！齒坐上去了，牙齒也要繫好安全帶！"}
@@ -9753,6 +9836,123 @@ class MountArrival(QWidget):
                                   self.ms * 0.04, self.ms * 0.04)
                 p.restore()
 
+    def egg_path(self, cx, bottom, w, h):
+        """原創的大蛋：下面胖、上面尖一點的蛋形"""
+        path = QPainterPath(QPointF(cx, bottom - h))
+        path.cubicTo(QPointF(cx + w * 0.62, bottom - h), QPointF(cx + w * 0.56, bottom), QPointF(cx, bottom))
+        path.cubicTo(QPointF(cx - w * 0.56, bottom), QPointF(cx - w * 0.62, bottom - h), QPointF(cx, bottom - h))
+        return path
+
+    def paint_big_egg(self, p, cx, bottom, tilt, crack=0.0, top_off=None, alpha=1.0):
+        """奶油色的大蛋＋抹茶綠的圓點；crack 0～1 是裂痕長到哪裡；top_off=(dx, dy, 轉幾度) 時上半部的蛋殼飛走"""
+        s = self.ms / 64
+        w, h = 44 * s, 54 * s
+        cut = bottom - h * 0.55                                  # 蛋殼從這裡裂開
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(max(0.0, min(1.0, alpha)))
+        p.translate(cx, bottom)
+        p.rotate(tilt)
+        p.translate(-cx, -bottom)
+        egg = self.egg_path(cx, bottom, w, h)
+        zig = QPolygonF()                                        # 鋸齒狀的裂縫
+        n = 8
+        for k in range(n + 1):
+            zig.append(QPointF(cx - w * 0.6 + k * w * 1.2 / n, cut + (3 * s if k % 2 else -3 * s)))
+        lower_clip = QPainterPath()
+        lower_poly = QPolygonF(zig)
+        lower_poly.append(QPointF(cx + w, bottom + 2))
+        lower_poly.append(QPointF(cx - w, bottom + 2))
+        lower_clip.addPolygon(lower_poly)
+        upper_clip = QPainterPath()
+        upper_poly = QPolygonF(zig)
+        upper_poly.append(QPointF(cx + w, bottom - h - 4))
+        upper_poly.append(QPointF(cx - w, bottom - h - 4))
+        upper_clip.addPolygon(upper_poly)
+
+        def shell(clip):
+            p.save()
+            p.setClipPath(clip)
+            p.setPen(QPen(QColor(120, 96, 70), max(1.0, 1.3 * s)))
+            p.setBrush(QColor(250, 242, 220))
+            p.drawPath(egg)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(140, 196, 120))
+            for dx, dy, r in ((-0.22, 0.25, 4), (0.2, 0.42, 5), (-0.1, 0.65, 3.5), (0.25, 0.75, 3), (-0.28, 0.8, 4)):
+                p.drawEllipse(QPointF(cx + dx * w, bottom - h * (1 - dy)), r * s, r * s)
+            p.setBrush(QColor(255, 255, 255, 170))                # 反光
+            p.drawEllipse(QPointF(cx - w * 0.2, bottom - h * 0.78), 3 * s, 5 * s)
+            p.restore()
+
+        shell(lower_clip)
+        if top_off is None:
+            shell(upper_clip)
+            if crack > 0:
+                p.save()
+                p.setClipPath(egg)
+                p.setPen(QPen(QColor(110, 80, 50), max(1.0, 1.2 * s)))
+                k = max(1, int(round(n * min(1.0, crack))))
+                start = n // 2 - k // 2
+                for j in range(start, min(n, start + k)):
+                    p.drawLine(zig[j], zig[j + 1])
+                p.restore()
+        else:
+            dx, dy, rot = top_off
+            p.save()
+            p.translate(cx + dx, cut + dy)
+            p.rotate(rot)
+            p.translate(-cx, -cut)
+            shell(upper_clip)
+            p.restore()
+        p.restore()
+
+    def paint_arrival_egg_hatch(self, p, t):
+        """從大蛋孵出來：一顆原創的奶油色圓點大蛋從上面輕輕掉下來、彈兩下 → 左右搖、越搖越用力，裂縫一點一點長出來 →
+        「啵」上半部的蛋殼往上彈飛 → 坐騎從下半部的蛋殼裡長出來越變越大，旁邊冒小星星，蛋殼淡掉"""
+        land, shake_end, pop = 18, 64, 76
+        cx, ground = self.w_ / 2, self.h_ - 2
+        s = self.ms / 64
+        if t < land:                                             # 掉下來（最後彈一下）
+            k = t / land
+            bottom = ground - self.h_ * 0.7 * (1 - k) ** 2
+            self.paint_big_egg(p, cx, bottom, 0)
+            return
+        if t < pop:
+            u = (t - land) / (shake_end - land)
+            hop = abs(math.sin((t - land) * 0.5)) * 4 * s if t - land < 8 else 0
+            tilt = math.sin((t - land) * (0.35 + 0.35 * min(1, u))) * (4 + 14 * min(1.0, u))
+            if t >= shake_end:
+                tilt = math.sin(t * 1.6) * 3
+            self.paint_big_egg(p, cx, ground - hop, tilt, crack=min(1.0, u * 1.15))
+            if t >= shake_end:                                   # 快破了：蛋上面冒光
+                p.save()
+                p.setRenderHint(QPainter.Antialiasing)
+                p.setPen(Qt.NoPen)
+                g = (t - shake_end) / (pop - shake_end)
+                p.setBrush(QColor(255, 236, 150, int(120 * g)))
+                p.drawEllipse(QPointF(cx, ground - 24 * s), 26 * s * (0.6 + g), 26 * s * (0.6 + g))
+                p.restore()
+            return
+        v = (t - pop) / (self.total - pop)                       # 0 → 1：破殼以後
+        fly = min(1.0, (t - pop) / 20)
+        self.paint_big_egg(p, cx, ground, 0, top_off=(self.ms * 0.5 * fly, -self.ms * 0.7 * fly + self.ms * 1.3 * fly * fly,
+                                                       200 * fly), alpha=1.0 - max(0.0, v - 0.5) * 2)
+        grow = 1 - (1 - min(1.0, v * 1.6)) ** 3
+        self.draw_mount(p, cx, ground - (1 - grow) * 10 * s, scale=0.2 + 0.8 * grow, state="idle",
+                        step=t // 14, opacity=min(1.0, 0.2 + v * 3))
+        if v < 0.7:                                              # 一圈小星星
+            p.save()
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(255, 214, 90), max(1.0, 1.5 * s)))
+            for n in range(6):
+                a = n * math.pi / 3 + v * 2
+                r = self.ms * (0.2 + 0.5 * v)
+                x, y = cx + math.cos(a) * r, ground - self.ms * 0.35 + math.sin(a) * r * 0.6
+                s_ = self.ms * 0.045 * (1 - v)
+                p.drawLine(QPointF(x - s_, y), QPointF(x + s_, y))
+                p.drawLine(QPointF(x, y - s_), QPointF(x, y + s_))
+            p.restore()
+
 
 class MountCodexDialog(MovableCard):
     """坐騎圖鑑：拿到的看得到樣子和日期；還沒拿到的只有影子和？？？"""
@@ -9825,7 +10025,9 @@ def add_mount_menu(menu, pet):
         fd.triggered.connect(lambda: pet.feed_mount())
         mm.addAction(fd)
         sk_name, sk_desc = pet.mount_skill()                    # v1.50 親密度滿 10 顆愛心的小技能
-        sk = QAction(f"使出小技能：{sk_name}（{sk_desc}）" if pet.mount_skill_ready()
+        n_sk = pet.mount_skill_uses()
+        sk_more = "・華麗版" if n_sk >= MOUNT_SKILL_FANCY else f"・用 {n_sk}/{MOUNT_SKILL_FANCY} 次變華麗"
+        sk = QAction(f"使出小技能：{sk_name}（{sk_desc}{sk_more}）" if pet.mount_skill_ready()
                      else f"小技能：{sk_name}（親密度滿 {MOUNT_LOVE_MAX} 顆愛心解鎖）", mm)
         sk.setEnabled(pet.mount_skill_ready())
         sk.triggered.connect(lambda: pet.use_mount_skill())
@@ -11568,8 +11770,27 @@ class Pet(QWidget):
             return False
         self.skill_t0 = now or time.time()
         name, _desc = self.mount_skill()
-        self.speak(f"「{self.mount['name']}」使出小技能：{name}！", 3)
+        ms = mount_state()                                       # v1.51 記住用了幾次（滿 10 次變華麗）
+        uses = ms.setdefault("skill_uses", {})
+        uses[self.mount["id"]] = int(uses.get(self.mount["id"], 0)) + 1
+        save_mount_state(ms)
+        n = uses[self.mount["id"]]
+        extra = ""
+        if n == MOUNT_SKILL_FANCY:
+            extra = f"\n用了 {MOUNT_SKILL_FANCY} 次，技能升級了！以後會多一圈光"
+        self.speak(f"「{self.mount['name']}」使出小技能：{name}！" + ("（華麗版）" if n > MOUNT_SKILL_FANCY else "") + extra, 3)
         return True
+
+    def mount_skill_uses(self, mid=None):
+        mid = mid or (self.mount or {}).get("id")
+        try:
+            return int(mount_state().get("skill_uses", {}).get(mid, 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def mount_skill_fancy(self):
+        """小技能第二段：這隻坐騎的技能用滿 10 次了嗎"""
+        return bool(self.mount) and self.mount_skill_uses() >= MOUNT_SKILL_FANCY
 
     def mount_skill_phase(self, now=None):
         """小技能播到哪裡了（0～1）；沒有在用就是 None"""
@@ -11700,6 +11921,8 @@ class Pet(QWidget):
             p.translate(0, -lift)
         if m.get("kind") == "water" and self.mount_skill_phase() is not None:
             self.paint_splash(p, self.mount_skill_phase())       # v1.50 小技能：濺水花
+        if self.mount_skill_phase() is not None and self.mount_skill_fancy():
+            self.paint_skill_ring(p, self.mount_skill_phase())   # v1.51 小技能第二段：多一圈光
         if m.get("kind") == "fly":                               # 飛行坐騎：在空中慢慢上下浮動
             p.translate(0, SIZE / 64 * 2.5 * math.sin(self.frame * 0.07))
         if m.get("kind") == "water":                             # 水上坐騎：底下有小水波
@@ -11729,6 +11952,24 @@ class Pet(QWidget):
             x = SIZE / 2 + side * SIZE * (0.15 + 0.4 * u) * (1 + 0.3 * (i // 2))
             y = SIZE - SIZE * k * math.sin(u * math.pi) * 1.4
             p.drawEllipse(QPointF(x, y), SIZE * 0.035, SIZE * 0.045)
+        p.restore()
+
+    def paint_skill_ring(self, p, u):
+        """小技能第二段：腳底往外擴散一圈金色的光環，旁邊轉著四顆小星星"""
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        a = int(230 * (1 - u))
+        p.setPen(QPen(QColor(255, 214, 90, a), max(1.5, SIZE / 32)))
+        p.setBrush(QColor(255, 240, 170, a // 4))
+        r = SIZE * (0.25 + 0.45 * u)
+        p.drawEllipse(QPointF(SIZE / 2, SIZE * 0.95), r, r * 0.3)
+        p.setPen(QPen(QColor(255, 236, 150, a), max(1.0, SIZE / 48)))
+        for k in range(4):
+            ang = u * math.pi * 2 + k * math.pi / 2
+            x, y = SIZE / 2 + math.cos(ang) * r, SIZE * 0.6 + math.sin(ang) * r * 0.5
+            s_ = SIZE * 0.04
+            p.drawLine(QPointF(x - s_, y), QPointF(x + s_, y))
+            p.drawLine(QPointF(x, y - s_), QPointF(x, y + s_))
         p.restore()
 
     def paint_ripples(self, p):
@@ -11909,6 +12150,8 @@ class Pet(QWidget):
             self.check_away()
         if self.frame % 8 == 0:                         # 桌面地圖（拖著走、掉下來的途中也算）
             self.check_map()
+        if self.frame % (FPS * PRINT_EVERY_SECS) == 0 and self.mount and self.state in ("walk", "chase"):
+            self.add_mount_print()                      # v1.51 坐騎散步足跡
         if self.game is not None and self.game["kind"] == "laser":
             self.tick_laser()
         for k in ("dizzy", "hud_t", "shiver", "cower", "flash", "bond_t"):
@@ -13481,11 +13724,25 @@ class Pet(QWidget):
             return None
         self.fireworks = FIREWORK_FRAMES
         text = f"冒險者等級升到 Lv.{lv}！\n稱號：{adv_title(lv)}"
+        got = self.grant_level_rewards(lv)                    # v1.51 每升 5 級送一個限定配件
+        if got:
+            text += "\n獎勵：" + "、".join(f"「{self.acc_items[a]['name']}」" if a in self.acc_items else a for a in got)
         if self.fan:
             QTimer.singleShot(2600, lambda: self.fanfare(heart_pixmap(64), text))
         else:
             self.fanfare(heart_pixmap(64), text)
         return lv
+
+    def grant_level_rewards(self, lv=None):
+        """冒險者等級獎勵：到了 Lv.5／10／15 還沒拿過的限定配件，收進背包。回傳這次送了哪些"""
+        lv = adv_level(self.adv.get("xp", 0))[0] if lv is None else lv
+        inv = set(load_json(STATE_FILE, {}).get("inventory", []))
+        got = []
+        for need, aid in sorted(ADV_LEVEL_REWARDS.items()):
+            if lv >= need and aid not in inv and aid in self.acc_items:
+                self.collect_gift(aid)
+                got.append(aid)
+        return got
 
     # ---------- v1.50 下班時間感知 ----------
     def check_offwork(self, now=None):
@@ -13953,6 +14210,32 @@ class Pet(QWidget):
         elif new_place and len(m["zones"]) > 1 and not self.focusing() and S["chatter_enabled"]:
             self.speak(f"發現新地點「{MAP_NAMES[z]}」！（右鍵 → 冒險 → 桌面地圖）", 3)
         return z
+
+    def add_mount_print(self, pos=None, day=None):
+        """v1.51 坐騎散步足跡：騎著坐騎走過的地方在桌面地圖上留一個記號（地上的腳印、飛的小雲、水上的小浪）。
+        存的是螢幕上的比例位置（0～1），一天最多 120 個；回傳這次記下的那一筆"""
+        if not S["map_enabled"] or not self.mount or self.hatch:
+            return None
+        geo = self.screen_geo()
+        cx, cy = pos if pos is not None else (self.x() + SIZE / 2, self.y() + TOP + SIZE)
+        fx = max(0.0, min(1.0, (cx - geo.left()) / max(1, geo.width())))
+        fy = max(0.0, min(1.0, (cy - geo.top()) / max(1, geo.height())))
+        today = (day or datetime.date.today()).isoformat()
+        m = self.adv.get("map", {})
+        if m.get("date") != today:
+            m = {"date": today, "zones": []}
+            self.adv["map"] = m
+        prints = m.setdefault("prints", [])
+        if len(prints) >= PRINT_MAX:
+            return None
+        rec = [round(fx, 3), round(fy, 3), self.mount.get("kind", "ground"), self.direction]
+        prints.append(rec)
+        self.save_adv()
+        return rec
+
+    def today_prints(self):
+        m = self.adv.get("map", {})
+        return list(m.get("prints", [])) if m.get("date") == datetime.date.today().isoformat() else []
 
     # ---------- 釣魚 ----------
     def can_fish(self):
@@ -15098,6 +15381,155 @@ class Pet(QWidget):
                 d_ = 10 + 30 * u
                 q.setBrush(QColor(44, 52, 110, int(255 * (1 - u))))
                 q.drawEllipse(QPointF(32 + math.cos(a) * d_, 60 + math.sin(a) * d_ * 0.7), 1.5, 1.5)
+        q.end()
+        self.draw_fx(p, fx)
+
+    # ---------- v1.51 換場：雨傘轉一圈、沙漏、煙火 ----------
+    def paint_trans_umbrella(self, p):
+        """雨傘轉一圈：一把原創的紅白條紋雨傘從上面降下來、在角色前面「啪」地撐開，轉一整圈把角色擋住，
+        收起來往上飛走的時候，後面站的已經是新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["umbrella"]["switch"], TRANSITIONS["umbrella"]["end"]
+        down, close = 14, sw + 14                             # 第幾格撐開、第幾格開始收
+        if t < sw:
+            self.paint_character(p, opacity=max(0.0, 1 - max(0, t - down) / (sw - down)))
+        else:
+            self.paint_character(p, opacity=min(1.0, (t - sw) / 12))
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        if t < down:
+            cy, open_ = -10 + 60 * (t / down), 0.25 + 0.75 * (t / down)
+        elif t < close:
+            cy, open_ = 50, 1.0
+        else:
+            u = (t - close) / (end - close)
+            cy, open_ = 50 - 80 * u * u, max(0.15, 1 - u * 1.6)
+        spin = (t - down) * 360 / (close - down) if t >= down else 0
+        rx, ry = 30 * open_, 16 * open_
+        q.setPen(Qt.NoPen)
+        segs = 8
+        for k in range(segs):                                 # 傘面：一片一片紅白相間，轉的時候條紋往旁邊跑
+            a0 = (k / segs) * 360 + spin
+            col = QColor(222, 70, 70) if k % 2 == 0 else QColor(250, 246, 240)
+            q.setBrush(col)
+            q.drawPie(QRectF(32 - rx, cy - ry, rx * 2, ry * 2), int(a0 * 16), int(360 / segs * 16))
+        q.setBrush(QColor(140, 40, 40))
+        q.drawEllipse(QPointF(32, cy), 2, 2)                  # 傘頂的小圓頭
+        q.setPen(QColor(150, 40, 40))
+        q.setBrush(Qt.NoBrush)
+        q.drawEllipse(QRectF(32 - rx, cy - ry, rx * 2, ry * 2))
+        q.setPen(QColor(120, 84, 50))                         # 傘柄
+        q.drawLine(32, int(cy + ry * 0.2), 32, int(cy + ry + 8))
+        q.drawArc(QRectF(28, cy + ry + 5, 5, 5), 180 * 16, 180 * 16)
+        if down <= t < close and (t // 4) % 2 == 0:           # 轉的時候甩出來的小水珠
+            for k in range(4):
+                a = math.radians(spin + k * 90)
+                q.setPen(QColor(130, 190, 240))
+                q.drawPoint(int(32 + math.cos(a) * (rx + 4)), int(cy + math.sin(a) * (ry + 3)))
+        q.end()
+        self.draw_fx(p, fx)
+
+    def paint_trans_hourglass(self, p):
+        """沙漏：一個原創的木框大沙漏翻過來，上面的沙子一點一點流下去；舊角色跟著變淡，
+        沙子流完「叮」一下閃光，換成新角色，沙漏縮小不見"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["hourglass"]["switch"], TRANSITIONS["hourglass"]["end"]
+        flip = 12
+        if t < sw:
+            self.paint_character(p, opacity=max(0.2, 1 - t / sw))
+        else:
+            self.paint_character(p, opacity=min(1.0, (t - sw) / 10))
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        q.setRenderHint(QPainter.Antialiasing, False)
+        scale = 1.0 if t < sw + 20 else max(0.0, 1 - (t - sw - 20) / (end - sw - 20))
+        if scale > 0.02:
+            q.save()
+            q.translate(54, 40)
+            q.scale(scale, scale)
+            if t < flip:
+                q.rotate(180 * (1 - t / flip))
+            glass = QColor(220, 240, 250, 180)
+            sand = QColor(236, 196, 110)
+            q.setPen(QColor(110, 74, 44))
+            q.setBrush(QColor(160, 110, 66))
+            q.drawRect(-9, -15, 18, 3)                        # 上下兩片木板
+            q.drawRect(-9, 12, 18, 3)
+            q.setPen(QColor(120, 150, 170))
+            q.setBrush(glass)
+            q.drawPolygon(QPolygonF([QPointF(-7, -12), QPointF(7, -12), QPointF(1, 0), QPointF(7, 12),
+                                     QPointF(-7, 12), QPointF(-1, 0)]))
+            u = 0.0 if t < flip else min(1.0, (t - flip) / (sw - flip))
+            q.setPen(Qt.NoPen)
+            q.setBrush(sand)
+            top_h = 10 * (1 - u)                              # 上面剩的沙
+            if top_h > 0.5:
+                w = 6 * top_h / 10
+                q.drawPolygon(QPolygonF([QPointF(-w, -top_h), QPointF(w, -top_h), QPointF(0, -0.5)]))
+            bot_h = 10 * u                                    # 下面堆起來的沙
+            if bot_h > 0.5:
+                q.drawPolygon(QPolygonF([QPointF(-6, 11.5), QPointF(6, 11.5), QPointF(6 - bot_h * 0.3, 11.5 - bot_h),
+                                         QPointF(-6 + bot_h * 0.3, 11.5 - bot_h)]))
+            if flip <= t < sw:                                # 中間細細流下來的沙
+                q.setPen(sand)
+                q.drawLine(0, 0, 0, int(11 - bot_h))
+            q.restore()
+        if sw - 2 <= t < sw + 10:                             # 叮！閃一下
+            k = (t - sw + 2) / 12
+            self.fx_sparkle(q, 32, 50, 4 + 10 * k, QColor(255, 230, 140))
+            self.fx_sparkle(q, 18, 40, 3 + 4 * k, QColor(255, 230, 140))
+            self.fx_sparkle(q, 46, 62, 3 + 4 * k, QColor(255, 230, 140))
+        q.end()
+        self.draw_fx(p, fx)
+
+    def paint_trans_firework(self, p):
+        """煙火：舊角色縮小變成一支小沖天炮咻地往上飛，在頭頂炸開成一朵彩色煙火，
+        火花慢慢落下來，落到地上的地方站著新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["firework"]["switch"], TRANSITIONS["firework"]["end"]
+        rise, boom = 14, 34                                   # 第幾格開始飛、第幾格炸開
+        if t < rise:
+            k = t / rise
+            p.save()
+            p.translate(SIZE / 2, SIZE)
+            p.scale(1 - 0.6 * k, 1 - 0.6 * k)
+            p.translate(-SIZE / 2, -SIZE)
+            self.paint_character(p, opacity=1 - 0.5 * k)
+            p.restore()
+        elif t >= sw:
+            self.paint_character(p, opacity=min(1.0, (t - sw) / 14))
+        fx = self.fx_layer()
+        q = QPainter(fx)
+        cx, cy = 32, 20
+        cols = [QColor(255, 120, 120), QColor(255, 214, 90), QColor(120, 200, 255), QColor(170, 240, 140), QColor(230, 150, 255)]
+        if rise <= t < boom:                                  # 沖天炮往上飛，後面拖著火花
+            u = (t - rise) / (boom - rise)
+            y = 80 - (80 - cy) * (1 - (1 - u) ** 2)
+            q.setPen(Qt.NoPen)
+            q.setBrush(QColor(214, 70, 60))
+            q.drawRect(int(cx - 1), int(y - 3), 3, 6)
+            q.setBrush(QColor(255, 214, 90))
+            q.drawPolygon(QPolygonF([QPointF(cx - 1, y - 3), QPointF(cx + 2, y - 3), QPointF(cx + 0.5, y - 6)]))
+            for k in range(4):
+                q.setPen(QColor(255, 200, 100, max(0, 220 - k * 50)))
+                q.drawPoint(int(cx + (k % 2)), int(y + 4 + k * 3))
+        elif t >= boom:                                       # 炸開：一圈一圈往外的彩色火花，然後慢慢掉下來
+            u = min(1.0, (t - boom) / (end - boom))
+            for ring in range(2):
+                n = 12 if ring == 0 else 8
+                for k in range(n):
+                    a = k * 2 * math.pi / n + ring * 0.3
+                    r = (22 if ring == 0 else 12) * (1 - (1 - min(1.0, u * 2.5)) ** 2)
+                    x = cx + math.cos(a) * r
+                    y = cy + math.sin(a) * r + 30 * u * u
+                    c = QColor(cols[(k + ring) % len(cols)])
+                    c.setAlpha(max(0, int(255 * (1 - u))))
+                    if (t + k) % 3:
+                        self.fx_sparkle(q, x, y, 1 if u > 0.5 else 2, c)
+            if t - boom < 6:                                  # 炸開的那一下：中間一團亮光
+                q.setPen(Qt.NoPen)
+                q.setBrush(QColor(255, 255, 220, 220 - (t - boom) * 35))
+                q.drawEllipse(QPointF(cx, cy), 6, 6)
         q.end()
         self.draw_fx(p, fx)
 

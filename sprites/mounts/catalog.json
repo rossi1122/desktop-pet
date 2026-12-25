@@ -100,5 +100,39 @@
     1
    ]
   }
+ },
+ {
+  "id": "snore_turtle",
+  "name": "會打呼的大烏龜",
+  "kind": "ground",
+  "seat": 30,
+  "rider_dx": -6,
+  "rider_scale": 0.64,
+  "added": "2026-12-26",
+  "arrival": "egg_hatch",
+  "arrival_name": "從一顆大蛋孵出來",
+  "desc": "圓圓的抹茶綠大殼上長著小草和一朵小白花，奶茶色的頭和四隻短短的腳。停下來就閉眼打呼、冒鼻涕泡泡，載著你慢慢散步。",
+  "food": [
+   "herb",
+   "berry",
+   "mango"
+  ],
+  "ride": 34,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    0
+   ],
+   "move": [
+    0,
+    -1,
+    0,
+    -1
+   ]
+  }
  }
 ]

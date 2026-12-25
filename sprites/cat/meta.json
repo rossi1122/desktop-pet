@@ -136,6 +136,18 @@
   "push_cup_1": 0,
   "push_cup_2": 0,
   "push_cup_3": 0,
+  "teaser_0": 0,
+  "teaser_1": -2,
+  "teaser_2": -3,
+  "teaser_3": 0,
+  "mirror_hiss_0": 0,
+  "mirror_hiss_1": 1,
+  "mirror_hiss_2": 1,
+  "mirror_hiss_3": 0,
+  "fish_snack_0": 0,
+  "fish_snack_1": -1,
+  "fish_snack_2": 0,
+  "fish_snack_3": -1,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -179,7 +191,15 @@
   "tea_0": -6,
   "tea_1": -6,
   "tea_2": -6,
-  "tea_3": -6
+  "tea_3": -6,
+  "bento_0": 4,
+  "bento_1": 4,
+  "bento_2": 4,
+  "bento_3": 4,
+  "water_plant_0": 0,
+  "water_plant_1": 0,
+  "water_plant_2": 0,
+  "water_plant_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2138,6 +2158,222 @@
     35
    ]
   },
+  "teaser_0": {
+   "hand": [
+    49,
+    30
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "teaser_1": {
+   "hand": [
+    51,
+    21
+   ],
+   "head": [
+    32,
+    7
+   ],
+   "eyes": [
+    32,
+    17
+   ],
+   "neck": [
+    32,
+    33
+   ]
+  },
+  "teaser_2": {
+   "hand": [
+    49,
+    27
+   ],
+   "head": [
+    32,
+    6
+   ],
+   "eyes": [
+    32,
+    16
+   ],
+   "neck": [
+    32,
+    32
+   ]
+  },
+  "teaser_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mirror_hiss_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mirror_hiss_1": {
+   "hand": [
+    47,
+    47
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "mirror_hiss_2": {
+   "hand": [
+    47,
+    47
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "mirror_hiss_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_snack_0": {
+   "hand": [
+    45,
+    47
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_snack_1": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "fish_snack_2": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_snack_3": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -2849,6 +3085,118 @@
     32,
     29
    ]
+  },
+  "bento_0": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_2": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "bento_3": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "water_plant_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_1": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "water_plant_3": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "actions": [
@@ -3034,6 +3382,29 @@
    "once": true
   },
   {
+   "id": "teaser",
+   "label": "拍打垂下來的逗貓棒",
+   "frames": 4,
+   "hold": 7,
+   "once": false,
+   "secs": 4
+  },
+  {
+   "id": "mirror_hiss",
+   "label": "對鏡子裡的自己哈氣",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "fish_snack",
+   "label": "叼著小魚乾跑過去",
+   "frames": 4,
+   "hold": 5,
+   "once": false,
+   "secs": 3
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3132,6 +3503,23 @@
    "once": false,
    "secs": 8,
    "daily": true
+  },
+  {
+   "id": "bento",
+   "label": "坐著吃便當",
+   "frames": 4,
+   "hold": 14,
+   "once": false,
+   "secs": 8,
+   "daily": true
+  },
+  {
+   "id": "water_plant",
+   "label": "澆一盆小盆栽",
+   "frames": 4,
+   "hold": 14,
+   "once": true,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -3219,7 +3607,8 @@
   "tea_0": null,
   "tea_1": null,
   "tea_2": null,
-  "tea_3": null
+  "tea_3": null,
+  "bento_1": null
  },
  "rot": {
   "belly_0": 180,
