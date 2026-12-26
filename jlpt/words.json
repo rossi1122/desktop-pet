@@ -2095,6 +2095,222 @@
    "pos": "動詞",
    "example": "寝る前に歯を磨きます。",
    "example_zh": "睡前刷牙。"
+  },
+  {
+   "level": "N5",
+   "word": "着る",
+   "reading": "きる",
+   "meaning": "穿（上衣、衣服）",
+   "pos": "動詞",
+   "example": "寒いからセーターを着ます。",
+   "example_zh": "很冷所以穿毛衣。"
+  },
+  {
+   "level": "N5",
+   "word": "脱ぐ",
+   "reading": "ぬぐ",
+   "meaning": "脫（衣服、鞋子）",
+   "pos": "動詞",
+   "example": "家に入るとき、靴を脱ぎます。",
+   "example_zh": "進家門時脫鞋。"
+  },
+  {
+   "level": "N5",
+   "word": "履く",
+   "reading": "はく",
+   "meaning": "穿（鞋子、褲子、裙子）",
+   "pos": "動詞",
+   "example": "新しい靴を履いて出かけます。",
+   "example_zh": "穿新鞋出門。"
+  },
+  {
+   "level": "N5",
+   "word": "被る",
+   "reading": "かぶる",
+   "meaning": "戴（帽子）",
+   "pos": "動詞",
+   "example": "夏は帽子を被ります。",
+   "example_zh": "夏天戴帽子。"
+  },
+  {
+   "level": "N5",
+   "word": "シャツ",
+   "reading": "シャツ",
+   "meaning": "襯衫",
+   "pos": "名詞",
+   "example": "白いシャツを洗いました。",
+   "example_zh": "洗了白襯衫。"
+  },
+  {
+   "level": "N5",
+   "word": "ズボン",
+   "reading": "ズボン",
+   "meaning": "褲子",
+   "pos": "名詞",
+   "example": "このズボンは少し長いです。",
+   "example_zh": "這條褲子有點長。"
+  },
+  {
+   "level": "N5",
+   "word": "スカート",
+   "reading": "スカート",
+   "meaning": "裙子",
+   "pos": "名詞",
+   "example": "姉は青いスカートが好きです。",
+   "example_zh": "姊姊喜歡藍色的裙子。"
+  },
+  {
+   "level": "N5",
+   "word": "コート",
+   "reading": "コート",
+   "meaning": "大衣",
+   "pos": "名詞",
+   "example": "冬は厚いコートを着ます。",
+   "example_zh": "冬天穿厚大衣。"
+  },
+  {
+   "level": "N5",
+   "word": "セーター",
+   "reading": "セーター",
+   "meaning": "毛衣",
+   "pos": "名詞",
+   "example": "母がセーターを作ってくれました。",
+   "example_zh": "媽媽幫我織了毛衣。"
+  },
+  {
+   "level": "N5",
+   "word": "ポケット",
+   "reading": "ポケット",
+   "meaning": "口袋",
+   "pos": "名詞",
+   "example": "鍵はポケットの中にあります。",
+   "example_zh": "鑰匙在口袋裡。"
+  },
+  {
+   "level": "N5",
+   "word": "売る",
+   "reading": "うる",
+   "meaning": "賣",
+   "pos": "動詞",
+   "example": "あの店は古い本を売っています。",
+   "example_zh": "那家店在賣舊書。"
+  },
+  {
+   "level": "N5",
+   "word": "百",
+   "reading": "ひゃく",
+   "meaning": "一百",
+   "pos": "數字",
+   "example": "このりんごは百円です。",
+   "example_zh": "這顆蘋果一百日圓。"
+  },
+  {
+   "level": "N5",
+   "word": "千",
+   "reading": "せん",
+   "meaning": "一千",
+   "pos": "數字",
+   "example": "切手を千円分買いました。",
+   "example_zh": "買了一千日圓的郵票。"
+  },
+  {
+   "level": "N5",
+   "word": "万",
+   "reading": "まん",
+   "meaning": "一萬",
+   "pos": "數字",
+   "example": "この鞄は一万円でした。",
+   "example_zh": "這個包包一萬日圓。"
+  },
+  {
+   "level": "N5",
+   "word": "いくら",
+   "reading": "いくら",
+   "meaning": "多少錢",
+   "pos": "疑問詞",
+   "example": "このコートはいくらですか。",
+   "example_zh": "這件大衣多少錢？"
+  },
+  {
+   "level": "N5",
+   "word": "ください",
+   "reading": "ください",
+   "meaning": "請給我",
+   "pos": "表現",
+   "example": "このパンを二つください。",
+   "example_zh": "請給我兩個這個麵包。"
+  },
+  {
+   "level": "N5",
+   "word": "デパート",
+   "reading": "デパート",
+   "meaning": "百貨公司",
+   "pos": "名詞",
+   "example": "週末に母とデパートへ行きます。",
+   "example_zh": "週末和媽媽去百貨公司。"
+  },
+  {
+   "level": "N5",
+   "word": "八百屋",
+   "reading": "やおや",
+   "meaning": "蔬果店",
+   "pos": "名詞",
+   "example": "八百屋で野菜を買います。",
+   "example_zh": "在蔬果店買蔬菜。"
+  },
+  {
+   "level": "N5",
+   "word": "財布",
+   "reading": "さいふ",
+   "meaning": "錢包",
+   "pos": "名詞",
+   "example": "財布を家に忘れました。",
+   "example_zh": "把錢包忘在家裡了。"
+  },
+  {
+   "level": "N5",
+   "word": "紙",
+   "reading": "かみ",
+   "meaning": "紙",
+   "pos": "名詞",
+   "example": "紙で鶴を作りました。",
+   "example_zh": "用紙摺了一隻鶴。"
+  },
+  {
+   "level": "N5",
+   "word": "ペン",
+   "reading": "ペン",
+   "meaning": "筆",
+   "pos": "名詞",
+   "example": "ペンで名前を書いてください。",
+   "example_zh": "請用筆寫名字。"
+  },
+  {
+   "level": "N5",
+   "word": "ノート",
+   "reading": "ノート",
+   "meaning": "筆記本",
+   "pos": "名詞",
+   "example": "新しいノートを買いました。",
+   "example_zh": "買了新的筆記本。"
+  },
+  {
+   "level": "N5",
+   "word": "封筒",
+   "reading": "ふうとう",
+   "meaning": "信封",
+   "pos": "名詞",
+   "example": "手紙を封筒に入れます。",
+   "example_zh": "把信放進信封。"
+  },
+  {
+   "level": "N5",
+   "word": "消しゴム",
+   "reading": "けしごむ",
+   "meaning": "橡皮擦",
+   "pos": "名詞",
+   "example": "消しゴムを貸してください。",
+   "example_zh": "請借我橡皮擦。"
   }
  ]
 }

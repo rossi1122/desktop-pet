@@ -151,6 +151,18 @@
   "harmonica_1": 0,
   "harmonica_2": 0,
   "harmonica_3": 0,
+  "floss_fish_0": 0,
+  "floss_fish_1": 0,
+  "floss_fish_2": 0,
+  "floss_fish_3": 0,
+  "bubble_bath_0": 8,
+  "bubble_bath_1": 8,
+  "bubble_bath_2": 8,
+  "bubble_bath_3": 8,
+  "tug_war_0": 0,
+  "tug_war_1": 1,
+  "tug_war_2": 1,
+  "tug_war_3": -2,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -202,7 +214,15 @@
   "water_plant_0": 0,
   "water_plant_1": 0,
   "water_plant_2": 0,
-  "water_plant_3": 0
+  "water_plant_3": 0,
+  "clap_0": 0,
+  "clap_1": -1,
+  "clap_2": 0,
+  "clap_3": -1,
+  "thumbs_up_0": 0,
+  "thumbs_up_1": 0,
+  "thumbs_up_2": 0,
+  "thumbs_up_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2449,6 +2469,158 @@
     35
    ]
   },
+  "floss_fish_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_fish_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_fish_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_fish_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_bath_0": {
+   "head": [
+    32,
+    18
+   ],
+   "eyes": [
+    32,
+    28
+   ]
+  },
+  "bubble_bath_1": {
+   "head": [
+    32,
+    18
+   ],
+   "eyes": [
+    32,
+    28
+   ]
+  },
+  "bubble_bath_2": {
+   "head": [
+    32,
+    18
+   ],
+   "eyes": [
+    32,
+    28
+   ]
+  },
+  "bubble_bath_3": {
+   "head": [
+    32,
+    18
+   ],
+   "eyes": [
+    32,
+    28
+   ]
+  },
+  "tug_war_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "tug_war_1": {
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "tug_war_2": {
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "tug_war_3": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    33
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -3272,6 +3444,150 @@
     32,
     35
    ]
+  },
+  "clap_0": {
+   "hand": [
+    39,
+    35
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "clap_1": {
+   "hand": [
+    34,
+    36
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "clap_2": {
+   "hand": [
+    39,
+    35
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "clap_3": {
+   "hand": [
+    34,
+    36
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "thumbs_up_0": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "thumbs_up_1": {
+   "hand": [
+    54,
+    35
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "thumbs_up_2": {
+   "hand": [
+    54,
+    35
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "thumbs_up_3": {
+   "hand": [
+    54,
+    35
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -3578,6 +3894,28 @@
    "secs": 5
   },
   {
+   "id": "floss_fish",
+   "label": "用牙線釣魚",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "bubble_bath",
+   "label": "在小浴缸裡泡泡澡",
+   "frames": 4,
+   "hold": 14,
+   "once": false,
+   "secs": 8
+  },
+  {
+   "id": "tug_war",
+   "label": "跟小蛀牙蟲拔河",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3687,6 +4025,23 @@
    "label": "澆一盆小盆栽",
    "frames": 4,
    "hold": 14,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "clap",
+   "label": "拍拍手",
+   "frames": 4,
+   "hold": 6,
+   "once": false,
+   "secs": 3,
+   "daily": true
+  },
+  {
+   "id": "thumbs_up",
+   "label": "比一個讚",
+   "frames": 4,
+   "hold": 12,
    "once": true,
    "daily": true
   }

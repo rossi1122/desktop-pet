@@ -893,5 +893,105 @@
   ],
   "added": "2026-12-26",
   "event": true
+ },
+ {
+  "id": "crane_clip",
+  "name": "紙鶴髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "origami_crown",
+  "name": "摺紙小皇冠",
+  "slot": "head",
+  "pivot": [
+   16,
+   23
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "plane_clip",
+  "name": "紙飛機髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "reading_glasses",
+  "name": "半月讀書眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "paper_star_necklace",
+  "name": "紙星星項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "washi_scarf",
+  "name": "和紙圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   11
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "paper_fan",
+  "name": "小紙扇",
+  "slot": "hand",
+  "pivot": [
+   16,
+   26
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "pinwheel",
+  "name": "紙風車",
+  "slot": "hand",
+  "pivot": [
+   16,
+   29
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "quill_pen",
+  "name": "羽毛筆",
+  "slot": "hand",
+  "pivot": [
+   9,
+   28
+  ],
+  "added": "2026-12-27"
+ },
+ {
+  "id": "little_pencil",
+  "name": "小鉛筆",
+  "slot": "hand",
+  "pivot": [
+   8,
+   27
+  ],
+  "added": "2026-12-27"
  }
 ]

@@ -144,6 +144,18 @@
   "firefly_watch_1": 0,
   "firefly_watch_2": 0,
   "firefly_watch_3": 0,
+  "firefly_tail_0": 0,
+  "firefly_tail_1": 0,
+  "firefly_tail_2": 0,
+  "firefly_tail_3": 0,
+  "cricket_sniff_0": 1,
+  "cricket_sniff_1": 1,
+  "cricket_sniff_2": 1,
+  "cricket_sniff_3": 1,
+  "dig_peek_0": 0,
+  "dig_peek_1": 3,
+  "dig_peek_2": 14,
+  "dig_peek_3": 14,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -195,7 +207,15 @@
   "water_plant_0": 0,
   "water_plant_1": 0,
   "water_plant_2": 0,
-  "water_plant_3": 0
+  "water_plant_3": 0,
+  "clap_0": 0,
+  "clap_1": -1,
+  "clap_2": 0,
+  "clap_3": -1,
+  "thumbs_up_0": 0,
+  "thumbs_up_1": 0,
+  "thumbs_up_2": 0,
+  "thumbs_up_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2318,6 +2338,190 @@
     35
    ]
   },
+  "firefly_tail_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_tail_1": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_tail_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_tail_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cricket_sniff_0": {
+   "hand": [
+    48,
+    44
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "cricket_sniff_1": {
+   "hand": [
+    48,
+    44
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "cricket_sniff_2": {
+   "hand": [
+    48,
+    44
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "cricket_sniff_3": {
+   "hand": [
+    48,
+    44
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "dig_peek_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ]
+  },
+  "dig_peek_1": {
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ]
+  },
+  "dig_peek_2": {
+   "head": [
+    32,
+    23
+   ],
+   "eyes": [
+    32,
+    33
+   ]
+  },
+  "dig_peek_3": {
+   "head": [
+    32,
+    23
+   ],
+   "eyes": [
+    32,
+    33
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -3141,6 +3345,150 @@
     32,
     35
    ]
+  },
+  "clap_0": {
+   "hand": [
+    39,
+    35
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "clap_1": {
+   "hand": [
+    34,
+    36
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "clap_2": {
+   "hand": [
+    39,
+    35
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "clap_3": {
+   "hand": [
+    34,
+    36
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "thumbs_up_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "thumbs_up_1": {
+   "hand": [
+    49,
+    35
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "thumbs_up_2": {
+   "hand": [
+    49,
+    35
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "thumbs_up_3": {
+   "hand": [
+    49,
+    35
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "actions": [
@@ -3341,6 +3689,28 @@
    "secs": 5
   },
   {
+   "id": "firefly_tail",
+   "label": "螢火蟲停在尾巴上，回頭看一眼",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "cricket_sniff",
+   "label": "聞到蟋蟀味道，舌頭一直點",
+   "frames": 4,
+   "hold": 6,
+   "once": false,
+   "secs": 4
+  },
+  {
+   "id": "dig_peek",
+   "label": "挖一個小土堆躲進去偷看",
+   "frames": 4,
+   "hold": 16,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3456,6 +3826,23 @@
    "hold": 14,
    "once": true,
    "daily": true
+  },
+  {
+   "id": "clap",
+   "label": "拍拍手",
+   "frames": 4,
+   "hold": 6,
+   "once": false,
+   "secs": 3,
+   "daily": true
+  },
+  {
+   "id": "thumbs_up",
+   "label": "比一個讚",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -3488,6 +3875,8 @@
    5
   ],
   "wipe_mouth_1": null,
+  "dig_peek_2": null,
+  "dig_peek_3": null,
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,

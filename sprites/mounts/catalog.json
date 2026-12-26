@@ -134,5 +134,39 @@
     -1
    ]
   }
+ },
+ {
+  "id": "paper_crane",
+  "name": "大紙鶴",
+  "kind": "fly",
+  "seat": 40,
+  "rider_dx": -4,
+  "rider_scale": 0.62,
+  "added": "2026-12-27",
+  "arrival": "pop_book",
+  "arrival_name": "從一本攤開的大書裡跳出來",
+  "desc": "一張奶油色的大和紙摺成的紙鶴，翅膀上印著水藍色小圓點，頭頂一點紅。載著你在空中慢慢拍翅膀，邊飛邊飄下小紙屑。",
+  "food": [
+   "berry",
+   "honey",
+   "pineapple"
+  ],
+  "ride": 24,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    -1
+   ],
+   "move": [
+    0,
+    -2,
+    -1,
+    1
+   ]
+  }
  }
 ]
