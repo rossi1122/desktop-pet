@@ -76,7 +76,7 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 API_URL = f"https://api.github.com/repos/{REPO}"
 ZIP_BY_SHA = "https://codeload.github.com/{repo}/zip/{sha}"   # 用 commit 編號下載，不會拿到快取的舊版
 RESTART_CODE = 3                                   # launcher.pyw 看到這個代碼就重新啟動
-PROTECTED = {"user_settings.json", "local_state.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json", "youtube_token.json",
+PROTECTED = {"user_settings.json", "local_state.json", "user_settings.broken.json", "local_state.broken.json", "backup", "error.log", "__pycache__", ".git", "say.txt", "spotify_token.json", "youtube_token.json",
              "phone_token.json", "house_fund"}
 
 # ======================= 使用者設定（user_settings.json）=======================
@@ -328,26 +328,78 @@ DEFAULT_SETTINGS = {
 }
 
 
+BROKEN_FILES = []        # 這次啟動發現壞掉的檔案（main 會說一聲）
+
+
+def broken_copy(path):
+    path = Path(path)
+    return path.with_name(path.stem + ".broken" + path.suffix)
+
+
 def load_json(path, default):
+    path = Path(path)
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8-sig")          # -sig：記事本存成「UTF-8 含 BOM」也看得懂
     except (OSError, ValueError):
+        return default
+    try:
+        return json.loads(text)
+    except ValueError:
+        if path in (SETTINGS_FILE, STATE_FILE) and text.strip():      # 等一下會被預設值蓋掉，先把原本的內容留一份
+            try:
+                shutil.copy2(path, broken_copy(path))
+            except OSError as err:
+                print("備份壞掉的檔案失敗：", path, err)
+            if path.name not in BROKEN_FILES:
+                BROKEN_FILES.append(path.name)
         return default
 
 
 def save_json(path, data):
+    """先寫到旁邊的暫存檔再換過去：寫到一半當機或斷電，原本的檔案還是好的"""
+    path = Path(path)
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
     try:
-        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError as err:
-        print("寫入失敗：", path, err)
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:                                          # 檔案剛好被別的程式開著，換不過去：直接寫
+        tmp.unlink(missing_ok=True)
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as err:
+            print("寫入失敗：", path, err)
+
+
+BAD_SETTINGS = []        # 填錯、先用預設值的設定（main 會說一聲）
+
+
+def usable(value, default):
+    """設定值的種類對不對：要數字的地方填文字、要清單的地方填別的，程式會打不開"""
+    if isinstance(default, bool):
+        return isinstance(value, (bool, int))
+    if isinstance(default, (int, float)):
+        try:
+            return float(value) == float(value)              # "23" 這種寫成文字的數字也可以；NaN 不行
+        except (TypeError, ValueError):
+            return False
+    if isinstance(default, (list, dict)):
+        return isinstance(value, type(default))
+    return True
 
 
 def load_settings():
     user = load_json(SETTINGS_FILE, {})
+    if not isinstance(user, dict):
+        user = {}
     merged = dict(DEFAULT_SETTINGS)
     merged.update(user)
     if merged != user:                     # 新版本加了新設定 → 補進檔案（保留使用者原本的值）
         save_json(SETTINGS_FILE, merged)
+    for key, default in DEFAULT_SETTINGS.items():            # 填錯的只在這次用預設值，檔案裡不改，方便使用者找到
+        if not usable(merged[key], default):
+            BAD_SETTINGS.append(key)
+            merged[key] = default
     return merged
 
 
@@ -366,7 +418,8 @@ def char_name(char):
 
 
 def save_setting(key, value):
-    data = load_json(SETTINGS_FILE, {})
+    # 執行中檔案被改壞了：用記憶體裡的設定接著存，不要只剩這一項
+    data = load_json(SETTINGS_FILE, dict(S) if SETTINGS_FILE.exists() else {})
     data[key] = value
     save_json(SETTINGS_FILE, data)
     S[key] = value                         # 馬上生效，不用重新啟動
@@ -16307,6 +16360,14 @@ def log_exception(exc_type, exc, tb):
     sys.__excepthook__(exc_type, exc, tb)
 
 
+def file_trouble():
+    """設定檔或存檔有問題時要告訴使用者的話；沒問題回傳空字串"""
+    out = [f"{n} 格式壞了，先用預設值。原本的內容留在 {broken_copy(n).name}" for n in BROKEN_FILES]
+    if BAD_SETTINGS:
+        out.append("這些設定填錯了，先用預設值：" + "、".join(BAD_SETTINGS))
+    return "\n".join(out)
+
+
 def main():
     sys.excepthook = log_exception
     app = QApplication(sys.argv)
@@ -16330,6 +16391,9 @@ def main():
         tray.setToolTip(pet.status_text())
         tray.setIcon(QIcon(pet_icon_pixmap(pet)))
     pet.on_status_changed = on_status
+    trouble = file_trouble()
+    if trouble:
+        QTimer.singleShot(2500, lambda: pet.say("有檔案寫錯了", trouble))
 
     # 自動更新
     updater = Updater(app)

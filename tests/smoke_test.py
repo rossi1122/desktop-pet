@@ -8340,6 +8340,37 @@ if st_bk51 is None:
 else:
     st_file.write_text(st_bk51, encoding="utf-8")
 
+# ---------- v1.51.1：設定檔、存檔壞掉時不可以把使用者的內容弄丟 ----------
+_dir511 = Path(_tf_top.mkdtemp(prefix="broken-test-"))
+_files511 = (d.SETTINGS_FILE, d.STATE_FILE, dict(d.S))
+d.SETTINGS_FILE, d.STATE_FILE = _dir511 / "user_settings.json", _dir511 / "local_state.json"
+d.BROKEN_FILES.clear(); d.BAD_SETTINGS.clear()
+d.SETTINGS_FILE.write_text('{"collar_text": "小胖", "size": 256}', encoding="utf-8-sig")
+check(d.load_settings()["collar_text"] == "小胖" and not d.BROKEN_FILES, "有 BOM 的設定檔要讀得到")
+d.SETTINGS_FILE.write_text('{"collar_text": "小胖", "size": 256,}', encoding="utf-8")
+check(d.load_settings()["size"] == d.DEFAULT_SETTINGS["size"], "設定檔格式壞掉時要用預設值")
+_keep511 = d.broken_copy(d.SETTINGS_FILE)
+check(_keep511.exists() and "小胖" in _keep511.read_text(encoding="utf-8"), "設定檔格式壞掉時要留下原本的內容")
+check(d.BROKEN_FILES == ["user_settings.json"] and _keep511.name in d.file_trouble(), "設定檔壞掉要告訴使用者內容留在哪裡")
+d.S["collar_text"] = "執行中的名字"
+d.SETTINGS_FILE.write_text('{"collar_text": ', encoding="utf-8")
+d.save_setting("character", "cat")
+check(json.loads(d.SETTINGS_FILE.read_text(encoding="utf-8")).get("collar_text") == "執行中的名字", "執行中設定檔被改壞，存一項設定不能弄丟其他項")
+d.SETTINGS_FILE.write_text(json.dumps({"size": "大", "stocks": 5, "temp_threshold": "23", "collar_text": "小胖"}), encoding="utf-8")
+_got511 = d.load_settings()
+check(_got511["size"] == d.DEFAULT_SETTINGS["size"] and _got511["stocks"] == d.DEFAULT_SETTINGS["stocks"], "填錯的設定要先用預設值")
+check(_got511["temp_threshold"] == "23" and _got511["collar_text"] == "小胖", "沒填錯的設定要照使用者的")
+check(sorted(d.BAD_SETTINGS) == ["size", "stocks"] and "size" in d.file_trouble(), "要告訴使用者哪幾項填錯")
+check(json.loads(d.SETTINGS_FILE.read_text(encoding="utf-8"))["size"] == "大", "填錯的設定要留在檔案裡讓使用者自己改")
+d.STATE_FILE.write_text('{"gems": 123, "x"', encoding="utf-8")
+check(d.load_json(d.STATE_FILE, {}) == {} and "123" in d.broken_copy(d.STATE_FILE).read_text(encoding="utf-8"), "存檔壞掉時要留下原本的內容")
+d.save_json(d.STATE_FILE, {"a": 1})
+check(json.loads(d.STATE_FILE.read_text(encoding="utf-8")) == {"a": 1} and not list(_dir511.glob("*.tmp")), "存檔後不能留下暫存檔")
+check({"user_settings.broken.json", "local_state.broken.json"} <= d.PROTECTED, "壞掉檔案的備份要受保護")
+d.SETTINGS_FILE, d.STATE_FILE = _files511[:2]
+d.S.clear(); d.S.update(_files511[2])
+d.BROKEN_FILES.clear(); d.BAD_SETTINGS.clear()
+
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:
     sf.unlink(missing_ok=True)

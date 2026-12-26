@@ -17,6 +17,8 @@
 ## 個人設定
 `C:\DesktopPet\user_settings.json`（右鍵 → 設定 → 打開設定檔）。自動更新不會覆蓋這個檔案。
 
+改壞了也沒關係：格式錯誤時寵物會先用預設值，原本的內容留在 `user_settings.broken.json`，修好以後改回 `user_settings.json` 再重新啟動就可以了。
+
 | 設定 | 說明 |
 |---|---|
 | `character` | 目前的角色：`gecko`（大蛇丸）/ `cat`（小咪）/ `tooth`（齒） |
