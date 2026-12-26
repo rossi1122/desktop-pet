@@ -296,10 +296,13 @@ tools/petsay.py、petsay.m  讓 Python／MATLAB 叫寵物說話（寫進 say.txt
 tools/train_house_model.py  重新訓練買房基金的模型（開發用，要另外裝 numpy、lightgbm；寵物自己不會執行）
 tools/exam_house_model.py   檢驗新資料對買房基金的模型有沒有用（開發用，每個月的研究用同一把尺考；寵物自己不會執行）
 tests/smoke_test.py    推送前必須通過的自動測試
+tests/live_check.py    真的啟動寵物，再故意弄壞它（設定檔壞掉、斷網、同時開兩個…）
 jlpt/words.json     日語單字庫（N5 → N4 → … 依序，每天 3 個）
 sprites/accessories/  背包配件圖片與 catalog.json
 ROADMAP.md          功能清單（每日更新從這裡挑功能）
 docs/WINDOWS_CHECKLIST.md  在 Windows 實機上一項一項確認功能的檢查表
+docs/PRODUCT.md、DESIGN.md、SECURITY.md  產品、設計、安全的原則（Claude 每次都會先讀）
+CLAUDE.md、.claude/skills/verify/  給 Claude 的工作說明和驗證步驟
 CHANGELOG.md        更新紀錄
 install.bat         Windows 一鍵安裝
 ```
@@ -308,5 +311,5 @@ install.bat         Windows 一鍵安裝
 1. 修改程式 / 圖片（圖片用 `python tools/make_sprites.py sprites` 重新產生）
 2. `version.json`：版本號 +1，並在 `changes` 加上這版的更新內容（給使用者看的中文）
 3. 更新 `CHANGELOG.md`、`ROADMAP.md`
-4. `QT_QPA_PLATFORM=offscreen python tests/smoke_test.py` 必須通過
+4. `python tests/smoke_test.py` 和 `python tests/live_check.py` 都必須通過（完整步驟在 `.claude/skills/verify/SKILL.md`）
 5. commit 並 push 到 `main`
