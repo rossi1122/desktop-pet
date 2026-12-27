@@ -163,6 +163,18 @@
   "tug_war_1": 1,
   "tug_war_2": 1,
   "tug_war_3": -2,
+  "magnify_check_0": 0,
+  "magnify_check_1": 0,
+  "magnify_check_2": 0,
+  "magnify_check_3": -1,
+  "towel_dry_0": 0,
+  "towel_dry_1": 0,
+  "towel_dry_2": 0,
+  "towel_dry_3": 0,
+  "fish_release_0": 0,
+  "fish_release_1": 0,
+  "fish_release_2": 0,
+  "fish_release_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -222,7 +234,15 @@
   "thumbs_up_0": 0,
   "thumbs_up_1": 0,
   "thumbs_up_2": 0,
-  "thumbs_up_3": 0
+  "thumbs_up_3": 0,
+  "umbrella_spin_0": 0,
+  "umbrella_spin_1": -1,
+  "umbrella_spin_2": 0,
+  "umbrella_spin_3": -1,
+  "kite_0": 0,
+  "kite_1": -1,
+  "kite_2": 0,
+  "kite_3": -1
  },
  "anchors": {
   "idle_0": {
@@ -2621,6 +2641,174 @@
     33
    ]
   },
+  "magnify_check_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "magnify_check_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "magnify_check_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "magnify_check_3": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "towel_dry_0": {
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "towel_dry_1": {
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "towel_dry_2": {
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "towel_dry_3": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_release_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_release_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_release_2": {
+   "hand": [
+    64,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_release_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -3588,6 +3776,118 @@
     32,
     35
    ]
+  },
+  "umbrella_spin_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_spin_1": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "umbrella_spin_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_spin_3": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "kite_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "kite_1": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "kite_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "kite_3": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -3916,6 +4216,27 @@
    "once": true
   },
   {
+   "id": "magnify_check",
+   "label": "拿放大鏡檢查有沒有蛀牙",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "towel_dry",
+   "label": "泡完澡用小毛巾擦乾",
+   "frames": 4,
+   "hold": 8,
+   "once": true
+  },
+  {
+   "id": "fish_release",
+   "label": "把小魚放回漱口杯，揮手說再見",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -4043,6 +4364,24 @@
    "frames": 4,
    "hold": 12,
    "once": true,
+   "daily": true
+  },
+  {
+   "id": "umbrella_spin",
+   "label": "撐小紙傘轉圈圈",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5,
+   "daily": true
+  },
+  {
+   "id": "kite",
+   "label": "放一隻小風箏",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5,
    "daily": true
   }
  ],

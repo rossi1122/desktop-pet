@@ -156,6 +156,18 @@
   "dig_peek_1": 3,
   "dig_peek_2": 14,
   "dig_peek_3": 14,
+  "firefly_head_0": 0,
+  "firefly_head_1": 0,
+  "firefly_head_2": 0,
+  "firefly_head_3": 0,
+  "dig_out_0": 14,
+  "dig_out_1": 8,
+  "dig_out_2": 0,
+  "dig_out_3": 0,
+  "heat_pack_0": 4,
+  "heat_pack_1": 4,
+  "heat_pack_2": 4,
+  "heat_pack_3": 4,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -215,7 +227,15 @@
   "thumbs_up_0": 0,
   "thumbs_up_1": 0,
   "thumbs_up_2": 0,
-  "thumbs_up_3": 0
+  "thumbs_up_3": 0,
+  "umbrella_spin_0": 0,
+  "umbrella_spin_1": -1,
+  "umbrella_spin_2": 0,
+  "umbrella_spin_3": -1,
+  "kite_0": 0,
+  "kite_1": -1,
+  "kite_2": 0,
+  "kite_3": -1
  },
  "anchors": {
   "idle_0": {
@@ -2522,6 +2542,190 @@
     33
    ]
   },
+  "firefly_head_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_head_1": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_head_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "firefly_head_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "dig_out_0": {
+   "head": [
+    32,
+    23
+   ],
+   "eyes": [
+    32,
+    33
+   ]
+  },
+  "dig_out_1": {
+   "head": [
+    32,
+    17
+   ],
+   "eyes": [
+    32,
+    27
+   ]
+  },
+  "dig_out_2": {
+   "hand": [
+    45,
+    46
+   ],
+   "head": [
+    30,
+    9
+   ],
+   "eyes": [
+    30,
+    19
+   ],
+   "neck": [
+    30,
+    35
+   ]
+  },
+  "dig_out_3": {
+   "hand": [
+    49,
+    46
+   ],
+   "head": [
+    34,
+    9
+   ],
+   "eyes": [
+    34,
+    19
+   ],
+   "neck": [
+    34,
+    35
+   ]
+  },
+  "heat_pack_0": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "heat_pack_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "heat_pack_2": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "heat_pack_3": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -3489,6 +3693,118 @@
     32,
     35
    ]
+  },
+  "umbrella_spin_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_spin_1": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "umbrella_spin_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_spin_3": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "kite_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "kite_1": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "kite_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "kite_3": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
   }
  },
  "actions": [
@@ -3711,6 +4027,28 @@
    "once": true
   },
   {
+   "id": "firefly_head",
+   "label": "螢火蟲停在頭上，眼睛往上看",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "dig_out",
+   "label": "從土堆裡鑽出來抖抖土",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "heat_pack",
+   "label": "冬天窩在暖暖包旁邊，尾巴捲起來",
+   "frames": 4,
+   "hold": 18,
+   "once": false,
+   "secs": 10
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3843,6 +4181,24 @@
    "hold": 12,
    "once": true,
    "daily": true
+  },
+  {
+   "id": "umbrella_spin",
+   "label": "撐小紙傘轉圈圈",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5,
+   "daily": true
+  },
+  {
+   "id": "kite",
+   "label": "放一隻小風箏",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -3877,6 +4233,19 @@
   "wipe_mouth_1": null,
   "dig_peek_2": null,
   "dig_peek_3": null,
+  "dig_out_0": null,
+  "dig_out_2": [
+   19,
+   31,
+   23,
+   5
+  ],
+  "dig_out_3": [
+   23,
+   31,
+   23,
+   5
+  ],
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,

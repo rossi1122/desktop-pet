@@ -40,6 +40,7 @@ QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/live_ch
 | `offline` | 所有連線都連不上，照樣能用 |
 | `settings` | 設定檔不見、有 BOM、多一個逗號、填錯種類 |
 | `state` | 存檔存到一半斷掉 |
+| `ride` | 坐騎：送上門、收服、騎著撿貝殼、紙鶴信差、合照、一週足跡，再重開一次確認還騎著 |
 
 只跑其中幾項：`python tests/live_check.py start settings`。它在暫存資料夾的副本裡執行，不會動到真的設定和存檔。
 

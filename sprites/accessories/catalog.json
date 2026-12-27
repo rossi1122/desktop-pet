@@ -993,5 +993,105 @@
    27
   ],
   "added": "2026-12-27"
+ },
+ {
+  "id": "frog_clip",
+  "name": "小青蛙髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   25
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "lotus_hat",
+  "name": "荷葉帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   21
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "dragonfly_clip",
+  "name": "蜻蜓髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   20
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "goose_feather",
+  "name": "鵝毛髮飾",
+  "slot": "head",
+  "pivot": [
+   11,
+   27
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "bubble_glasses",
+  "name": "泡泡眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "wave_scarf",
+  "name": "波浪圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   11
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "lotus_seed_necklace",
+  "name": "蓮蓬項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "cattail",
+  "name": "香蒲",
+  "slot": "hand",
+  "pivot": [
+   14,
+   28
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "pond_net",
+  "name": "小撈網",
+  "slot": "hand",
+  "pivot": [
+   8,
+   28
+  ],
+  "added": "2026-12-28"
+ },
+ {
+  "id": "goose_toy",
+  "name": "小白鵝玩偶",
+  "slot": "hand",
+  "pivot": [
+   16,
+   27
+  ],
+  "added": "2026-12-28"
  }
 ]

@@ -2311,6 +2311,222 @@
    "pos": "名詞",
    "example": "消しゴムを貸してください。",
    "example_zh": "請借我橡皮擦。"
+  },
+  {
+   "level": "N5",
+   "word": "風",
+   "reading": "かぜ",
+   "meaning": "風",
+   "pos": "名詞",
+   "example": "今日は風が強いです。",
+   "example_zh": "今天風很大。"
+  },
+  {
+   "level": "N5",
+   "word": "晴れ",
+   "reading": "はれ",
+   "meaning": "晴天",
+   "pos": "名詞",
+   "example": "明日は晴れでしょう。",
+   "example_zh": "明天應該是晴天。"
+  },
+  {
+   "level": "N5",
+   "word": "曇り",
+   "reading": "くもり",
+   "meaning": "陰天",
+   "pos": "名詞",
+   "example": "今日は一日曇りでした。",
+   "example_zh": "今天一整天都是陰天。"
+  },
+  {
+   "level": "N5",
+   "word": "降る",
+   "reading": "ふる",
+   "meaning": "（雨、雪）下",
+   "pos": "動詞",
+   "example": "雪が降っています。",
+   "example_zh": "正在下雪。"
+  },
+  {
+   "level": "N5",
+   "word": "吹く",
+   "reading": "ふく",
+   "meaning": "（風）吹",
+   "pos": "動詞",
+   "example": "冷たい風が吹いています。",
+   "example_zh": "吹著冷冷的風。"
+  },
+  {
+   "level": "N5",
+   "word": "晴れる",
+   "reading": "はれる",
+   "meaning": "放晴",
+   "pos": "動詞",
+   "example": "午後は晴れるそうです。",
+   "example_zh": "聽說下午會放晴。"
+  },
+  {
+   "level": "N5",
+   "word": "曇る",
+   "reading": "くもる",
+   "meaning": "變陰",
+   "pos": "動詞",
+   "example": "空が急に曇りました。",
+   "example_zh": "天空突然變陰了。"
+  },
+  {
+   "level": "N5",
+   "word": "月",
+   "reading": "つき",
+   "meaning": "月亮",
+   "pos": "名詞",
+   "example": "今夜は月がきれいですね。",
+   "example_zh": "今晚的月亮好美啊。"
+  },
+  {
+   "level": "N5",
+   "word": "強い",
+   "reading": "つよい",
+   "meaning": "強的",
+   "pos": "い形容詞",
+   "example": "この犬はとても強いです。",
+   "example_zh": "這隻狗很強壯。"
+  },
+  {
+   "level": "N5",
+   "word": "弱い",
+   "reading": "よわい",
+   "meaning": "弱的",
+   "pos": "い形容詞",
+   "example": "私は寒さに弱いです。",
+   "example_zh": "我很怕冷。"
+  },
+  {
+   "level": "N5",
+   "word": "丸い",
+   "reading": "まるい",
+   "meaning": "圓的",
+   "pos": "い形容詞",
+   "example": "丸いお皿を買いました。",
+   "example_zh": "買了圓圓的盤子。"
+  },
+  {
+   "level": "N5",
+   "word": "可愛い",
+   "reading": "かわいい",
+   "meaning": "可愛的",
+   "pos": "い形容詞",
+   "example": "この猫はとても可愛いです。",
+   "example_zh": "這隻貓好可愛。"
+  },
+  {
+   "level": "N5",
+   "word": "汚い",
+   "reading": "きたない",
+   "meaning": "髒的",
+   "pos": "い形容詞",
+   "example": "汚い手で食べないでください。",
+   "example_zh": "請不要用髒手吃東西。"
+  },
+  {
+   "level": "N5",
+   "word": "綺麗",
+   "reading": "きれい",
+   "meaning": "漂亮、乾淨",
+   "pos": "な形容詞",
+   "example": "部屋を綺麗にしました。",
+   "example_zh": "把房間打掃乾淨了。"
+  },
+  {
+   "level": "N5",
+   "word": "先週",
+   "reading": "せんしゅう",
+   "meaning": "上週",
+   "pos": "名詞",
+   "example": "先週、海へ行きました。",
+   "example_zh": "上週去了海邊。"
+  },
+  {
+   "level": "N5",
+   "word": "来週",
+   "reading": "らいしゅう",
+   "meaning": "下週",
+   "pos": "名詞",
+   "example": "来週、テストがあります。",
+   "example_zh": "下週有考試。"
+  },
+  {
+   "level": "N5",
+   "word": "今週",
+   "reading": "こんしゅう",
+   "meaning": "這週",
+   "pos": "名詞",
+   "example": "今週はとても忙しいです。",
+   "example_zh": "這週非常忙。"
+  },
+  {
+   "level": "N5",
+   "word": "去年",
+   "reading": "きょねん",
+   "meaning": "去年",
+   "pos": "名詞",
+   "example": "去年、日本へ行きました。",
+   "example_zh": "去年去了日本。"
+  },
+  {
+   "level": "N5",
+   "word": "来年",
+   "reading": "らいねん",
+   "meaning": "明年",
+   "pos": "名詞",
+   "example": "来年、また来ます。",
+   "example_zh": "明年會再來。"
+  },
+  {
+   "level": "N5",
+   "word": "今年",
+   "reading": "ことし",
+   "meaning": "今年",
+   "pos": "名詞",
+   "example": "今年の冬は寒いです。",
+   "example_zh": "今年冬天很冷。"
+  },
+  {
+   "level": "N5",
+   "word": "誕生日",
+   "reading": "たんじょうび",
+   "meaning": "生日",
+   "pos": "名詞",
+   "example": "誕生日おめでとう！",
+   "example_zh": "生日快樂！"
+  },
+  {
+   "level": "N5",
+   "word": "夕方",
+   "reading": "ゆうがた",
+   "meaning": "傍晚",
+   "pos": "名詞",
+   "example": "夕方に公園を散歩します。",
+   "example_zh": "傍晚在公園散步。"
+  },
+  {
+   "level": "N5",
+   "word": "散歩",
+   "reading": "さんぽ",
+   "meaning": "散步",
+   "pos": "名詞・する動詞",
+   "example": "毎朝、犬と散歩します。",
+   "example_zh": "每天早上和狗散步。"
+  },
+  {
+   "level": "N5",
+   "word": "旅行",
+   "reading": "りょこう",
+   "meaning": "旅行",
+   "pos": "名詞・する動詞",
+   "example": "夏休みに旅行に行きます。",
+   "example_zh": "暑假要去旅行。"
   }
  ]
 }

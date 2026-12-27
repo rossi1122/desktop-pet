@@ -168,5 +168,39 @@
     1
    ]
   }
+ },
+ {
+  "id": "white_goose",
+  "name": "大白鵝",
+  "kind": "water",
+  "seat": 48,
+  "rider_dx": -8,
+  "rider_scale": 0.6,
+  "added": "2026-12-28",
+  "arrival": "ripple_leap",
+  "arrival_name": "從水面一圈一圈的藍色波紋裡躍出來",
+  "desc": "白白胖胖的大鵝，額頭上一顆小橘包，脖子綁著水藍色小緞帶。載著你在桌面上游泳，脖子一伸一縮，腳掌在水底下划呀划。",
+  "food": [
+   "herb",
+   "potato",
+   "pearl"
+  ],
+  "ride": 16,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    1
+   ],
+   "move": [
+    0,
+    1,
+    0,
+    1
+   ]
+  }
  }
 ]

@@ -160,6 +160,18 @@
   "laptop_nap_1": 6,
   "laptop_nap_2": 6,
   "laptop_nap_3": 6,
+  "snow_window_0": 4,
+  "snow_window_1": 4,
+  "snow_window_2": 4,
+  "snow_window_3": 4,
+  "stocking_bell_0": 8,
+  "stocking_bell_1": 4,
+  "stocking_bell_2": 0,
+  "stocking_bell_3": 0,
+  "door_wait_0": 4,
+  "door_wait_1": 4,
+  "door_wait_2": 4,
+  "door_wait_3": 4,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -219,7 +231,15 @@
   "thumbs_up_0": 0,
   "thumbs_up_1": 0,
   "thumbs_up_2": 0,
-  "thumbs_up_3": 0
+  "thumbs_up_3": 0,
+  "umbrella_spin_0": 0,
+  "umbrella_spin_1": -1,
+  "umbrella_spin_2": 0,
+  "umbrella_spin_3": -1,
+  "kite_0": 0,
+  "kite_1": -1,
+  "kite_2": 0,
+  "kite_3": -1
  },
  "anchors": {
   "idle_0": {
@@ -2562,6 +2582,198 @@
     41
    ]
   },
+  "snow_window_0": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "snow_window_1": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "snow_window_2": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "snow_window_3": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "stocking_bell_0": {
+   "head": [
+    32,
+    17
+   ],
+   "eyes": [
+    32,
+    27
+   ]
+  },
+  "stocking_bell_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ]
+  },
+  "stocking_bell_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ]
+  },
+  "stocking_bell_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ]
+  },
+  "door_wait_0": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "door_wait_1": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "door_wait_2": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "door_wait_3": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -3529,6 +3741,118 @@
     32,
     35
    ]
+  },
+  "umbrella_spin_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_spin_1": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "umbrella_spin_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_spin_3": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "kite_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "kite_1": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "kite_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "kite_3": {
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
   }
  },
  "actions": [
@@ -3760,6 +4084,29 @@
    "secs": 10
   },
   {
+   "id": "snow_window",
+   "label": "坐在窗台上看下雪",
+   "frames": 4,
+   "hold": 18,
+   "once": false,
+   "secs": 10
+  },
+  {
+   "id": "stocking_bell",
+   "label": "從聖誕襪裡鑽出來，叼一顆小鈴鐺",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "door_wait",
+   "label": "蹲在門口等你，尾巴左右甩",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 6
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -3892,6 +4239,24 @@
    "hold": 12,
    "once": true,
    "daily": true
+  },
+  {
+   "id": "umbrella_spin",
+   "label": "撐小紙傘轉圈圈",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5,
+   "daily": true
+  },
+  {
+   "id": "kite",
+   "label": "放一隻小風箏",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -3964,6 +4329,8 @@
   "stocking_1": null,
   "stocking_2": null,
   "stocking_3": null,
+  "stocking_bell_0": null,
+  "stocking_bell_1": null,
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,

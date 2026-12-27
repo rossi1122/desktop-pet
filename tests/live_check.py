@@ -108,6 +108,114 @@ class LivePet(d.Pet):
         self.shot("after_mash")
         done()
 
+    # ----- v1.53 坐騎：照使用者的操作走一次（大白鵝送上門 → 點一下收服 → 騎著散步 → 撿貝殼 → 紙鶴信差 → 合照 → 一週足跡）-----
+    def plan_ride(self):
+        import datetime
+        cat = d.load_mount_catalog()
+        self.mount_catalog = cat
+        ms = d.mount_state()
+        ms["owned"] = {m["id"]: "2026-12-20" for m in cat if m["id"] != "white_goose"}
+        ms["last_arrival"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        d.save_mount_state(ms)
+        m = self.check_mount_arrival()
+        self.note("大白鵝送上門", m is not None and m["id"] == "white_goose", m and m["id"])
+        self.note("同一時間不會送第二隻", self.check_mount_arrival() is None)
+        QTimer.singleShot(1800, self.ride_mid)
+
+    def ride_mid(self):
+        w = self.mount_arrival
+        if w is None:
+            self.note("出現動畫還在", False)
+            return done()
+        img = w.grab().toImage()
+        img.save(os.path.join(shots, os.environ["LIVE_TAG"] + "_arrival_mid.png"))
+        self.note("出現動畫播到一半就點：不能收服", (w.mouseReleaseEvent(_Click()) or True) and not d.mount_state()["owned"].get("white_goose"))
+        QTimer.singleShot(4500, self.ride_claim)
+
+    def ride_claim(self):
+        w = self.mount_arrival
+        self.note("出現動畫播完了", w is not None and w.arrived, w and w.t)
+        if w is None:
+            return done()
+        w.grab().toImage().save(os.path.join(shots, os.environ["LIVE_TAG"] + "_arrival_end.png"))
+        w.mouseReleaseEvent(_Click())
+        w.mouseReleaseEvent(_Click())
+        ms = d.mount_state()
+        self.note("點一下收服、自動騎上去", ms["owned"].get("white_goose") and self.mount and self.mount["id"] == "white_goose", ms["riding"])
+        self.set_state("walk", 2)
+        QTimer.singleShot(1500, self.ride_finds)
+
+    def ride_finds(self):
+        self.shot("riding_goose")
+        self.fan = None
+        class R:
+            def random(self):
+                return 0.0
+        g0 = d.gems()
+        f = self.check_ride_finds(rnd=R())
+        self.note("騎大白鵝：漂來小貝殼", f is not None and f.kind == "shell")
+        if f is None:
+            return done()
+        def click_shell():
+            f.grab().toImage().save(os.path.join(shots, os.environ["LIVE_TAG"] + "_shell.png"))
+            f.mouseReleaseEvent(_Click()); f.mouseReleaseEvent(_Click())
+            self.note("點小貝殼得 2 晶石（連點兩次只算一次）", d.gems() == g0 + 2, d.gems() - g0)
+            QTimer.singleShot(1200, self.ride_letter)
+        QTimer.singleShot(2500, click_shell)
+
+    def ride_letter(self):
+        class R:
+            def random(self):
+                return 0.0
+        self.note("小貝殼撿完就消失", self.ride_find is None)
+        self.ride("paper_crane", quiet=True)
+        f = self.check_ride_finds(rnd=R())
+        self.note("騎大紙鶴：飄來小紙條", f is not None and f.kind == "letter")
+        if f is None:
+            return done()
+        def open_letter():
+            f.mouseReleaseEvent(_Click())
+            self.note("小紙條打開有字", "小紙條上寫著" in self.bubble.text, self.bubble.text[:30])
+            self.ride_photo()
+        QTimer.singleShot(2000, open_letter)
+
+    def ride_photo(self):
+        import tempfile
+        d.PHOTO_DIR_OVERRIDE = tempfile.mkdtemp(prefix="pet-photo-")
+        dlg = d.MountCodexDialog(self)
+        dlg.show()
+        btn = dlg.photo_btns.get("white_goose")
+        self.note("圖鑑有大白鵝的合照按鈕", btn is not None)
+        if btn is not None:
+            btn.click()
+            files = os.listdir(d.PHOTO_DIR_OVERRIDE)
+            self.note("按合照存成一張 PNG", len(files) == 1 and files[0].endswith(".png"), files)
+            if files:
+                import shutil
+                shutil.copy(os.path.join(d.PHOTO_DIR_OVERRIDE, files[0]), os.path.join(shots, os.environ["LIVE_TAG"] + "_photo.png"))
+        self.note("拍完合照還騎著大紙鶴", self.mount and self.mount["id"] == "paper_crane")
+        dlg.close()
+        mp = d.MapDialog(self)
+        mp.show()
+        self.note("桌面地圖切到一週的足跡", mp.toggle_week() == "week", mp.day_note.text()[:30])
+        mp.grab().toImage().save(os.path.join(shots, os.environ["LIVE_TAG"] + "_map_week.png"))
+        mp.close()
+        self.ride("white_goose", quiet=True)
+        QTimer.singleShot(800, done)
+
+    def plan_ride_again(self):                  # 重新開機：還騎著大白鵝、不會再送一次
+        self.note("重開以後還騎著大白鵝", self.mount and self.mount["id"] == "white_goose", (self.mount or {}).get("id"))
+        self.note("重開以後不會再送一次", self.check_mount_arrival() is None)
+        self.shot("ride_again")
+        QTimer.singleShot(800, done)
+
+
+class _Click:
+    """假的滑鼠左鍵放開"""
+    def button(self):
+        from PySide6.QtCore import Qt
+        return Qt.LeftButton
+
 
 d.Pet = LivePet
 code = d.main()
@@ -245,8 +353,14 @@ def check_state(box):
     report("存檔壞掉：原本的內容還找得回來", kept, "、".join(kept) or "內容已經被蓋掉")
 
 
+def check_ride(box):
+    """v1.53 坐騎：大白鵝送上門、收服、撿貝殼、紙鶴信差、合照、一週足跡；再重開一次確認還騎著"""
+    common("坐騎", box, *box.run("ride", timeout=120))
+    common("坐騎重開", box, *box.run("ride_again", timeout=60))
+
+
 CHECKS = {"start": check_start, "mash": check_mash, "twice": check_twice, "offline": check_offline,
-          "settings": check_settings, "state": check_state}
+          "settings": check_settings, "state": check_state, "ride": check_ride}
 
 
 def main():
