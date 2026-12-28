@@ -1093,5 +1093,105 @@
    27
   ],
   "added": "2026-12-28"
+ },
+ {
+  "id": "conductor_cap",
+  "name": "列車長帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "ticket_clip",
+  "name": "車票髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   23
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "chimney_hat",
+  "name": "小煙囪帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "headlight_glasses",
+  "name": "車燈眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "soot_mustache",
+  "name": "煤灰小鬍子",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "pocket_watch",
+  "name": "懷錶項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "rail_scarf",
+  "name": "鐵道格紋領巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   11
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "signal_lamp",
+  "name": "紅綠信號燈",
+  "slot": "hand",
+  "pivot": [
+   16,
+   4
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "ticket_punch",
+  "name": "剪票夾",
+  "slot": "hand",
+  "pivot": [
+   8,
+   27
+  ],
+  "added": "2026-12-29"
+ },
+ {
+  "id": "toy_train",
+  "name": "小火車玩偶",
+  "slot": "hand",
+  "pivot": [
+   14,
+   26
+  ],
+  "added": "2026-12-29"
  }
 ]

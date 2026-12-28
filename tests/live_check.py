@@ -114,11 +114,11 @@ class LivePet(d.Pet):
         cat = d.load_mount_catalog()
         self.mount_catalog = cat
         ms = d.mount_state()
-        ms["owned"] = {m["id"]: "2026-12-20" for m in cat if m["id"] != "white_goose"}
+        ms["owned"] = {m["id"]: "2026-12-20" for m in cat if m["id"] != NEWEST}
         ms["last_arrival"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         d.save_mount_state(ms)
         m = self.check_mount_arrival()
-        self.note("大白鵝送上門", m is not None and m["id"] == "white_goose", m and m["id"])
+        self.note("今天的新坐騎（蒸汽小火車頭）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
         self.note("同一時間不會送第二隻", self.check_mount_arrival() is None)
         QTimer.singleShot(1800, self.ride_mid)
 
@@ -129,7 +129,7 @@ class LivePet(d.Pet):
             return done()
         img = w.grab().toImage()
         img.save(os.path.join(shots, os.environ["LIVE_TAG"] + "_arrival_mid.png"))
-        self.note("出現動畫播到一半就點：不能收服", (w.mouseReleaseEvent(_Click()) or True) and not d.mount_state()["owned"].get("white_goose"))
+        self.note("出現動畫播到一半就點：不能收服", (w.mouseReleaseEvent(_Click()) or True) and not d.mount_state()["owned"].get(NEWEST))
         QTimer.singleShot(4500, self.ride_claim)
 
     def ride_claim(self):
@@ -141,7 +141,19 @@ class LivePet(d.Pet):
         w.mouseReleaseEvent(_Click())
         w.mouseReleaseEvent(_Click())
         ms = d.mount_state()
-        self.note("點一下收服、自動騎上去", ms["owned"].get("white_goose") and self.mount and self.mount["id"] == "white_goose", ms["riding"])
+        self.note("點一下收服、自動騎上去", ms["owned"].get(NEWEST) and self.mount and self.mount["id"] == NEWEST, ms["riding"])
+        self.set_state("walk", 2)
+        QTimer.singleShot(1200, self.shot_train)
+
+    def shot_train(self):                       # v1.54 騎著小火車頭散步、整點報時冒蒸汽
+        import datetime
+        self.shot("riding_train")
+        self.chime_hour = ""
+        t = self.check_train_chime(datetime.datetime.combine(datetime.date.today(), datetime.time(10, 1)))
+        self.note("騎小火車頭整點報時", bool(t) and self.steam_on(), t)
+        self.shot("train_chime")
+        self.note("同一個整點不會報兩次", self.check_train_chime(datetime.datetime.combine(datetime.date.today(), datetime.time(10, 3))) is None)
+        self.ride("white_goose", quiet=True)
         self.set_state("walk", 2)
         QTimer.singleShot(1500, self.ride_finds)
 
@@ -195,6 +207,19 @@ class LivePet(d.Pet):
                 shutil.copy(os.path.join(d.PHOTO_DIR_OVERRIDE, files[0]), os.path.join(shots, os.environ["LIVE_TAG"] + "_photo.png"))
         self.note("拍完合照還騎著大紙鶴", self.mount and self.mount["id"] == "paper_crane")
         dlg.close()
+        self.dismount(quiet=True)                 # v1.54 拍照模式：右鍵 → 拍一張照片 → 背景：星空
+        menu = d.build_menu(self)
+        ph = [a for a in menu.actions() if a.menu() and a.text().startswith("拍一張照片")]
+        self.note("右鍵有「拍一張照片」", bool(ph))
+        if ph:
+            before = set(os.listdir(d.PHOTO_DIR_OVERRIDE))
+            [a for a in ph[0].menu().actions() if "星空" in a.text()][0].trigger()
+            new = [f for f in os.listdir(d.PHOTO_DIR_OVERRIDE) if f not in before]
+            self.note("拍照模式存成一張 PNG", len(new) == 1 and new[0].startswith("photo_"), new)
+            if new:
+                import shutil
+                shutil.copy(os.path.join(d.PHOTO_DIR_OVERRIDE, new[0]), os.path.join(shots, os.environ["LIVE_TAG"] + "_pet_photo.png"))
+        menu.deleteLater()
         mp = d.MapDialog(self)
         mp.show()
         self.note("桌面地圖切到一週的足跡", mp.toggle_week() == "week", mp.day_note.text()[:30])
@@ -208,6 +233,9 @@ class LivePet(d.Pet):
         self.note("重開以後不會再送一次", self.check_mount_arrival() is None)
         self.shot("ride_again")
         QTimer.singleShot(800, done)
+
+
+NEWEST = "steam_train"                          # 今天的新坐騎
 
 
 class _Click:

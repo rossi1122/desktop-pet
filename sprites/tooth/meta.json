@@ -175,6 +175,18 @@
   "fish_release_1": 0,
   "fish_release_2": 0,
   "fish_release_3": 0,
+  "apple_bite_0": 0,
+  "apple_bite_1": 0,
+  "apple_bite_2": 0,
+  "apple_bite_3": 0,
+  "magnify_bug_0": 1,
+  "magnify_bug_1": 1,
+  "magnify_bug_2": -5,
+  "magnify_bug_3": 0,
+  "towel_cape_0": 0,
+  "towel_cape_1": -1,
+  "towel_cape_2": 0,
+  "towel_cape_3": -1,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -242,7 +254,15 @@
   "kite_0": 0,
   "kite_1": -1,
   "kite_2": 0,
-  "kite_3": -1
+  "kite_3": -1,
+  "umbrella_shake_0": 0,
+  "umbrella_shake_1": 0,
+  "umbrella_shake_2": 0,
+  "umbrella_shake_3": 0,
+  "bubble_wand_0": 0,
+  "bubble_wand_1": 0,
+  "bubble_wand_2": 0,
+  "bubble_wand_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2809,6 +2829,182 @@
     35
    ]
   },
+  "apple_bite_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "apple_bite_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "apple_bite_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "apple_bite_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "magnify_bug_0": {
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "magnify_bug_1": {
+   "head": [
+    32,
+    11
+   ],
+   "eyes": [
+    32,
+    21
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
+  "magnify_bug_2": {
+   "hand": [
+    64,
+    25
+   ],
+   "head": [
+    32,
+    5
+   ],
+   "eyes": [
+    32,
+    15
+   ],
+   "neck": [
+    32,
+    30
+   ]
+  },
+  "magnify_bug_3": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "towel_cape_0": {
+   "hand": [
+    62,
+    30
+   ],
+   "eyes": [
+    30,
+    20
+   ],
+   "neck": [
+    30,
+    35
+   ]
+  },
+  "towel_cape_1": {
+   "hand": [
+    65,
+    28
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "towel_cape_2": {
+   "hand": [
+    66,
+    30
+   ],
+   "eyes": [
+    34,
+    20
+   ],
+   "neck": [
+    34,
+    35
+   ]
+  },
+  "towel_cape_3": {
+   "hand": [
+    65,
+    28
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -3888,6 +4084,118 @@
     32,
     34
    ]
+  },
+  "umbrella_shake_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_shake_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_shake_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "umbrella_shake_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_wand_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_wand_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_wand_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_wand_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -3975,6 +4283,18 @@
   ],
   "chased_3": [
    8,
+   32,
+   55,
+   5
+  ],
+  "towel_cape_0": [
+   3,
+   32,
+   55,
+   5
+  ],
+  "towel_cape_2": [
+   7,
    32,
    55,
    5
@@ -4237,6 +4557,28 @@
    "once": true
   },
   {
+   "id": "apple_bite",
+   "label": "咬一口蘋果，咔嚓",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "magnify_bug",
+   "label": "放大鏡看到小蛀牙蟲，嚇一跳",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "towel_cape",
+   "label": "毛巾披在頭上當斗篷跑兩步",
+   "frames": 4,
+   "hold": 6,
+   "once": false,
+   "secs": 4
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -4382,6 +4724,23 @@
    "hold": 8,
    "once": false,
    "secs": 5,
+   "daily": true
+  },
+  {
+   "id": "umbrella_shake",
+   "label": "收傘甩甩水",
+   "frames": 4,
+   "hold": 8,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "bubble_wand",
+   "label": "拿泡泡棒吹泡泡",
+   "frames": 4,
+   "hold": 12,
+   "once": false,
+   "secs": 6,
    "daily": true
   }
  ],

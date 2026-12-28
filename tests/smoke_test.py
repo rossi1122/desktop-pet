@@ -99,7 +99,10 @@ COVER28 = {"nap": ("hand", "neck", "head"), "lounge": ("hand", "neck", "head"), 
            # v1.53：鑽出土堆／聖誕襪、抱尾巴靠暖暖包、拿放大鏡／毛巾／小魚／紙傘／風箏線
            "dig_out": ("hand", "neck"), "heat_pack": ("hand",), "stocking_bell": ("hand", "neck"),
            "magnify_check": ("hand",), "towel_dry": ("hand", "head"), "fish_release": ("hand",),
-           "umbrella_spin": ("hand",), "kite": ("hand",)}
+           "umbrella_spin": ("hand",), "kite": ("hand",),
+           # v1.54：叼鈴鐺、拿蘋果／放大鏡／收起來的傘／泡泡棒、毛巾蓋頭
+           "bell_run": ("neck",), "apple_bite": ("hand",), "magnify_bug": ("hand",), "towel_cape": ("head",),
+           "umbrella_shake": ("hand",), "bubble_wand": ("hand",)}
 need = {f"{a}{o}" for a in ("base", "overear", "wired") for o in ("", "_short", "_long")}
 for c in ("gecko", "cat", "tooth"):
     check(c in pet.chars, f"缺少角色 {c}")
@@ -2746,7 +2749,7 @@ for c, extra in NEW28.items():
     check(DAILY28 | extra <= set(acts28) and len(acts28) >= 15, f"{c} 的新動作不齊：{sorted(DAILY28 | extra - set(acts28))}")
     check(len({a["label"] for a in acts28.values()}) == len(acts28), f"{c} 有兩個動作名字一樣")
     daily_ = {a for a, v in acts28.items() if v.get("daily")}
-    check(daily_ == DAILY28 | ({"lounge", "zone", "tea"} if c == "tooth" else {"nap", "doze", "tea"}) | {"bento", "water_plant", "clap", "thumbs_up", "umbrella_spin", "kite"},   # v1.51 吃便當、澆花；v1.52 拍手、比讚；v1.53 紙傘、風箏
+    check(daily_ == DAILY28 | ({"lounge", "zone", "tea"} if c == "tooth" else {"nap", "doze", "tea"}) | {"bento", "water_plant", "clap", "thumbs_up", "umbrella_spin", "kite", "umbrella_shake", "bubble_wand"},   # v1.51 吃便當、澆花；v1.52 拍手、比讚；v1.53 紙傘、風箏；v1.54 收傘、吹泡泡
           f"{c} 的日常動作標記不對：{sorted(daily_)}")
     for var, sprites in variants.items():                       # 18 種造型每一種都要有圖，不然會變回待機的樣子
         miss = [a for a in acts28 if len(sprites.get(a, [])) != acts28[a]["frames"]]
@@ -8882,6 +8885,250 @@ if st_bk53 is None:
     st_file.unlink(missing_ok=True)
 else:
     st_file.write_text(st_bk53, encoding="utf-8")
+
+# ======================= v1.54.0 蒸汽小火車頭（鐵軌一節一節鋪過來）、小火車整點報時、合照背景、拍照模式、貝殼收藏冊、月底下班、新動作、換場、配件 =======================
+import datetime as _dt54
+import tempfile as _tmp54
+st_bk54 = st_file.read_text(encoding="utf-8") if st_file.exists() else None
+pet.__dict__.pop("action", None)
+pet.finish_switch("gecko"); pet.hatch = None; pet.bubble.hide(); pet.state = "idle"; pet.mount = None; pet.fan = None
+if pet.mount_arrival is not None:
+    pet.mount_arrival.timer.stop(); pet.mount_arrival.close(); pet.mount_arrival = None
+cat54 = d.load_mount_catalog()
+pet.mount_catalog = cat54
+tr54 = next((m for m in cat54 if m["id"] == "steam_train"), None)
+check(tr54 is not None and tr54["added"] == "2026-12-29" and tr54["kind"] == "ground"
+      and tr54["arrival"] == "rail_track" and tr54["arrival"] in d.ARRIVALS
+      and hasattr(d.MountArrival, "paint_arrival_rail_track"), "缺少今天的新坐騎（蒸汽小火車頭、鐵軌鋪過來）")
+for st_, n_ in tr54["frames"].items():
+    for k in range(n_):
+        for layer in ("back", "front"):
+            check((d.MOUNT_DIR / "steam_train" / f"{st_}_{layer}_{k}.png").exists(), f"蒸汽小火車頭少了 {st_}_{layer}_{k}.png")
+check(len({m["arrival"] for m in cat54}) == len(cat54) and len({m["name"] for m in cat54}) == len(cat54)
+      and len({m["id"] for m in cat54}) == len(cat54), "坐騎和出現方式不能跟以前重複")
+check(len({d.ARRIVALS[m["arrival"]]["name"] for m in cat54}) == len(cat54), "出現方式的名稱也不能重複")
+check(cat54[cat54.index(tr54) - 1]["kind"] != tr54["kind"], "今天的坐騎種類要跟前一隻不一樣")
+check(all(f in d.INGREDIENTS for f in tr54.get("food", [])) and tr54.get("food"), "蒸汽小火車頭最愛吃的要是料理鍋的食材")
+st_file.unlink(missing_ok=True)
+ms54 = d.mount_state()
+ms54["owned"] = {"chubby_bunny": "2026-12-23", "cloud_sheep": "2026-12-24", "sailboat": "2026-12-25",
+                 "snore_turtle": "2026-12-26", "paper_crane": "2026-12-27", "white_goose": "2026-12-28"}
+ms54["last_arrival"] = "2026-12-28"
+d.save_mount_state(ms54)
+day54 = _dt54.date(2026, 12, 29)
+check(d.next_mount_due(cat54, ms54, _dt54.date(2026, 12, 28)) is None, "今天的坐騎不能提早送")
+m54 = pet.check_mount_arrival(day54)
+check(m54 is not None and m54["id"] == "steam_train", f"今天應該送蒸汽小火車頭：{m54 and m54['id']}")
+w54 = pet.mount_arrival
+w54.timer.stop()
+w54.t = 30
+w54.mouseReleaseEvent(_ev40)
+check(not d.mount_state()["owned"].get("steam_train"), "動畫還沒播完就點，不能收服")
+shots54 = {}
+for t in range(w54.total + 3):
+    w54.t = t
+    w54.repaint()
+    img54 = w54.grab().toImage()
+    check(not img54.isNull(), f"鐵軌出現第 {t} 格畫不出來")
+    if t in (10, 38, 60, 90, 108, 120, w54.total + 2):
+        shots54[t] = img54
+keys54 = sorted(shots54)
+check(all(shots54[a] != shots54[b] for a, b in zip(keys54, keys54[1:])), "出現動畫要有在動")
+check(pet.check_mount_arrival(day54) is None, "已經有一隻在等就不能再送")
+w54.mouseReleaseEvent(_ev40)
+w54.mouseReleaseEvent(_ev40)                                     # 連點兩次：只收一次
+ms54 = d.mount_state()
+check(ms54["owned"].get("steam_train") == "2026-12-29" and ms54["riding"] == "steam_train" and pet.mount and pet.mount["id"] == "steam_train",
+      f"收服蒸汽小火車頭要進圖鑑、自動騎上去：{ms54}")
+check(pet.check_mount_arrival(day54) is None and d.next_mount_due(cat54, ms54, day54) is None, "同一天不會送兩隻")
+check(d.next_mount_due([m for m in cat54 if m["added"] <= "2026-12-29"], ms54, _dt54.date(2026, 12, 30)) is None, "隔天沒有新坐騎就不送")
+pet.fan = None
+for c in ("gecko", "cat", "tooth"):
+    pet.finish_switch(c)
+    check(pet.ride("steam_train", quiet=True) and pet.mount_lift() == 0, f"{c} 騎不上蒸汽小火車頭（地上的不離地）")
+    for stt, dr in (("idle", 1), ("walk", -1)):
+        pet.state, pet.direction = stt, dr
+        for fr in range(0, 30, 7):
+            pet.frame = fr
+            pet.repaint()
+            check(not pet.grab().toImage().isNull(), f"{c} 騎蒸汽小火車頭 {stt} 畫不出來")
+    pet.state = "idle"; pet.frame = 0; pet.direction = 1; pet.repaint()
+    ridden54 = pet.grab().toImage()
+    pet.mount = None; pet.repaint()
+    check(ridden54 != pet.grab().toImage(), f"{c} 騎蒸汽小火車頭的樣子跟沒騎一樣")
+pet.finish_switch("gecko"); pet.ride("steam_train", quiet=True)
+pet.switch_character("cat")                                      # 騎到一半換角色：要先下來
+check(pet.mount is None and d.mount_state()["riding"] in (None, ""), "換角色時要從小火車頭上下來")
+while pet.hatch:
+    pet.tick()
+pet.finish_switch("gecko"); pet.state = "idle"
+# 小火車整點報時
+pet.ride("steam_train", quiet=True); pet.state = "idle"; pet.chime_hour = ""; pet.steam_until = 0.0
+t9 = _dt54.datetime(2026, 12, 29, 9, 2)
+txt54 = pet.check_train_chime(t9)
+check(txt54 and "9 點" in txt54 and pet.steam_on(), f"騎小火車頭剛過整點要報時、冒蒸汽：{txt54}")
+pet.repaint(); with54 = pet.grab().toImage()
+pet.steam_until = 0.0; pet.repaint()
+check(with54 != pet.grab().toImage(), "蒸汽要畫得出來")
+check(pet.check_train_chime(_dt54.datetime(2026, 12, 29, 9, 5)) is None, "同一個整點只報一次")
+check(pet.check_train_chime(_dt54.datetime(2026, 12, 29, 10, 30)) is None, "整點過太久就不報")
+check(pet.check_train_chime(_dt54.datetime(2026, 12, 29, 23, 0)) is None and pet.check_train_chime(_dt54.datetime(2026, 12, 30, 7, 0)) is None,
+      "晚上 23 點到早上 8 點不報時")
+check("下午 3 點" in (pet.check_train_chime(_dt54.datetime(2026, 12, 29, 15, 0)) or ""), "下午 3 點要說「下午 3 點」")
+pet.chime_hour = ""
+d.S["train_chime"] = False
+check(pet.check_train_chime(_dt54.datetime(2026, 12, 29, 16, 0)) is None, "關掉 train_chime 就不報")
+d.S["train_chime"] = True
+pet.state = "drag"
+check(pet.check_train_chime(_dt54.datetime(2026, 12, 29, 16, 0)) is None, "拖曳的時候不報")
+pet.state = "idle"
+pet.ride("white_goose", quiet=True)
+check(pet.check_train_chime(_dt54.datetime(2026, 12, 29, 17, 0)) is None, "騎別的坐騎不報時")
+pet.dismount(quiet=True); pet.steam_until = 0.0; pet.bubble.hide()
+# 合照背景、拍照模式
+photo54 = Path(_tmp54.mkdtemp(prefix="pet_photo54_"))
+d.PHOTO_DIR_OVERRIDE = str(photo54)
+imgs54 = {}
+for bg in d.PHOTO_BGS:
+    pth = pet.mount_photo("steam_train", bg=bg)
+    check(pth and Path(pth).exists(), f"{bg} 背景的合照沒存成功")
+    imgs54[bg] = d.QImage(pth)
+check(len({im.pixel(6 * 3, 6 * 3) for im in imgs54.values()}) == len(d.PHOTO_BGS), "四種背景要長得不一樣")
+check(len(list(photo54.glob("steam_train_gecko_*.png"))) == len(d.PHOTO_BGS), "同一秒拍好幾張不能互相蓋掉")
+check(pet.mount_photo("steam_train", bg="不存在的背景") is not None, "背景寫錯也要用相紙存起來")
+cx54 = d.MountCodexDialog(pet)
+check(dict(cx54.cells).get("steam_train") is True and "steam_train" in cx54.photo_btns, "圖鑑要有蒸汽小火車頭和合照按鈕")
+cx54.bg_box.setCurrentIndex(list(d.PHOTO_BGS).index("stars"))
+n_before54 = len(list(photo54.glob("*.png")))
+cx54.photo_btns["steam_train"].click()                           # 照使用者的操作：選星空背景、按合照
+check(len(list(photo54.glob("*.png"))) == n_before54 + 1 and "存好" in cx54.photo_note.text(), "選背景後按合照要存一張")
+cx54.close()
+pet.finish_switch("cat"); pet.state = "idle"; pet.mount = None
+pp54 = pet.pet_photo(bg="meadow")
+check(pp54 and Path(pp54).exists() and Path(pp54).name.startswith("photo_cat_") and "照片存好" in pet.bubble.text, f"拍照模式要存一張 PNG：{pp54}")
+pet.ride("steam_train", quiet=True)
+pp54b = pet.pet_photo()
+check(pp54b and Path(pp54b).name.startswith("steam_train_cat_") and pet.mount and pet.mount["id"] == "steam_train", "騎著坐騎拍照要連坐騎一起拍，拍完還騎著")
+(photo54 / "檔案.txt").write_text("x", encoding="utf-8")
+check(pet.pet_photo(folder=photo54 / "檔案.txt" / "sub") is None, "存不了要回傳 None，不能當掉")
+menu54 = d.build_menu(pet)
+ph54 = [a for a in menu54.actions() if a.menu() and a.text().startswith("拍一張照片")]
+check(ph54 and len(ph54[0].menu().actions()) == len(d.PHOTO_BGS), "右鍵要有「拍一張照片」和四種背景")
+n_before54 = len(list(photo54.glob("*.png")))
+ph54[0].menu().actions()[0].trigger()
+check(len(list(photo54.glob("*.png"))) == n_before54 + 1, "按右鍵的拍照要存一張")
+menu54.deleteLater()
+pet.dismount(quiet=True); pet.bubble.hide(); d.PHOTO_DIR_OVERRIDE = ""
+pet.finish_switch("gecko"); pet.state = "idle"
+# 貝殼收藏冊
+class _Rnd54:
+    def __init__(self, v): self.v = v
+    def random(self): return self.v
+check(d.pick_shell(_Rnd54(0.0)) == "pink" and d.pick_shell(_Rnd54(0.999)) == "pearl", "抽貝殼花色要照比重")
+check(len({d.pick_shell(_Rnd54(k / 50)) for k in range(50)}) == len(d.SHELL_KINDS), "每一種花色都抽得到")
+pet.adv.get("codex", {}).pop("shell:mint", None); pet.adv["shell_kinds"] = {}; pet.save_adv()
+st54 = d.load_json(st_file, {}); st54.pop("daily", None); d.save_json(st_file, st54)
+pet.ride("white_goose", quiet=True); pet.state = "idle"; pet.ride_find = None
+sh54 = d.RideFind(pet, "shell", pattern="mint"); sh54.timer.stop(); pet.ride_find = sh54
+for pat in d.SHELL_KINDS:
+    sh54.pattern = pat; sh54.repaint(); check(not sh54.grab().toImage().isNull(), f"{pat} 貝殼畫不出來")
+sh54.pattern = "mint"
+sh54.mouseReleaseEvent(_ev40); sh54.mouseReleaseEvent(_ev40)
+check("shell:mint" in pet.adv["codex"] and pet.shell_count("mint") == 1 and "薄荷小扇貝" in pet.bubble.text and "新的花色" in pet.bubble.text,
+      f"撿到薄荷小扇貝要收進貝殼收藏冊：{pet.bubble.text}")
+sh54.remove(); pet.ride_find = None
+pet.collect_ride_find("shell", pattern="mint")
+check(pet.shell_count("mint") == 2 and "新的花色" not in pet.bubble.text, "撿到一樣的花色不說「新的花色」")
+pet.collect_ride_find("shell", pattern="亂寫的")
+check(pet.shell_count("pink") >= 1, "花色資料不對就當成粉紅扇貝")
+pet.adv["shell_kinds"] = "壞掉"; check(pet.shell_count("mint") == 0, "壞掉的貝殼資料不能當掉"); pet.adv["shell_kinds"] = {"mint": 2}
+pet.save_adv()
+cd54 = d.CodexDialog(pet)
+check(cd54.sections.get("貝殼收藏冊", (0, 0))[1] == len(d.SHELL_KINDS) and cd54.sections["貝殼收藏冊"][0] >= 1, f"冒險圖鑑要有貝殼收藏冊：{cd54.sections}")
+cd54.close()
+pet.dismount(quiet=True); pet.bubble.hide()
+st54 = d.load_json(st_file, {}); st54.pop("daily", None); d.save_json(st_file, st54)
+# 月底下班
+st54 = d.load_json(st_file, {})
+st54["focus_stats"] = {"2026-12-03": {"rounds": 4}, "2026-12-30": {"rounds": 2}, "2026-11-30": {"rounds": 9}, "壞的": "x"}
+st54.pop("offwork_day", None); d.save_json(st_file, st54)
+oh54 = d.S.get("offwork_hour"); d.S["offwork_hour"] = 18
+pet.fireworks = 0
+off54 = pet.check_offwork(_dt54.datetime(2026, 12, 31, 18, 30))
+check(off54 and "這個月也辛苦了" in off54 and "6 輪" in off54 and pet.fireworks > 0, f"月底下班要說這個月辛苦了、報告這個月專注幾輪：{off54}")
+st54 = d.load_json(st_file, {}); st54.pop("offwork_day", None); d.save_json(st_file, st54)
+off54 = pet.check_offwork(_dt54.datetime(2026, 12, 30, 18, 30))
+check(off54 and "這個月" not in off54, "不是月底就不說")
+check("2 月最後一天" in d.Pet.month_end_text(_dt54.datetime(2027, 2, 28, 19, 0), {}), "2 月 28 日也是月底")
+check(d.Pet.month_end_text(_dt54.datetime(2028, 2, 28, 19, 0), {}) == "", "閏年的 2 月 28 日不是月底")
+d.S["offwork_hour"] = oh54 if oh54 is not None else 18
+pet.fireworks = 0; pet.bubble.hide(); pet.set_state("idle", 1)
+# 新動作（每隻 5 個：3 個專屬＋2 個日常）
+for sp54_, acts54 in (("gecko", ["rain_window", "cricket_content", "goose_sniff", "umbrella_shake", "bubble_wand"]),
+                      ("cat", ["snow_pat", "bell_run", "door_greet", "umbrella_shake", "bubble_wand"]),
+                      ("tooth", ["apple_bite", "magnify_bug", "towel_cape", "umbrella_shake", "bubble_wand"])):
+    meta54 = json.loads((ROOT / "sprites" / sp54_ / "meta.json").read_text(encoding="utf-8"))
+    have54 = {a["id"] for a in meta54["actions"]}
+    for a in acts54:
+        check(a in have54 and all((ROOT / "sprites" / sp54_ / f / f"{a}_{k}.png").exists()
+                                  for f in ("base", "overear_cloak", "wired_night", "base_dune") for k in range(4)), f"{sp54_} 少了新動作 {a}")
+        frames54 = [(ROOT / "sprites" / sp54_ / "base" / f"{a}_{k}.png").read_bytes() for k in range(4)]
+        check(len(set(frames54)) >= 2, f"{sp54_} 的 {a} 四格都一樣，沒有在動")
+    pet.finish_switch(sp54_)
+    for a in acts54:
+        check(pet.do_action(a) and pet.state == a, f"{sp54_} 做不了 {a}")
+        for fr in range(0, 60, 15):
+            pet.state_t = fr; pet.repaint(); check(not pet.grab().toImage().isNull(), f"{sp54_} 的 {a} 畫不出來")
+        pet.state = "idle"
+    pet.do_action(acts54[0]); pet.switch_character("gecko" if sp54_ != "gecko" else "cat")   # 做到一半換角色
+    while pet.hatch:
+        pet.tick()
+    check(pet.state not in acts54[:3] or pet.action(pet.state), f"{sp54_} 動作做到一半換角色，不能卡在別人的動作")
+pet.finish_switch("gecko"); pet.state = "idle"
+# 新換場
+for tr54_ in ("walk_out_in", "mirror_flip", "balloon_fly"):
+    check(tr54_ in d.TRANSITIONS and hasattr(pet, "paint_trans_" + tr54_), f"缺少換場 {tr54_}")
+    pet.hatch = {"t": 0, "kind": tr54_, "to": "cat", "from": "gecko"}
+    seen54 = set()
+    for t in range(0, d.TRANSITIONS[tr54_]["end"] + 1, 3):
+        pet.hatch["t"] = t
+        img = d.QImage(pet.width(), pet.height(), d.QImage.Format_ARGB32); img.fill(0)
+        qp = d.QPainter(img); qp.translate(0, d.TOP)
+        try:
+            getattr(pet, "paint_trans_" + tr54_)(qp)
+        except Exception as err:
+            check(False, f"換場 {tr54_} 第 {t} 格出錯：{err}")
+        qp.end()
+        seen54.add(bytes(img.constBits())[:: 997])
+    check(len(seen54) > 5, f"換場 {tr54_} 看起來沒有在動")
+pet.hatch = None
+for tr54_ in ("walk_out_in", "mirror_flip", "balloon_fly"):
+    to54 = "cat" if pet.character != "cat" else "tooth"
+    pet.switch_character(to54)
+    pet.hatch["kind"] = tr54_
+    while pet.hatch:
+        pet.tick()
+    check(pet.character == to54, f"{tr54_} 換場跑完要換成新角色")
+pet.finish_switch("gecko")
+# 新配件（10 個鐵道小物）
+acc_cat54 = {a["id"]: a for a in json.loads((ROOT / "sprites" / "accessories" / "catalog.json").read_text(encoding="utf-8"))}
+new54 = [a for a in acc_cat54.values() if a.get("added") == "2026-12-29"]
+check(len(new54) >= 10 and all((ROOT / "sprites" / "accessories" / f"{a['id']}.png").exists() for a in new54)
+      and {a["slot"] for a in new54} == {"head", "face", "neck", "hand"}, f"新配件不夠：{len(new54)}")
+check(len({a["name"] for a in acc_cat54.values()}) == len(acc_cat54), "配件名字不能重複")
+# 日語單字
+bank54 = d.jlpt_words()
+check(len(bank54) >= 280 + 21 and len(bank54) - 3 * (_dt54.date.today() - _dt54.date(2026, 12, 21)).days >= 90, f"單字存量不夠：{len(bank54)}")
+words54 = json.loads((ROOT / "jlpt" / "words.json").read_text(encoding="utf-8"))
+check(len({w["word"] for w in words54["words"]}) == len(words54["words"]), "單字不能重複")
+lv54 = [words54["levels_order"].index(w["level"]) for w in words54["words"]]
+check(lv54 == sorted(lv54), "單字要照 N5 → N4 的順序")
+check(all(set(w) == {"level", "word", "reading", "meaning", "pos", "example", "example_zh"} for w in words54["words"]), "單字欄位要跟以前一樣")
+pet.bubble.hide(); pet.state = "idle"; pet.mount = None; pet.fan = None
+if st_bk54 is None:
+    st_file.unlink(missing_ok=True)
+else:
+    st_file.write_text(st_bk54, encoding="utf-8")
 
 # 不要把測試產生的設定檔留下來
 if settings_backup is None:

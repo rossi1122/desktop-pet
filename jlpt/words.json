@@ -2527,6 +2527,222 @@
    "pos": "名詞・する動詞",
    "example": "夏休みに旅行に行きます。",
    "example_zh": "暑假要去旅行。"
+  },
+  {
+   "level": "N5",
+   "word": "切符",
+   "reading": "きっぷ",
+   "meaning": "車票",
+   "pos": "名詞",
+   "example": "駅で切符を買います。",
+   "example_zh": "在車站買車票。"
+  },
+  {
+   "level": "N5",
+   "word": "地下鉄",
+   "reading": "ちかてつ",
+   "meaning": "地下鐵、捷運",
+   "pos": "名詞",
+   "example": "地下鉄で会社に行きます。",
+   "example_zh": "搭捷運去公司。"
+  },
+  {
+   "level": "N5",
+   "word": "バス",
+   "reading": "バス",
+   "meaning": "公車",
+   "pos": "名詞",
+   "example": "バスは十分に一本来ます。",
+   "example_zh": "公車每十分鐘來一班。"
+  },
+  {
+   "level": "N5",
+   "word": "タクシー",
+   "reading": "タクシー",
+   "meaning": "計程車",
+   "pos": "名詞",
+   "example": "雨なので、タクシーに乗りました。",
+   "example_zh": "因為下雨，所以搭了計程車。"
+  },
+  {
+   "level": "N5",
+   "word": "地図",
+   "reading": "ちず",
+   "meaning": "地圖",
+   "pos": "名詞",
+   "example": "地図を見ながら歩きます。",
+   "example_zh": "一邊看地圖一邊走。"
+  },
+  {
+   "level": "N5",
+   "word": "荷物",
+   "reading": "にもつ",
+   "meaning": "行李、東西",
+   "pos": "名詞",
+   "example": "荷物が重いです。",
+   "example_zh": "行李很重。"
+  },
+  {
+   "level": "N5",
+   "word": "入口",
+   "reading": "いりぐち",
+   "meaning": "入口",
+   "pos": "名詞",
+   "example": "入口はあちらです。",
+   "example_zh": "入口在那邊。"
+  },
+  {
+   "level": "N5",
+   "word": "出口",
+   "reading": "でぐち",
+   "meaning": "出口",
+   "pos": "名詞",
+   "example": "東の出口で待っています。",
+   "example_zh": "在東邊出口等你。"
+  },
+  {
+   "level": "N5",
+   "word": "橋",
+   "reading": "はし",
+   "meaning": "橋",
+   "pos": "名詞",
+   "example": "川に大きい橋があります。",
+   "example_zh": "河上有一座大橋。"
+  },
+  {
+   "level": "N5",
+   "word": "町",
+   "reading": "まち",
+   "meaning": "城鎮、街上",
+   "pos": "名詞",
+   "example": "この町は静かです。",
+   "example_zh": "這個城鎮很安靜。"
+  },
+  {
+   "level": "N5",
+   "word": "角",
+   "reading": "かど",
+   "meaning": "轉角",
+   "pos": "名詞",
+   "example": "次の角を右に曲がってください。",
+   "example_zh": "請在下一個轉角右轉。"
+  },
+  {
+   "level": "N5",
+   "word": "向こう",
+   "reading": "むこう",
+   "meaning": "對面、那邊",
+   "pos": "名詞",
+   "example": "駅は橋の向こうです。",
+   "example_zh": "車站在橋的對面。"
+  },
+  {
+   "level": "N5",
+   "word": "近く",
+   "reading": "ちかく",
+   "meaning": "附近",
+   "pos": "名詞",
+   "example": "家の近くに公園があります。",
+   "example_zh": "家附近有公園。"
+  },
+  {
+   "level": "N5",
+   "word": "建物",
+   "reading": "たてもの",
+   "meaning": "建築物",
+   "pos": "名詞",
+   "example": "あの白い建物は図書館です。",
+   "example_zh": "那棟白色的建築是圖書館。"
+  },
+  {
+   "level": "N5",
+   "word": "押す",
+   "reading": "おす",
+   "meaning": "按、推",
+   "pos": "動詞",
+   "example": "このボタンを押してください。",
+   "example_zh": "請按這個按鈕。"
+  },
+  {
+   "level": "N5",
+   "word": "引く",
+   "reading": "ひく",
+   "meaning": "拉",
+   "pos": "動詞",
+   "example": "ドアを引いて開けます。",
+   "example_zh": "把門拉開。"
+  },
+  {
+   "level": "N5",
+   "word": "持つ",
+   "reading": "もつ",
+   "meaning": "拿、帶著",
+   "pos": "動詞",
+   "example": "傘を持って出かけます。",
+   "example_zh": "帶著傘出門。"
+  },
+  {
+   "level": "N5",
+   "word": "置く",
+   "reading": "おく",
+   "meaning": "放、擺",
+   "pos": "動詞",
+   "example": "鞄を机の上に置きました。",
+   "example_zh": "把包包放在桌上了。"
+  },
+  {
+   "level": "N5",
+   "word": "始まる",
+   "reading": "はじまる",
+   "meaning": "開始",
+   "pos": "動詞",
+   "example": "授業は九時に始まります。",
+   "example_zh": "課九點開始。"
+  },
+  {
+   "level": "N5",
+   "word": "終わる",
+   "reading": "おわる",
+   "meaning": "結束",
+   "pos": "動詞",
+   "example": "仕事は六時に終わります。",
+   "example_zh": "工作六點結束。"
+  },
+  {
+   "level": "N5",
+   "word": "速い",
+   "reading": "はやい",
+   "meaning": "（速度）快",
+   "pos": "い形容詞",
+   "example": "新幹線はとても速いです。",
+   "example_zh": "新幹線非常快。"
+  },
+  {
+   "level": "N5",
+   "word": "遅い",
+   "reading": "おそい",
+   "meaning": "慢、晚",
+   "pos": "い形容詞",
+   "example": "このバスは遅いです。",
+   "example_zh": "這班公車很慢。"
+  },
+  {
+   "level": "N5",
+   "word": "鍵",
+   "reading": "かぎ",
+   "meaning": "鑰匙、鎖",
+   "pos": "名詞",
+   "example": "鍵をかけてから出かけます。",
+   "example_zh": "鎖上門再出門。"
+  },
+  {
+   "level": "N5",
+   "word": "ドア",
+   "reading": "ドア",
+   "meaning": "門",
+   "pos": "名詞",
+   "example": "電車のドアが閉まります。",
+   "example_zh": "電車的門要關了。"
   }
  ]
 }

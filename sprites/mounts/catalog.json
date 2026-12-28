@@ -202,5 +202,39 @@
     1
    ]
   }
+ },
+ {
+  "id": "steam_train",
+  "name": "蒸汽小火車頭",
+  "kind": "ground",
+  "seat": 44,
+  "rider_dx": -12,
+  "rider_scale": 0.6,
+  "added": "2026-12-29",
+  "arrival": "rail_track",
+  "arrival_name": "鐵軌一節一節鋪過來，小火車頭沿著軌道開進來",
+  "desc": "墨綠色的圓筒車身配金色銅環，車頭一盞圓圓的黃燈、胖胖的黑煙囪，底下三個紅色大輪子。載著你「噗噗」開過桌面，煙一團一團往後飄。",
+  "food": [
+   "potato",
+   "mango",
+   "honey"
+  ],
+  "ride": 20,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    0
+   ],
+   "move": [
+    0,
+    -1,
+    0,
+    0
+   ]
+  }
  }
 ]
