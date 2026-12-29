@@ -120,6 +120,7 @@ LIVE_MIN = 60                     # 上線後至少要有 60 個交易日的成�
 TOUR_GAIN = 0.005                 # 換學法：十年歷史＋上線後合起來，準度要多 0.5 分以上
 SWITCH_MARGIN = 0.002             # 換賣法：合起來每個月要多賺 0.2 個百分點以上
 TOUR_DAYS = 40                    # 每天準度小圖畫最近幾個交易日
+KEEP_HIST = 1500                  # 每個交易日的總資產留幾天（大約 6 年；金額走勢圖用）
 IC_KEEP = 260                     # 每天的準度留大約一年
 IC_AVG = 10                       # 每天準度小圖的粗線：最近幾個交易日的平均
 IC_AVG_MIN = 5                    # 至少有幾天成績才畫粗線
@@ -1378,17 +1379,20 @@ def exit_text(why, s=None, info=None, chg=None):
 
 
 # ---------------- 成績 ----------------
-def value_series(st, now=None, day=""):
-    """金額走勢小圖的資料（這一輪）：從本金開始，每賣掉一次記一點（扣掉手續費和稅以後的錢），最後延長到現在。
-    now = 現在的總資產（現金＋股票現值）、day = 那是哪一天的股價；沒有給的話，手上的股票用買進的錢算。
-    回傳 [{"date", "value", "trade": 那次的交易或 None, "also": 同一天賣掉的另一支}]"""
-    start = st["rounds"][-1]["start"]
-    sells = lambda D: [t for t in st["trades"] if t["sell_date"] == D]
-    out = [{"date": start, "value": float(START_CASH), "trade": None}]
-    out += [{"date": D, "value": v, "trade": (sells(D) or [None])[-1], "also": sells(D)[:-1]} for D, v in sorted(st["value_hist"]) if D > start]   # 上一輪的不算
-    now, day = state_value(st) if now is None else now, max(st["last_day"], day)
-    if len(out) > 1 and day > out[-1]["date"]:
+def value_series(st, now, day):
+    """金額走勢圖的資料（這一輪）：從本金開始，每個交易日記一點（那天收盤的總資產），最後一點是現在。
+    now = 現在的總資產（現金＋股票現值）、day = 那是哪一天的股價。
+    回傳 [{"date", "value", "trade": 那天賣掉的或 None, "also": 同一天賣掉的另一支}]"""
+    rnd = st["rounds"][-1]                                # 上一輪的不算
+    hist = {D: v for D, v in st["value_hist"] if D > rnd["start"]}         # 今天剛賣掉，還沒有收盤的金額
+    hist.update((D, v) for D, v in st.get("daily") or [] if D >= rnd["start"])
+    sells = lambda D: [t for t in st["trades"] if t["sell_date"] == D and t.get("round", 1) == rnd["round"]]
+    out = [{"date": ymd(prev_weekday(to_date(rnd["start"]))), "value": float(START_CASH), "trade": None}]
+    out += [{"date": D, "value": v, "trade": (sells(D) or [None])[-1], "also": sells(D)[:-1]} for D, v in sorted(hist.items())]
+    if bag(st) and day > out[-1]["date"]:
         out.append({"date": day, "value": round(now, 2), "trade": None})
+    elif len(out) > 1:
+        out[-1]["value"] = round(now, 2)                  # 最後一點要跟上面寫的總資產一樣
     return out
 
 
@@ -1598,6 +1602,8 @@ class HouseFund:
         self.market = Market(_read_json(self.dir / "market.json"))
         self.market_dirty = False
         self.brain = self.load_brain()
+        if self.state is not None:
+            self.state["daily"] = self.daily()             # 以前沒有每天記總資產（v1.54.0 以前）：打開就補上
         self.view = self.quote = None                      # quote = 手上股票最新問到的即時股價（只放在記憶體，資產總覽用）
         self.refresh_view()
 
@@ -1644,6 +1650,7 @@ class HouseFund:
 
     def save(self):
         if self.state is not None:
+            self.state["daily"] = self.daily()
             _write_json(self.dir / "state.json", self.state)
         if self.brain_dirty or not (self.dir / "brain.json").exists():
             _write_json(self.dir / "brain.json", self.brain, compact=True)
@@ -2675,7 +2682,7 @@ class HouseFund:
         """手上這支股票最新知道的價格 → {"date", "time", "price", "ref", "src"}：即時行情、收盤價、上次 10:00 看的、買進價，挑時間最晚的"""
         mk, lh, q = self.market, last_hold(v, pos), (self.quote or {}).get(pos["code"])
         out = [(pos["date"], pos.get("time") or "11:00", 0, pos["price"], None, "buy")]
-        if lh:
+        if lh and lh.get("why") != "nodata":               # 停牌那天沒有新的價格
             out.append((lh["date"], lh.get("time") or "10:00", 1, lh["price"], None, "look"))
         D = next((D for D in reversed(mk.dates()) if mk.row(D, pos["code"])), "")
         if D >= pos["date"]:
@@ -2718,6 +2725,33 @@ class HouseFund:
         o["gain"], o["today"] = o["total"] - START_CASH, o["total"] - old
         o["today_pct"] = o["today"] / old
         return o
+
+    def daily(self):
+        """每個交易日收盤時的總資產 → [[日期, 金額]]。記過的不再改；還沒記的用買賣紀錄和電腦裡的股價算，
+        算法跟資產總覽一樣：手上的股票算「那天收盤賣掉拿得回多少」"""
+        st, mk, cfg = self.state, self.market, self.cfg()
+        rnd = st["rounds"][-1]
+        days = [D for D in mk.dates() if rnd["start"] <= D <= st["last_day"]]      # 那天的買賣做完了才算
+        out = {D: state_value(st) for D in days}             # 從現在的錢往回推
+        for p in [t for t in st["trades"] if t.get("round", 1) == rnd["round"]] + bag(st):
+            last = dict(p, seen=p.get("seen") or p["date"])  # 配息、減資算到最後一次 10:00 看的那天
+            q, net = dict(last, seen=p["date"], adj=1.0, div=0.0), p["cost"]      # 那天以前的，從買進重新算
+            for D in days:
+                if D >= p.get("sell_date", "9"):
+                    break                                    # 已經賣掉：賺賠算在現金裡了
+                out[D] -= p.get("pnl", 0.0)                  # 那天還沒賣，不知道會賺賠多少
+                if D < p["date"]:
+                    continue
+                r = mk.row(D, p["code"])
+                if r:                                        # 那天停牌、沒有成交：用上一次的收盤價
+                    q = last if last["seen"] <= D else q
+                    if D > q["seen"]:
+                        self.follow(q, D, self.ref_price(p["code"], D), r[0])
+                    net = sell_result(p["shares"] * q.get("adj", 1.0), r[3], cfg)["net"] + p["shares"] * q.get("div", 0.0)
+                out[D] += net - p["cost"]
+        out = {D: round(v, 2) for D, v in out.items()}
+        out.update(st.get("daily") or [])
+        return [[D, v] for D, v in sorted(out.items())][-KEEP_HIST:]
 
     def worth_now(self):
         """手上每一支照最新收盤價賣掉的話 → [(那一支, 含息漲跌, 扣掉成本以後賺賠幾元)]；沒有收盤價的不算"""

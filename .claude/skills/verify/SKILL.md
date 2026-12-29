@@ -13,7 +13,7 @@ description: 實際啟動桌面寵物、故意弄壞它，確認改動真的有�
 python -m pip install PySide6 pillow
 ```
 
-雲端（Ubuntu）要看到真的視窗，再裝虛擬螢幕用的程式庫：`apt-get update && apt-get install -y libxcb-cursor0 libxkbcommon-x11-0`。裝不起來就改用 `QT_QPA_PLATFORM=offscreen`，並在回報寫明「沒有用真的視窗」。
+雲端（Ubuntu）要看到真的視窗，再裝虛擬螢幕用的程式庫：`apt-get update && apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1`。裝不起來就改用 `QT_QPA_PLATFORM=offscreen`，並在回報寫明「沒有用真的視窗」。
 
 ## 2. 自動測試
 

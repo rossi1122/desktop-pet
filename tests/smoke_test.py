@@ -4643,7 +4643,7 @@ for w in list(d._OPEN_WINDOWS):
         w.close()
 h37.refresh_view()
 
-# v1.36.0 金額走勢小圖：每賣掉一次記一點、只畫這一輪、最後一點跟上面的金額一樣、本金線上面紅下面綠
+# v1.36.0 金額走勢小圖：只畫這一輪、最後一點跟上面的金額一樣、本金線上面紅下面綠（v1.54.1 改成每個交易日記一點；這裡沒有股價資料，所以只有賣掉那幾天）
 h36 = hf.HouseFund(tmp37("36"))
 h36.ensure_state(TW37(2026, 12, 22, 9, 0))
 s36 = h36.state
@@ -4656,25 +4656,31 @@ def buy36(D, price, code="2330", name="台積電"):
 def sell36(D, price):
     s36["last_day"] = D
     return h36.sell(s36["pos"], price, D, False, TW37(2027, 3, 1, 9, 0), "time", None, hf.STRAT["hold20"])
-check(hf.value_series(s36) == [{"date": "20261222", "value": 1000.0, "trade": None}], "還沒賣過股票的時候只有本金那一點")
+def line54(h, v=None):
+    """金額走勢圖的點（跟視窗一樣：最後一點是資產總覽的總資產）"""
+    v = v or h.view or h.state
+    o = h.overview(v)
+    return hf.value_series(v, o["total"], o["day"])
+
+
+check(line54(h36, s36) == [{"date": "20261221", "value": 1000.0, "trade": None}], "還沒開始玩的時候只有本金那一點（開始的前一天）")
 pet.house = pet.house_worker.house = h36
 h36.refresh_view()
 hd36 = d.HouseDialog(pet)
-check(hd36.findChild(d.MoneyChart) is None and "金額走勢" not in " ".join(l.text() for l in hd36.findChildren(d.QLabel)), "還沒賣過股票就不要畫空的金額走勢")
+check(hd36.findChild(d.MoneyChart) is None and "金額走勢" not in " ".join(l.text() for l in hd36.findChildren(d.QLabel)), "還沒開始玩就不要畫空的金額走勢")
 hd36.close()
 buy36("20261222", 50.0); sell36("20261225", 56.0)
 buy36("20261225", 40.0, "2317", "鴻海"); sell36("20261230", 34.0)
 buy36("20270105", 30.0, "2603", "長榮"); sell36("20270106", 30.2)
 buy36("20270108", 25.0, "2618", "長榮航")
-vs36 = hf.value_series(s36)
-check([x["date"] for x in vs36] == ["20261222", "20261225", "20261230", "20270106", "20270108"]
+vs36 = line54(h36, s36)
+check([x["date"] for x in vs36] == ["20261221", "20261225", "20261230", "20270106", "20270108"]
       and [x["value"] for x in vs36[1:4]] == [v for _, v in s36["value_hist"]] and vs36[0]["value"] == 1000
       and [x["trade"] and x["trade"]["code"] for x in vs36] == [None, "2330", "2317", "2603", None], f"金額走勢的點不對：{vs36}")
 h36.refresh_view()
-now36 = hf.value_series(s36, h36.overview()["total"])
-check([x["value"] for x in now36[:-1]] == [x["value"] for x in vs36[:-1]] and abs(now36[-1]["value"] - h36.overview()["total"]) < 0.01 and vs36[1]["value"] > 1000 > vs36[2]["value"], "最後一點要跟視窗上面寫的總資產一樣")
+check(abs(vs36[-1]["value"] - h36.overview()["total"]) < 0.01 and vs36[1]["value"] > 1000 > vs36[2]["value"], "最後一點要跟視窗上面寫的總資產一樣")
 old36 = json.loads(json.dumps(s36)); old36["trades"] = old36["trades"][1:]            # 太久以前的交易明細會刪掉，點還是要在
-check([x["value"] for x in hf.value_series(old36)] == [x["value"] for x in vs36] and hf.value_series(old36)[1]["trade"] is None, "交易明細刪掉以後，金額走勢還是要有那一點")
+check([x["value"] for x in line54(h36, old36)] == [x["value"] for x in vs36] and line54(h36, old36)[1]["trade"] is None, "交易明細刪掉以後，金額走勢還是要有那一點")
 # 賠光進入下一輪：只畫新的一輪，從本金重新開始
 br36 = json.loads(json.dumps(s36))
 br36["value_hist"] += [["20270112", 1000.0], ["20270115", 1040.0]]
@@ -4682,8 +4688,9 @@ br36["round"], br36["last_day"], br36["pos"], br36["cash"] = 2, "20270115", None
 br36["rounds"][-1]["end"] = "20270112"
 br36["rounds"].append({"round": 2, "start": "20270112", "end": "", "peak": 1040.0})
 br36["trades"] += [dict(br36["trades"][-1], sell_date="20270112", round=1), dict(br36["trades"][-1], sell_date="20270115", round=2, code="9999")]
-check([(x["date"], x["value"], x["trade"] and x["trade"]["code"]) for x in hf.value_series(br36)]
-      == [("20270112", 1000.0, None), ("20270115", 1040.0, "9999")], f"賠光以後只畫新的一輪：{hf.value_series(br36)}")
+br36["daily"] = [["20270111", 95.0], ["20270112", 1000.0], ["20270113", 1000.0], ["20270115", 1040.0]]
+check([(x["date"], x["value"], x["trade"] and x["trade"]["code"]) for x in line54(h36, br36)]
+      == [("20270111", 1000.0, None), ("20270112", 1000.0, None), ("20270113", 1000.0, None), ("20270115", 1040.0, "9999")], f"賠光以後只畫新的一輪，從本金重新開始：{line54(h36, br36)}")
 # 刻度：放得下全部的點和本金；幾乎沒變的時候上下各留一格
 mc36 = lambda *v: (lambda c: (c.lo, c.hi, c.step))(d.MoneyChart([{"date": f"202701{4 + i:02d}", "value": float(x), "trade": None} for i, x in enumerate(v)]))
 check([mc36(1000, 1148, 985), mc36(1000, 1003), mc36(1000, 990), mc36(1000, 7700), mc36(1000, 870, 860), mc36(1000, 1000)]
@@ -4698,7 +4705,7 @@ for th36 in ("adventure", "classic"):
           and hd36.layout().totalHeightForWidth(hd36.width()) <= min(hd36.height(), 740), f"{th36} 買房基金要有金額走勢小圖、視窗不能太高、字不能被切掉：{hd36.height()}")
     pr36, y36 = c36.plot_rect(), c36.y_of(1000)
     check(abs(c36.x_of(0) - pr36.left()) < 1e-6 and abs(c36.x_of(4) - pr36.right()) < 1e-6
-          and abs((c36.x_of(1) - c36.x_of(0)) / pr36.width() - 3 / 17) < 1e-6 and abs(c36.y_of(c36.lo) - pr36.bottom()) < 1e-6
+          and abs((c36.x_of(1) - c36.x_of(0)) / pr36.width() - 4 / 18) < 1e-6 and abs(c36.y_of(c36.lo) - pr36.bottom()) < 1e-6
           and abs(c36.y_of(c36.hi) - pr36.top()) < 1e-6 and c36.y_of(vs36[1]["value"]) < y36 < c36.y_of(vs36[2]["value"]), "金額走勢的位置要照日期和金額")
     check([c36.point_at(c36.x_of(i)) for i in range(5)] == list(range(5)) and c36.point_at(1) is None and c36.point_at(c36.x_of(1) + 2) == 1, "滑鼠要對到最近的那一點")
     im36 = c36.grab().toImage().convertToFormat(d.QImage.Format_RGB32)
@@ -4716,7 +4723,7 @@ hd36 = d.HouseDialog(pet)
 hd36.show(); app.processEvents()
 c36 = hd36.chart
 tr36 = s36["trades"]
-check(c36.tip_text(0) == "12/22（二）　從本金 1,000 元開始"
+check(c36.tip_text(0) == "從本金 1,000 元開始"
       and c36.tip_text(1) == f"12/25（五）　賣掉 2330 台積電：{tr36[0]['pnl']:+,.0f} 元（{tr36[0]['pnl_pct'] * 100:+.1f}%）\n基金 {vs36[1]['value']:,.0f} 元（比本金 {vs36[1]['value'] - 1000:+,.0f} 元）"
       and c36.tip_text(4).startswith("1/8（五）　基金 ") and "賣掉" not in c36.tip_text(4), f"金額走勢的提示框不對：{c36.tip_text(1)}")
 before36 = c36.grab().toImage()
@@ -6862,7 +6869,7 @@ both43 = own43(h43)
 ev43 = run37(2027, 7, 6, 10, 1, h=h43)
 check(who43(ev43) == [("sell", c) for c in both43] and own43(h43) == [] and h43.state["last_sell"]["trade"]["code"] == both43[1] and h43.state["last_sell"]["prev"]["trade"]["code"] == both43[0]
       and [x for x in h43.state["value_hist"] if x[0] == "20270706"] == [["20270706", round(h43.state["cash"], 2)]] and near43(h43.state["cash"], 1000 + sum(t["pnl"] for t in h43.state["trades"])) and h43.free() == 2, f"兩支同一天賣：{who43(ev43)}")
-p43 = hf.value_series(h43.state)[-1]
+p43 = line54(h43)[-1]
 check((p43["date"], p43["trade"]["code"], [t["code"] for t in p43["also"]]) == ("20270706", both43[1], both43[:1]), f"小圖那一天要記兩筆：{p43}")
 ev43 = run37(2027, 7, 6, 11, 1, h=h43)
 check([e["type"] for e in ev43] == ["buy", "buy"] and len(set(own43(h43))) == 2 and h43.state["pos"]["cost"] <= (h43.state["cash"] + sum(p["cost"] for p in hf.bag(h43.state))) / 2, f"空了兩格就再買兩支：{who43(ev43)}")
@@ -7031,7 +7038,7 @@ for w in app.topLevelWidgets():
 merge43 = d.CatchupCard.merge_holds([dict(type="hold", pos={"code": c}, date=D, held=i) for i, D in enumerate(("20270701", "20270702", "20270705")) for c in ("1111", "2222")] + [{"type": "sell"}] + [dict(type="hold", pos={"code": "2222"}, date="20270706", held=4)])
 check([(e["type"], (e.get("pos") or {}).get("code"), (e.get("first_day") or {}).get("date"), e.get("date")) for e in merge43] == [("hold", "1111", "20270701", "20270705"), ("hold", "2222", "20270701", "20270705"), ("sell", None, None, None), ("hold", "2222", "20270706", "20270706")],
       f"補做的交易：兩支輪流續抱要各自合成一行：{merge43}")
-tip43 = d.MoneyChart(hf.value_series(h43.state)).tip_text(next(i for i, x in enumerate(hf.value_series(h43.state)) if x.get("also")))
+tip43 = d.MoneyChart(line54(h43)).tip_text(next(i for i, x in enumerate(line54(h43)) if x.get("also")))
 check(all(f"賣掉 {c} " in tip43 for c in both43), f"小圖：同一天賣兩支都要寫：{tip43}")
 menu43 = d.build_menu(pet)
 hm43 = house_menu(menu43)
@@ -7053,6 +7060,100 @@ hf.DEFAULT_CFG["slots"] = 2
 pet.bubble.hide(); app.processEvents()
 for p43 in dirs41:
     _sh37.rmtree(p43, ignore_errors=True)
+
+# ======================= v1.54.1 台股金額走勢跟美股一樣：每個交易日記一點，以前沒記的日子補回來，還沒賣過也看得到 =======================
+fake54 = _cp37.deepcopy(fake37)                                  # 下面要加除息、減資、停牌，不要動到別的測試的股價
+fake54.fail, fake54.busy, fake54.live = set(), False, {}
+now54, hf.now_tw, hf.HTTP, hf.SLEEP = hf.now_tw, lambda: clock37["now"], fake54.http(lambda: clock37["now"]), lambda s: None
+dirs41.clear()
+h54, total54 = two43(), {}
+
+
+def day54(D, hours=((8, 5), (10, 1), (11, 1), (15, 0))):
+    """玩一天，記下收盤以後資產總覽寫的總資產"""
+    for hh, mm in hours:
+        run37(int(D[:4]), int(D[4:6]), int(D[6:]), hh, mm, h=h54)
+    total54[D] = round(h54.overview()["total"], 2)
+
+
+same54 = lambda daily, want: [D for D, _ in daily] == sorted(want) and all(abs(v - want[D]) < 0.011 for D, v in daily)
+run37(2027, 7, 1, 8, 5, h=h54); run37(2027, 7, 1, 11, 1, h=h54)
+check(h54.state["daily"] == [] and [x["date"] for x in line54(h54)] == ["20270630", "20270701"], f"還沒收盤的那天先不記，最後一點是現在：{line54(h54)}")
+day54("20270701", ((15, 0),))
+house54, (a54, b54) = pet.house, hf.bag(h54.state)
+pet.house = pet.house_worker.house = pet.quote_worker.house = h54
+w54 = d.HouseDialog(pet)
+check(w54.chart is None and "金額走勢" not in txt37(w54) and [x["date"] for x in line54(h54)] == ["20270630", "20270701"], "第一天只有一點，還看不出走勢，先不畫")
+w54.close()
+day54("20270702")
+fake54.dividend("20270705", a54["code"], round(fake54.data["20270702"][a54["code"]][3] * 0.05, 4))       # 除息
+day54("20270705")
+day54("20270706")
+fake54.rebase("20270707", b54["code"], 2.0, fake54.cut)                                                  # 減資：股價變 2 倍、股數變一半
+day54("20270707", ((15, 0),))                                                                            # 白天電腦沒開，收盤以後才補做
+none54 = _cp37.deepcopy(h54.view)
+check(h54.state["pos"]["div"] > 0 and h54.state["pos2"]["adj"] < 0.6 and not h54.state["trades"], "測試要真的有除息和減資，而且還沒賣過")
+del fake54.data["20270708"][a54["code"]]                                                                 # 停牌一天
+day54("20270708", ((15, 0),))
+o54 = next(x for x in h54.overview()["list"] if x["code"] == a54["code"])
+check(h54.market.row("20270708", a54["code"]) is None and h54.state["last_day"] == "20270708" and (o54["date"], o54["src"]) == ("20270707", "close") and abs(o54["price"] - fake54.data["20270707"][a54["code"]][3]) < 1e-3,
+      f"停牌那天要用前一天的收盤價，不是前一天 10:00 看的價格：{o54}")
+day54("20270709")
+run37(2027, 7, 12, 8, 5, h=h54)
+sellable43(h54, hf.bag(h54.state), "20270712")
+day54("20270712", ((10, 1), (11, 1), (15, 0)))                                                           # 同一天賣兩支，又買新的
+day54("20270713")
+day54("20270714")
+run37(2027, 7, 15, 8, 5, h=h54)
+sellable43(h54, hf.bag(h54.state)[1:], "20270715")
+day54("20270715", ((10, 1),))
+last54 = line54(h54)[-1]
+check(len(h54.state["trades"]) == 3 and h54.state["daily"][-1][0] == "20270714" and (last54["date"], last54["value"], last54["trade"]["code"]) == ("20270715", total54["20270715"], h54.state["trades"][-1]["code"]),
+      f"10:00 剛賣掉、還沒收盤：最後一點是今天，金額是現在的總資產：{last54}")
+day54("20270715", ((11, 1), (15, 0)))
+day54("20270716")
+check(same54(h54.state["daily"], total54), f"每天記的要跟那天收盤的資產總覽一樣（中間有除息、減資、停牌、一天賣兩支）：{h54.state['daily']} {total54}")
+l54 = line54(h54)
+check([x["date"] for x in l54] == ["20270630"] + sorted(total54) and l54[0]["value"] == 1000 and l54[-1]["value"] == total54["20270716"] and [x["date"] for x in l54 if x["trade"]] == ["20270712", "20270715"] and len(l54[8]["also"]) == 1, f"走勢圖每個交易日一點，賣掉的那天要標出來：{l54}")
+# v1.54.0 以前的存檔沒有每天記：打開就補上，跟當時記的一樣；股價清掉以後，記過的還在
+st54 = json.loads((h54.dir / "state.json").read_text(encoding="utf-8"))
+was54 = st54.pop("daily")
+(h54.dir / "state.json").write_text(json.dumps(st54), encoding="utf-8")
+up54 = hf.HouseFund(h54.dir, lambda: dict(hf.DEFAULT_CFG, **cfg43))
+check(was54 == h54.state["daily"] and same54(up54.view["daily"], total54) and [x["value"] for x in line54(up54)] == [x["value"] for x in l54], f"舊存檔要把以前的日子補回來：{up54.state['daily']}")
+up54.state.update(daily=[], last_day="20270715")
+check([D for D, _ in up54.daily()][-1] == "20270715", "那天的買賣還沒做完，不能先記")
+for D in sorted(up54.market.days)[:-3]:
+    del up54.market.days[D]
+up54.state.update(daily=was54[:-1], last_day="20270716")
+check(same54(up54.daily(), total54), "股價清掉以後，以前記過的還要在")
+up54.state["daily"] = []
+check([x["date"] for x in line54(up54, dict(up54.state, daily=up54.daily()))] == ["20270630", "20270712", "20270714", "20270715", "20270716"], "太久以前、股價也清掉的，至少有賣掉那幾天")
+up54.state["daily"] = [[hf.ymd(d.datetime.date(2020, 1, 1) + d.datetime.timedelta(days=i)), 1.0] for i in range(2000)]
+check(len(up54.daily()) == hf.KEEP_HIST and up54.daily()[-1][0] == "20270716", "每天記的不能一直變大")
+clock37["now"] = TW37(2027, 7, 17, 9, 0)
+check(line54(h54, dict(h54.view, pos=None, pos2=None))[-1]["date"] == "20270716", "手上沒有股票的時候，星期六不能多一點")
+# 畫面：還沒賣過股票也有圖（整排寬），賣過以後放在「最近的交易」右邊；矮螢幕也放得下
+view54 = h54.view
+for th54 in ("adventure", "classic"):
+    d.S["ui_theme"] = th54
+    for tall54 in (693, 728, 860, 1040):
+        _QScreen43.availableGeometry = lambda self, h=tall54: _QRect43(0, 0, 1920, h)
+        for v54 in (none54, view54, dict(view54, trades=view54["trades"] * 2), dict(view54, trades=view54["trades"] * 2, pos2=None)):      # 沒賣過、賣過 3 次、賣過 6 次、賣過 6 次而且只有一支
+            h54.view = v54
+            w54 = d.HouseDialog(pet); w54.show(); app.processEvents()
+            t_ = txt37(w54)
+            check(type(w54.chart) is d.MoneyChart and w54.chart.isVisible() and w54.chart.vals[-1] == round(w54.assets.o["total"], 2) and len(w54.chart.vals) == len(v54["daily"]) + (2 if v54 is none54 else 1)
+                  and "（每個交易日記一點）" in t_ and ("最近的交易" in t_) == bool(v54["trades"]) and w54.chart.width() >= (450 if v54 is none54 else 210), f"{th54} 台股要跟美股一樣有每天的金額走勢（賣過 {len(v54['trades'])} 次）：{w54.chart and w54.chart.width()}")
+            check(not cut43(w54) and low43w(w54) < w54.height() <= tall54, f"{th54} 有走勢圖的視窗在 {tall54} 高的螢幕放不下（賣過 {len(v54['trades'])} 次）：{w54.height()} {cut43(w54)}")
+            w54.close()
+_QScreen43.availableGeometry, d.S["ui_theme"] = geo43, "adventure"
+tip54 = [d.MoneyChart(l54).tip_text(i) for i in (0, 2, 8)]
+check(tip54[0] == "從本金 1,000 元開始" and tip54[1].startswith("7/2（五）　基金 ") and tip54[2].count("賣掉 ") == 2, f"滑鼠移上去的說明：{tip54}")
+pet.house = pet.house_worker.house = pet.quote_worker.house = house54
+hf.now_tw, hf.HTTP, hf.SLEEP = now54, _real_http37, _real_sleep37
+for p54 in dirs41:
+    _sh37.rmtree(p54, ignore_errors=True)
 
 # ======================= v1.45.0 買房基金分成兩條支線：台股、美股（各自的錢、紀錄、房子）；v1.46.0 美股支線只買個股 =======================
 import house_us as hu

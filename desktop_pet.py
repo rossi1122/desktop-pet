@@ -7533,7 +7533,7 @@ def yuan_text(v):
 
 
 class MoneyChart(QWidget):
-    """這一輪的金額走勢小圖：每賣掉一次記一點。橫線是本金 1,000 元，線在上面是紅色（賺）、在下面是綠色（賠）"""
+    """這一輪的金額走勢小圖：每個交易日記一點。橫線是本金 1,000 元，線在上面是紅色（賺）、在下面是綠色（賠）"""
     STEPS = (10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000)
 
     def __init__(self, series, height=130):
@@ -7650,7 +7650,7 @@ class MoneyChart(QWidget):
         x, t = self.series[i], self.series[i]["trade"]
         day, diff = house_fund.day_label(x["date"]), x["value"] - house_fund.START_CASH
         if i == 0:
-            return f"{day}　從本金 {house_fund.START_CASH:,} 元開始"
+            return f"從本金 {house_fund.START_CASH:,} 元開始"
         now = f"基金 {x['value']:,.0f} 元（比本金 {yuan_text(diff)} 元）"
         sold = "\n".join(f"賣掉 {q['code']} {q['name']}：{yuan_text(q['pnl'])} 元（{q['pnl_pct'] * 100:+.1f}%）" for q in x.get("also", []) + [t] if q)
         return f"{day}　{sold}\n{now}" if t else f"{day}　{now}"
@@ -7963,25 +7963,26 @@ class HouseDialog(AssetDialog):
         if not S["house_enabled"]:
             info.append("買房基金遊戲目前關著：右鍵 → 寵物買房基金 → 打開遊戲")
         lay.addWidget(house_label("<br>".join(info), 13))
-        if trades:
-            rows = "".join(
-                f"<tr><td style='padding:1px 10px 1px 0;'>{house_fund.mmdd(t['sell_date'])}</td>"
-                f"<td style='padding:1px 10px 1px 0;'>{t['code']} {html.escape(t['name'])}</td>"
-                f"<td align='right' style='color:{money_color(t['pnl'])}; font-weight:bold;'>{yuan_text(t['pnl'])} 元</td></tr>"
-                for t in reversed(trades[-6:]))
+        series = self.series()
+        if trades or len(series) > 2:                           # 第一天只有一點，還看不出走勢
             row = QHBoxLayout()                                 # 左邊最近的交易、右邊金額走勢：視窗不會變高
             row.setSpacing(16)
-            row.addWidget(house_label("<b>最近的交易</b><table>" + rows + "</table>", 13), 0, Qt.AlignTop)
-            series = self.series()
+            if trades:
+                rows = "".join(
+                    f"<tr><td style='padding:1px 10px 1px 0;'>{house_fund.mmdd(t['sell_date'])}</td>"
+                    f"<td style='padding:1px 10px 1px 0;'>{t['code']} {html.escape(t['name'])}</td>"
+                    f"<td align='right' style='color:{money_color(t['pnl'])}; font-weight:bold;'>{yuan_text(t['pnl'])} 元</td></tr>"
+                    for t in reversed(trades[-(4 if tight else 6):]))
+                row.addWidget(house_label("<b>最近的交易</b><table>" + rows + "</table>", 13), 0, Qt.AlignTop)
             if len(series) > 1:
                 col = QVBoxLayout()
                 col.setSpacing(2)
-                col.addWidget(house_label("<b>金額走勢</b>（每賣掉一次記一點，最後是現在）", 13))
+                col.addWidget(house_label("<b>金額走勢</b>（每個交易日記一點）", 13))
                 self.chart = MoneyChart(series, 80 if tight else 96 if small else 130)
                 col.addWidget(self.chart)
                 col.addStretch(1)
                 row.addLayout(col, 1)
-            else:
+            else:                                               # 剛賠光、進入下一輪
                 row.addStretch(1)
             lay.addLayout(row)
         rep = secondary(QPushButton("復盤報告"))
@@ -8911,7 +8912,7 @@ class UsAssetPanel(AssetPanel):
 
 
 class UsMoneyChart(MoneyChart):
-    """美股支線的金額走勢：每個交易日記一點"""
+    """美股支線的金額走勢：單位是美元"""
     def tip_text(self, i):
         x = self.series[i]
         if i == 0:
