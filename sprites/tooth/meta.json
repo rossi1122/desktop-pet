@@ -187,6 +187,18 @@
   "towel_cape_1": -1,
   "towel_cape_2": 0,
   "towel_cape_3": -1,
+  "harmonica_bow_0": 0,
+  "harmonica_bow_1": 0,
+  "harmonica_bow_2": 4,
+  "harmonica_bow_3": -1,
+  "apple_floss_0": 0,
+  "apple_floss_1": 0,
+  "apple_floss_2": 0,
+  "apple_floss_3": 0,
+  "fish_feed_0": 0,
+  "fish_feed_1": 0,
+  "fish_feed_2": 0,
+  "fish_feed_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -262,7 +274,15 @@
   "bubble_wand_0": 0,
   "bubble_wand_1": 0,
   "bubble_wand_2": 0,
-  "bubble_wand_3": 0
+  "bubble_wand_3": 0,
+  "bubble_poke_0": 0,
+  "bubble_poke_1": -1,
+  "bubble_poke_2": -1,
+  "bubble_poke_3": 0,
+  "camera_snap_0": 0,
+  "camera_snap_1": 0,
+  "camera_snap_2": 0,
+  "camera_snap_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -3005,6 +3025,190 @@
     34
    ]
   },
+  "harmonica_bow_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "harmonica_bow_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "harmonica_bow_2": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "harmonica_bow_3": {
+   "hand": [
+    65,
+    28
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "apple_floss_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "apple_floss_1": {
+   "hand": [
+    62,
+    31
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "apple_floss_2": {
+   "hand": [
+    62,
+    25
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "apple_floss_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_feed_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_feed_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_feed_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "fish_feed_3": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -4196,6 +4400,134 @@
     32,
     35
    ]
+  },
+  "bubble_poke_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_poke_1": {
+   "hand": [
+    64,
+    29
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "bubble_poke_2": {
+   "hand": [
+    64,
+    29
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "bubble_poke_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -4314,7 +4646,10 @@
    32,
    55,
    5
-  ]
+  ],
+  "camera_snap_0": null,
+  "camera_snap_1": null,
+  "camera_snap_2": null
  },
  "actions": [
   {
@@ -4579,6 +4914,28 @@
    "secs": 4
   },
   {
+   "id": "harmonica_bow",
+   "label": "口琴吹完鞠一個躬",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "apple_floss",
+   "label": "吃完蘋果拿牙線清一清",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "fish_feed",
+   "label": "在漱口杯旁邊餵小魚",
+   "frames": 4,
+   "hold": 12,
+   "once": false,
+   "secs": 6
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -4741,6 +5098,22 @@
    "hold": 12,
    "once": false,
    "secs": 6,
+   "daily": true
+  },
+  {
+   "id": "bubble_poke",
+   "label": "戳破最後一顆泡泡",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "camera_snap",
+   "label": "拿小相機幫你拍照，喀嚓",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
    "daily": true
   }
  ],

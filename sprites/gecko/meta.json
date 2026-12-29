@@ -180,6 +180,18 @@
   "goose_sniff_1": 1,
   "goose_sniff_2": -5,
   "goose_sniff_3": 0,
+  "train_tongue_0": 4,
+  "train_tongue_1": 4,
+  "train_tongue_2": 4,
+  "train_tongue_3": 4,
+  "night_patrol_0": 0,
+  "night_patrol_1": -1,
+  "night_patrol_2": 0,
+  "night_patrol_3": -1,
+  "rain_door_0": 7,
+  "rain_door_1": 7,
+  "rain_door_2": 7,
+  "rain_door_3": 7,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -255,7 +267,15 @@
   "bubble_wand_0": 0,
   "bubble_wand_1": 0,
   "bubble_wand_2": 0,
-  "bubble_wand_3": 0
+  "bubble_wand_3": 0,
+  "bubble_poke_0": 0,
+  "bubble_poke_1": -1,
+  "bubble_poke_2": -1,
+  "bubble_poke_3": 0,
+  "camera_snap_0": 0,
+  "camera_snap_1": 0,
+  "camera_snap_2": 0,
+  "camera_snap_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -2962,6 +2982,190 @@
     35
    ]
   },
+  "train_tongue_0": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "train_tongue_1": {
+   "hand": [
+    43,
+    50
+   ],
+   "head": [
+    34,
+    13
+   ],
+   "eyes": [
+    34,
+    23
+   ],
+   "neck": [
+    34,
+    39
+   ]
+  },
+  "train_tongue_2": {
+   "hand": [
+    44,
+    50
+   ],
+   "head": [
+    35,
+    13
+   ],
+   "eyes": [
+    35,
+    23
+   ],
+   "neck": [
+    35,
+    39
+   ]
+  },
+  "train_tongue_3": {
+   "hand": [
+    41,
+    50
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "night_patrol_0": {
+   "hand": [
+    45,
+    47
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "night_patrol_1": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "night_patrol_2": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "night_patrol_3": {
+   "hand": [
+    47,
+    45
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "rain_door_0": {
+   "head": [
+    32,
+    16
+   ],
+   "eyes": [
+    32,
+    26
+   ]
+  },
+  "rain_door_1": {
+   "head": [
+    32,
+    16
+   ],
+   "eyes": [
+    32,
+    26
+   ]
+  },
+  "rain_door_2": {
+   "head": [
+    32,
+    16
+   ],
+   "eyes": [
+    32,
+    26
+   ]
+  },
+  "rain_door_3": {
+   "head": [
+    32,
+    16
+   ],
+   "eyes": [
+    32,
+    26
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -4153,6 +4357,134 @@
     32,
     35
    ]
+  },
+  "bubble_poke_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_poke_1": {
+   "hand": [
+    49,
+    29
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "bubble_poke_2": {
+   "hand": [
+    49,
+    29
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "bubble_poke_3": {
+   "hand": [
+    50,
+    29
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_1": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "camera_snap_3": {
+   "hand": [
+    50,
+    29
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "actions": [
@@ -4419,6 +4751,29 @@
    "once": true
   },
   {
+   "id": "train_tongue",
+   "label": "用舌頭點一點小火車玩偶的煙囪",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "night_patrol",
+   "label": "晚上精神好，在小石頭之間巡邏",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 6
+  },
+  {
+   "id": "rain_door",
+   "label": "下雨天躲在小屋門口看雨",
+   "frames": 4,
+   "hold": 16,
+   "once": false,
+   "secs": 10
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -4586,6 +4941,22 @@
    "once": false,
    "secs": 6,
    "daily": true
+  },
+  {
+   "id": "bubble_poke",
+   "label": "戳破最後一顆泡泡",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "camera_snap",
+   "label": "拿小相機幫你拍照，喀嚓",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -4633,6 +5004,22 @@
    23,
    5
   ],
+  "train_tongue_1": [
+   23,
+   31,
+   23,
+   5
+  ],
+  "train_tongue_2": [
+   24,
+   31,
+   23,
+   5
+  ],
+  "rain_door_0": null,
+  "rain_door_1": null,
+  "rain_door_2": null,
+  "rain_door_3": null,
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,
@@ -4655,7 +5042,10 @@
   "tea_3": null,
   "bento_1": null,
   "bubble_wand_1": null,
-  "bubble_wand_2": null
+  "bubble_wand_2": null,
+  "camera_snap_0": null,
+  "camera_snap_1": null,
+  "camera_snap_2": null
  },
  "rot": {
   "nap_0": 90,

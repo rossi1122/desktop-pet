@@ -236,5 +236,39 @@
     0
    ]
   }
+ },
+ {
+  "id": "glow_jelly",
+  "name": "發光水母",
+  "kind": "fly",
+  "seat": 29,
+  "rider_dx": -2,
+  "rider_scale": 0.6,
+  "added": "2026-12-30",
+  "arrival": "soap_bubble",
+  "arrival_name": "裝在一顆大肥皂泡裡飄下來，落地「啵」一聲破掉",
+  "desc": "淡紫色的大傘軟軟亮亮的，傘上一圈粉紅小花紋、兩顆小眼睛，底下四條觸手上的小光點一閃一閃。載著你在空中慢慢飄，傘一縮一放。",
+  "food": [
+   "berry",
+   "pearl",
+   "honey"
+  ],
+  "ride": 35,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    -1
+   ],
+   "move": [
+    0,
+    -2,
+    -3,
+    -1
+   ]
+  }
  }
 ]

@@ -1193,5 +1193,116 @@
    26
   ],
   "added": "2026-12-29"
+ },
+ {
+  "id": "jelly_cap",
+  "name": "水母小帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "glow_antenna",
+  "name": "螢光觸角髮箍",
+  "slot": "head",
+  "pivot": [
+   16,
+   18
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "moon_jelly_clip",
+  "name": "月亮水母髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "glow_blush",
+  "name": "螢光腮紅貼",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "dive_goggles",
+  "name": "潛水小蛙鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "jelly_pendant",
+  "name": "水母墜子項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "tentacle_scarf",
+  "name": "觸手波浪圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   11
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "glow_bead_choker",
+  "name": "螢光珠珠項圈",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "bubble_lantern",
+  "name": "泡泡提燈",
+  "slot": "hand",
+  "pivot": [
+   16,
+   3
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "plush_jelly",
+  "name": "水母玩偶",
+  "slot": "hand",
+  "pivot": [
+   16,
+   26
+  ],
+  "added": "2026-12-30"
+ },
+ {
+  "id": "four_shell_necklace",
+  "name": "四色貝殼項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-30",
+  "event": true
  }
 ]

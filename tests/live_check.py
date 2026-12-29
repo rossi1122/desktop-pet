@@ -118,7 +118,7 @@ class LivePet(d.Pet):
         ms["last_arrival"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         d.save_mount_state(ms)
         m = self.check_mount_arrival()
-        self.note("今天的新坐騎（蒸汽小火車頭）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
+        self.note("今天的新坐騎（發光水母）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
         self.note("同一時間不會送第二隻", self.check_mount_arrival() is None)
         QTimer.singleShot(1800, self.ride_mid)
 
@@ -143,11 +143,23 @@ class LivePet(d.Pet):
         ms = d.mount_state()
         self.note("點一下收服、自動騎上去", ms["owned"].get(NEWEST) and self.mount and self.mount["id"] == NEWEST, ms["riding"])
         self.set_state("walk", 2)
+        QTimer.singleShot(1200, self.shot_jelly)
+
+    def shot_jelly(self):                       # v1.55 騎著發光水母在空中飄
+        self.shot("riding_jelly")
+        self.note("騎發光水母會飄在空中", self.mount_lift() > 0, self.mount_lift())
+        self.ride("steam_train", quiet=True)
+        self.set_state("walk", 2)
         QTimer.singleShot(1200, self.shot_train)
 
     def shot_train(self):                       # v1.54 騎著小火車頭散步、整點報時冒蒸汽
         import datetime
         self.shot("riding_train")
+        self.adv.pop("stamp_day", None)         # v1.55 車站章集點
+        st0 = self.stamp_total()
+        t0 = self.check_train_stamp()
+        self.note("騎小火車頭蓋一個車站章", bool(t0) and self.stamp_total() == st0 + 1, t0)
+        self.note("同一天不會蓋第二個章", self.check_train_stamp() is None)
         self.chime_hour = ""
         t = self.check_train_chime(datetime.datetime.combine(datetime.date.today(), datetime.time(10, 1)))
         self.note("騎小火車頭整點報時", bool(t) and self.steam_on(), t)
@@ -188,7 +200,16 @@ class LivePet(d.Pet):
         def open_letter():
             f.mouseReleaseEvent(_Click())
             self.note("小紙條打開有字", "小紙條上寫著" in self.bubble.text, self.bubble.text[:30])
-            self.ride_photo()
+            menu = d.build_menu(self)                # v1.55 紙條回信：右鍵 → 坐騎 → 回一封信
+            mm = next((a.menu() for a in menu.actions() if a.menu() and a.text().startswith("坐騎")), None)
+            rp = [a for a in (mm.actions() if mm else []) if a.text().startswith("回一封信")]
+            self.note("右鍵坐騎選單有「回一封信」", bool(rp) and rp[0].isEnabled())
+            if rp:
+                rp[0].trigger()
+                self.note("回信後小紙鶴飛走", self.reply_crane_on())
+                QTimer.singleShot(600, lambda: self.shot("reply_crane"))
+            menu.deleteLater()
+            QTimer.singleShot(1200, self.ride_photo)
         QTimer.singleShot(2000, open_letter)
 
     def ride_photo(self):
@@ -235,7 +256,7 @@ class LivePet(d.Pet):
         QTimer.singleShot(800, done)
 
 
-NEWEST = "steam_train"                          # 今天的新坐騎
+NEWEST = "glow_jelly"                           # 今天的新坐騎
 
 
 class _Click:

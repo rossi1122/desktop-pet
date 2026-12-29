@@ -2743,6 +2743,222 @@
    "pos": "名詞",
    "example": "電車のドアが閉まります。",
    "example_zh": "電車的門要關了。"
+  },
+  {
+   "level": "N5",
+   "word": "顔",
+   "reading": "かお",
+   "meaning": "臉",
+   "pos": "名詞",
+   "example": "顔を洗ってから学校へ行きます。",
+   "example_zh": "洗完臉再去學校。"
+  },
+  {
+   "level": "N5",
+   "word": "体",
+   "reading": "からだ",
+   "meaning": "身體",
+   "pos": "名詞",
+   "example": "体に気をつけてください。",
+   "example_zh": "請注意身體。"
+  },
+  {
+   "level": "N5",
+   "word": "背",
+   "reading": "せ",
+   "meaning": "身高、背",
+   "pos": "名詞",
+   "example": "兄は私より背が高いです。",
+   "example_zh": "哥哥比我高。"
+  },
+  {
+   "level": "N5",
+   "word": "お腹",
+   "reading": "おなか",
+   "meaning": "肚子",
+   "pos": "名詞",
+   "example": "お腹が空きました。",
+   "example_zh": "肚子餓了。"
+  },
+  {
+   "level": "N5",
+   "word": "風邪",
+   "reading": "かぜ",
+   "meaning": "感冒",
+   "pos": "名詞",
+   "example": "風邪をひいて、学校を休みました。",
+   "example_zh": "感冒了，向學校請假。"
+  },
+  {
+   "level": "N5",
+   "word": "痛い",
+   "reading": "いたい",
+   "meaning": "痛",
+   "pos": "い形容詞",
+   "example": "今朝から頭が痛いです。",
+   "example_zh": "從今天早上開始頭痛。"
+  },
+  {
+   "level": "N5",
+   "word": "疲れる",
+   "reading": "つかれる",
+   "meaning": "累、疲倦",
+   "pos": "動詞",
+   "example": "たくさん歩いて疲れました。",
+   "example_zh": "走了很多路，好累。"
+  },
+  {
+   "level": "N5",
+   "word": "練習",
+   "reading": "れんしゅう",
+   "meaning": "練習",
+   "pos": "名詞",
+   "example": "毎日ピアノの練習をします。",
+   "example_zh": "每天練習鋼琴。"
+  },
+  {
+   "level": "N5",
+   "word": "質問",
+   "reading": "しつもん",
+   "meaning": "問題、提問",
+   "pos": "名詞",
+   "example": "先生に質問があります。",
+   "example_zh": "我有問題想問老師。"
+  },
+  {
+   "level": "N5",
+   "word": "問題",
+   "reading": "もんだい",
+   "meaning": "題目、問題",
+   "pos": "名詞",
+   "example": "この問題は易しいです。",
+   "example_zh": "這個題目很簡單。"
+  },
+  {
+   "level": "N5",
+   "word": "試験",
+   "reading": "しけん",
+   "meaning": "考試",
+   "pos": "名詞",
+   "example": "来週、日本語の試験があります。",
+   "example_zh": "下週有日文考試。"
+  },
+  {
+   "level": "N5",
+   "word": "授業",
+   "reading": "じゅぎょう",
+   "meaning": "上課、課程",
+   "pos": "名詞",
+   "example": "授業は九時に始まります。",
+   "example_zh": "九點開始上課。"
+  },
+  {
+   "level": "N5",
+   "word": "教室",
+   "reading": "きょうしつ",
+   "meaning": "教室",
+   "pos": "名詞",
+   "example": "教室に学生が十人います。",
+   "example_zh": "教室裡有十個學生。"
+  },
+  {
+   "level": "N5",
+   "word": "大学",
+   "reading": "だいがく",
+   "meaning": "大學",
+   "pos": "名詞",
+   "example": "姉は大学で英語を勉強しています。",
+   "example_zh": "姊姊在大學念英文。"
+  },
+  {
+   "level": "N5",
+   "word": "会社",
+   "reading": "かいしゃ",
+   "meaning": "公司",
+   "pos": "名詞",
+   "example": "父は毎朝八時に会社へ行きます。",
+   "example_zh": "爸爸每天早上八點去公司。"
+  },
+  {
+   "level": "N5",
+   "word": "国",
+   "reading": "くに",
+   "meaning": "國家",
+   "pos": "名詞",
+   "example": "あなたの国はどこですか。",
+   "example_zh": "你是哪個國家的人？"
+  },
+  {
+   "level": "N5",
+   "word": "外国",
+   "reading": "がいこく",
+   "meaning": "外國",
+   "pos": "名詞",
+   "example": "来年、外国へ旅行したいです。",
+   "example_zh": "明年想去國外旅行。"
+  },
+  {
+   "level": "N5",
+   "word": "意味",
+   "reading": "いみ",
+   "meaning": "意思",
+   "pos": "名詞",
+   "example": "この言葉の意味を教えてください。",
+   "example_zh": "請告訴我這個詞的意思。"
+  },
+  {
+   "level": "N5",
+   "word": "話",
+   "reading": "はなし",
+   "meaning": "話、故事",
+   "pos": "名詞",
+   "example": "祖母の話はとても面白いです。",
+   "example_zh": "奶奶講的故事很有趣。"
+  },
+  {
+   "level": "N5",
+   "word": "面白い",
+   "reading": "おもしろい",
+   "meaning": "有趣",
+   "pos": "い形容詞",
+   "example": "この映画は面白かったです。",
+   "example_zh": "這部電影很好看。"
+  },
+  {
+   "level": "N5",
+   "word": "つまらない",
+   "reading": "つまらない",
+   "meaning": "無聊",
+   "pos": "い形容詞",
+   "example": "雨の日は少しつまらないです。",
+   "example_zh": "下雨天有點無聊。"
+  },
+  {
+   "level": "N5",
+   "word": "上手",
+   "reading": "じょうず",
+   "meaning": "擅長、厲害",
+   "pos": "な形容詞",
+   "example": "妹は歌が上手です。",
+   "example_zh": "妹妹很會唱歌。"
+  },
+  {
+   "level": "N5",
+   "word": "下手",
+   "reading": "へた",
+   "meaning": "不擅長",
+   "pos": "な形容詞",
+   "example": "私は料理が下手です。",
+   "example_zh": "我不太會做菜。"
+  },
+  {
+   "level": "N5",
+   "word": "大切",
+   "reading": "たいせつ",
+   "meaning": "重要、珍惜",
+   "pos": "な形容詞",
+   "example": "友達はとても大切です。",
+   "example_zh": "朋友非常重要。"
   }
  ]
 }
