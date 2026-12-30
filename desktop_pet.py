@@ -130,6 +130,10 @@ DEFAULT_SETTINGS = {
     "_crane_letters 說明": "紙鶴信差：騎著大紙鶴時，偶爾有一張小紙條飄下來，點開是今天的單字或一句小提醒，得 1 晶石（一天最多 2 張）；false = 關掉",
     "train_chime": True,
     "_train_chime 說明": "小火車整點報時：騎著蒸汽小火車頭時，每個整點煙囪冒一大團蒸汽、說現在幾點（晚上 11 點到早上 8 點不報）；false = 關掉",
+    "new_year_hat": True,
+    "_new_year_hat 說明": "新年第一天：1 月 1 日第一次見面送一頂原創的新年小紅帽，那天一整天自動戴著（自己脫掉就不會再戴）；false = 關掉",
+    "jelly_nightlight": True,
+    "_jelly_nightlight 說明": "水母夜燈：天黑以後騎發光水母時，牠的光變亮一點，旁邊飄幾顆小光點；false = 關掉",
     "train_stamps": True,
     "_train_stamps 說明": "車站章集點：每天第一次騎蒸汽小火車頭時蓋一個原創車站章，集滿 7 個送晶石；false = 關掉",
     "countdown_cheer": True,
@@ -1719,8 +1723,22 @@ def is_distracting(title):
 
 
 def focus_stats(day=None):
+    """今天的專注紀錄；存檔裡缺欄位或填錯種類（例如只有 rounds 沒有 minutes）就補 0，不會讓右鍵選單當掉（v1.56）"""
     day = (day or datetime.date.today()).isoformat()
-    return load_json(STATE_FILE, {}).get("focus_stats", {}).get(day, {"rounds": 0, "minutes": 0})
+    return focus_rec(load_json(STATE_FILE, {}), day)
+
+
+def focus_rec(st, iso):
+    """v1.56 從存檔裡拿某一天的專注紀錄：一定回傳有 rounds、minutes（整數）的 dict，壞掉的當 0"""
+    allst = st.get("focus_stats") if isinstance(st, dict) else None
+    rec = allst.get(iso) if isinstance(allst, dict) else None
+    rec = dict(rec) if isinstance(rec, dict) else {}
+    for k in ("rounds", "minutes"):
+        try:
+            rec[k] = max(0, int(rec.get(k, 0) or 0))
+        except (TypeError, ValueError):
+            rec[k] = 0
+    return rec
 
 
 def mmss(sec):
@@ -4239,12 +4257,16 @@ CHIME_WINDOW = 10                   # 整點過後幾分鐘內還沒報就補報
 STEAM_SECS = 3.0
 # v1.55 車站章集點：每天第一次騎小火車頭蓋一個章，集滿幾個送多少晶石
 STAMP_MOUNTS = {"steam_train"}
+NIGHTLIGHT_MOUNTS = {"glow_jelly"}   # v1.56 水母夜燈：天黑後會變亮的坐騎
 STAMP_GOAL, STAMP_GEMS = 7, 10
 STATION_NAMES = ["晨霧站", "麥田站", "風車站", "小溪站", "楓葉站", "星砂站", "終點山丘站"]
 # v1.55 常客徽章：連續幾天去過桌面地圖上同一個地點，送一枚徽章和晶石
 REGULAR_DAYS, REGULAR_GEMS = 7, 5
 # v1.55 貝殼收藏冊集齊 4 種花色送的配件
 SHELL_PRIZE = "four_shell_necklace"
+# v1.56 紙鶴回信收藏、常客徽章進階：集滿幾個送什麼配件
+LETTER_GOAL, LETTER_PRIZE = 10, "letter_paper"
+SPOT_GOAL, SPOT_PRIZE = 5, "old_spot_pin"
 # v1.55 紙條回信：摺一隻小紙鶴飛走的動畫要播幾秒
 REPLY_SECS = 3.2
 # v1.53 倒數日加油：當天撒幾秒彩帶；剩下幾成的時候提醒最後衝刺
@@ -4311,7 +4333,7 @@ def quest_progress(qid, st=None, day=None):
         w = st.get("water", {})
         return w.get("cups", 0) if w.get("date") == today else 0
     if qid == "focus":
-        return st.get("focus_stats", {}).get(today, {}).get("rounds", 0)
+        return focus_rec(st, today)["rounds"]
     if qid == "words":
         return 1 if st.get("jlpt_shown") == today else 0
     return dd.get(qid, 0)
@@ -5057,7 +5079,8 @@ class CodexDialog(MovableCard):
                  ("小鑰匙", int(a.get("keys_total", 0)), "key", "key"),
                  ("打開的大寶箱", int(a.get("chests", 0)), "bigchest", "bigchest_open"),
                  (f"發現的地點（共 {MAP_COLS * MAP_ROWS} 個）", zones, "zone:", "map"),
-                 (f"車站章（集滿 {STAMP_GOAL} 個送晶石）", pet.stamp_total(), "stamp:", "note")]      # v1.55
+                 (f"車站章（集滿 {STAMP_GOAL} 個送晶石）", pet.stamp_total(), "stamp:", "note"),      # v1.55
+                 (f"回給紙鶴的信（滿 {LETTER_GOAL} 封送信紙）", pet.letters_replied(), "reply:", "note")]   # v1.56
         head = QLabel("<b>收藏品</b>")
         head.setTextFormat(Qt.RichText)
         v.addWidget(head)
@@ -6249,9 +6272,9 @@ def diary_snapshot(st, day):
     w = st.get("water", {})
     if w.get("date") == iso:
         out["water"] = int(w.get("cups", 0))
-    fs = st.get("focus_stats", {}).get(iso)
-    if fs:
-        out["focus"], out["rounds"] = int(fs.get("minutes", 0)), int(fs.get("rounds", 0))
+    fs = focus_rec(st, iso)
+    if fs["rounds"] or fs["minutes"]:
+        out["focus"], out["rounds"] = fs["minutes"], fs["rounds"]
     return out
 
 
@@ -6644,6 +6667,7 @@ LUNAR_DAY_NAMES = {-1: "除夕", 0: "初一", 1: "初二", 2: "初三", 3: "初�
 RED_ENVELOPE_GEMS = {-1: 6, 0: 8, 1: 3, 2: 3, 3: 3, 4: 3}
 HOLIDAY_NAMES = {"xmas": "聖誕週", "newyear": "跨年", "lunar": "農曆新年"}
 HOLIDAY_ITEMS = {"xmas": "santa_hat", "lunar": "red_envelope"}
+NEW_YEAR_HAT = "new_year_hat"                # v1.56 1 月 1 日戴一整天的原創新年小紅帽
 XMAS_GEMS = 20
 FIREWORK_FRAMES = 6 * FPS
 XMAS_LINES = {"gecko": "聖誕快樂！守宮戴上聖誕帽，尾巴也想綁個蝴蝶結～",
@@ -6915,6 +6939,9 @@ TRANSITIONS = {
     "photo_flash": {"name": "拍照閃光", "switch": 44, "end": 106},   # v1.55
     "stamp_press": {"name": "蓋印章", "switch": 46, "end": 100},
     "page_turn": {"name": "翻書頁", "switch": 52, "end": 108},
+    "puzzle": {"name": "拼圖", "switch": 46, "end": 104},            # v1.56
+    "washer": {"name": "洗衣機", "switch": 50, "end": 108},
+    "fortune_sticks": {"name": "抽籤筒", "switch": 52, "end": 110},
 }
 
 
@@ -9643,6 +9670,7 @@ ARRIVALS = {
     "ripple_leap": {"name": "從水面一圈一圈的藍色波紋裡躍出來", "frames": 118},   # v1.53 大白鵝
     "rail_track": {"name": "鐵軌一節一節鋪過來，小火車頭沿著軌道開進來", "frames": 126},   # v1.54 蒸汽小火車頭
     "soap_bubble": {"name": "裝在一顆大肥皂泡裡飄下來，落地「啵」一聲破掉", "frames": 124},   # v1.55 發光水母
+    "bud_bloom": {"name": "從一朵大花苞裡一片一片開出來", "frames": 128},   # v1.56 荷葉小舟
 }
 # v1.47 坐騎餵食、騎乘小旅行
 MOUNT_LOVE_MAX = 10                 # 親密度最多 10 顆愛心
@@ -10517,6 +10545,75 @@ class MountArrival(QWidget):
                 p.drawLine(QPointF(x, y - 3 * s), QPointF(x, y + 3 * s))
             p.restore()
 
+    def paint_arrival_bud_bloom(self, p, t):
+        """從一朵大花苞裡一片一片開出來：地上冒出一根綠色花莖 → 頂端長出一顆粉紅色的大花苞、越長越大、輕輕晃 →
+        花瓣一片一片往外打開（中間透出金色的光）→ 荷葉小舟從花心慢慢升起來落到地上 → 花瓣散成幾片小花瓣飄走"""
+        grow, swell, bloom, rise = 22, 54, 86, 108
+        s = self.ms / 64
+        cx, ground = self.w_ / 2, self.h_
+        stem_h = self.ms * 0.55 * min(1.0, t / grow)
+        bud_y = ground - stem_h
+        bud_r = self.ms * (0.05 + 0.27 * min(1.0, max(0.0, (t - grow * 0.6) / (swell - grow * 0.6))))
+        wob = math.sin(t * 0.3) * 0.08 if t < bloom else 0.0
+        openk = min(1.0, max(0.0, (t - swell) / (bloom - swell)))
+        fade = 1.0 - min(1.0, max(0.0, (t - rise) / (self.total - rise)))
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if fade > 0:                                            # 花莖＋兩片小葉子
+            p.setOpacity(fade)
+            p.setPen(QPen(QColor(70, 130, 64), max(2.0, 3 * s)))
+            p.drawLine(QPointF(cx, ground), QPointF(cx, bud_y))
+            p.setPen(QPen(QColor(52, 110, 56), max(1.0, s)))
+            p.setBrush(QColor(110, 186, 100))
+            if t > grow * 0.5:
+                for side in (-1, 1):
+                    lp = QPainterPath()
+                    ly = ground - stem_h * 0.35
+                    lp.moveTo(cx, ly)
+                    lp.quadTo(cx + side * 14 * s, ly - 10 * s, cx + side * 22 * s, ly - 2 * s)
+                    lp.quadTo(cx + side * 12 * s, ly + 4 * s, cx, ly)
+                    p.drawPath(lp)
+        if openk > 0 and fade > 0:                              # 花心透出來的金色光
+            p.setOpacity(fade * openk)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 230, 140, 120))
+            p.drawEllipse(QPointF(cx, bud_y - bud_r * 0.4), bud_r * 1.5, bud_r * 1.2)
+            p.setPen(QPen(QColor(255, 240, 170, 200), max(1.0, 1.5 * s)))
+            for n in range(8):
+                a = -math.pi / 2 + (n - 3.5) * 0.32
+                r0, r1 = bud_r * 1.2, bud_r * (1.6 + 0.4 * math.sin(t * 0.4 + n))
+                p.drawLine(QPointF(cx + math.cos(a) * r0, bud_y - bud_r * 0.4 + math.sin(a) * r0),
+                           QPointF(cx + math.cos(a) * r1, bud_y - bud_r * 0.4 + math.sin(a) * r1))
+        if fade > 0:                                            # 花瓣：五片，從合起來的花苞往外一片一片打開
+            p.setOpacity(fade)
+            p.setPen(QPen(QColor(200, 100, 140), max(1.0, s)))
+            for n, base in enumerate((-60, -30, 0, 30, 60)):
+                kk = min(1.0, max(0.0, openk * 5 - abs(n - 2) * 0.9)) if openk > 0 else 0.0
+                ang = base * (0.18 + 1.6 * kk) + wob * 57
+                if t >= rise:                                   # 開完以後花瓣往外飄散
+                    ang += (n - 2) * 20 * (1 - fade)
+                p.save()
+                drift = (1 - fade) * self.ms * 0.4
+                p.translate(cx + (n - 2) * drift * 0.5, bud_y + drift * 0.3)
+                p.rotate(ang)
+                p.setBrush(QColor(255, 214, 230) if n % 2 else QColor(248, 168, 200))
+                pp = QPainterPath()
+                pp.moveTo(0, 0)
+                pp.quadTo(-bud_r * 0.55, -bud_r * 0.9, 0, -bud_r * 1.8)
+                pp.quadTo(bud_r * 0.55, -bud_r * 0.9, 0, 0)
+                p.drawPath(pp)
+                p.restore()
+        if t >= swell:                                          # 坐騎從花心升起來，再慢慢落到地上
+            if t < rise:
+                u = (t - swell) / (rise - swell)
+                bottom = bud_y - bud_r * 0.2 - math.sin(u * math.pi) * self.ms * 0.18 + (ground - bud_y) * max(0.0, u - 0.5) * 2
+                sc = 0.35 + 0.65 * u
+            else:
+                bottom, sc = ground, 1.0
+            p.setOpacity(1.0)
+            self.draw_mount(p, cx, min(ground, bottom), scale=sc, state="idle", step=t // 12)
+        p.restore()
+
 
 def pick_shell(rnd=None):
     """v1.54 海邊尋寶漂來哪一種貝殼（照比重抽，珍珠白扇貝最少見）"""
@@ -10588,6 +10685,15 @@ def station_stamp_pm(n, size=28):
     p.drawText(QRectF(0, 19.5 * s, size, 5 * s), Qt.AlignCenter, str((n - 1) % STAMP_GOAL + 1))
     p.end()
     return pm
+
+def stamp_book_count(total):
+    """v1.56 車站章冊這一輪蓋了幾個：0 個 → 0；剛好集滿那天顯示 7 個，下一個章才從 1 重新開始"""
+    try:
+        total = int(total)
+    except (TypeError, ValueError):
+        return 0
+    return 0 if total <= 0 else (total - 1) % STAMP_GOAL + 1
+
 
 class RideFind(QWidget):
     """v1.53 騎乘時撿到的東西：
@@ -10790,6 +10896,22 @@ class MountCodexDialog(MovableCard):
         if not cat:
             grid.addWidget(QLabel("還沒有坐騎的圖片…請按右鍵 → 設定 → 立即檢查更新"), 0, 0)
         lay.addWidget(FitScroll(box, 0.62), 1)
+        self.stamp_labels = []
+        if "steam_train" in owned or pet.stamp_total():         # v1.56 車站章冊：7 個車站章排成一排
+            got_n = stamp_book_count(pet.stamp_total())
+            srow = QHBoxLayout()
+            head = QLabel(f"<b>車站章冊</b><br><span style='font-size:11px;'>{got_n} / {STAMP_GOAL}</span>")
+            head.setTextFormat(Qt.RichText)
+            srow.addWidget(head)
+            for k in range(STAMP_GOAL):
+                sl = QLabel()
+                spm = station_stamp_pm(k + 1, 30)
+                sl.setPixmap(spm if k < got_n else silhouette(spm))
+                sl.setToolTip(STATION_NAMES[k] + ("（蓋過了）" if k < got_n else "（騎蒸汽小火車頭出發，每天蓋一個）"))
+                srow.addWidget(sl)
+                self.stamp_labels.append((STATION_NAMES[k], k < got_n))
+            srow.addStretch(1)
+            lay.addLayout(srow)
         bg_row = QHBoxLayout()                                  # v1.54 合照相簿：選背景
         bg_row.addWidget(QLabel("合照背景："))
         self.bg_box = QComboBox()
@@ -12752,6 +12874,9 @@ class Pet(QWidget):
             p.translate(0, SIZE / 64 * 2.5 * math.sin(self.frame * 0.07))
         if m.get("kind") == "water":                             # 水上坐騎：底下有小水波
             self.paint_ripples(p)
+        night_glow = self.jelly_glow_on()
+        if night_glow:                                           # v1.56 水母夜燈：天黑後光變亮（坐騎後面一圈光暈）
+            self.paint_jelly_glow(p, behind=True)
         self.paint_mount(p, "back")
         k = float(m.get("rider_scale", 0.7))
         seat = SIZE * float(m.get("seat", 40)) / 64 + self.mount_bob()
@@ -12767,6 +12892,38 @@ class Pet(QWidget):
             self.paint_chorus(p, seat, k, dx)
         if self.steam_on():                                      # v1.54 小火車整點報時：煙囪冒一大團蒸汽
             self.paint_chime_steam(p)
+        if night_glow:                                           # v1.56 水母夜燈：旁邊飄幾顆小光點
+            self.paint_jelly_glow(p, behind=False)
+        p.restore()
+
+    # ---------- v1.56 水母夜燈 ----------
+    def jelly_glow_on(self, now=None):
+        """騎著發光水母、天黑以後（日落後）：光變亮一點、旁邊飄小光點"""
+        return (bool(S["jelly_nightlight"]) and bool(self.mount) and self.mount.get("id") in NIGHTLIGHT_MOUNTS
+                and self.is_dark(now))
+
+    def paint_jelly_glow(self, p, behind=True):
+        """behind：傘後面一圈淡淡的紫色光暈（一亮一暗）；不是 behind：五顆原創的小光點繞著水母慢慢往上飄"""
+        s = SIZE / 64
+        cx, cy = SIZE / 2, SIZE * 34 / 64 + self.mount_bob()
+        pulse = 0.5 + 0.5 * math.sin(self.frame * 0.08)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        if behind:
+            for r, a in ((30, 40), (24, 60), (18, 80)):
+                p.setBrush(QColor(200, 180, 255, int(a * (0.6 + 0.4 * pulse))))
+                p.drawEllipse(QPointF(cx, cy), r * s, r * s * 0.8)
+        else:
+            for n in range(5):
+                ph = (self.frame * 0.6 + n * 37) % 120 / 120
+                x = cx + math.sin(n * 1.7 + self.frame * 0.03) * (18 + n * 3) * s
+                y = cy + (14 - 40 * ph) * s
+                a = int(230 * math.sin(ph * math.pi))
+                p.setBrush(QColor(170, 240, 250, a))
+                p.drawEllipse(QPointF(x, y), 1.6 * s, 1.6 * s)
+                p.setBrush(QColor(255, 255, 255, a))
+                p.drawEllipse(QPointF(x, y), 0.7 * s, 0.7 * s)
         p.restore()
 
     # ---------- v1.54 小火車整點報時 ----------
@@ -12858,7 +13015,29 @@ class Pet(QWidget):
         self.reply_until = time.time() + REPLY_SECS
         if self.state in ("idle", "walk"):
             self.set_state("happy", 1.2)
-        self.speak("摺好一隻小紙鶴，飛去送回信囉～謝謝你的紙條！", 4)
+        n = self.letters_replied() + 1                           # v1.56 紙鶴回信收藏：回過幾封收進冒險圖鑑
+        self.adv["letters_replied"] = n
+        self.save_adv()
+        self.codex_add("reply:first")
+        self.speak(f"摺好一隻小紙鶴，飛去送回信囉～謝謝你的紙條！（一共回了 {n} 封）", 4)
+        if n >= LETTER_GOAL:
+            self.check_letter_prize()
+        return True
+
+    def letters_replied(self):
+        """v1.56 一共回過幾封信給紙鶴（壞掉的數字當 0）"""
+        try:
+            return max(0, int(self.adv.get("letters_replied", 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def check_letter_prize(self):
+        """v1.56 回信滿 10 封：送一疊原創的「紙鶴信紙」（只送一次）"""
+        if self.letters_replied() < LETTER_GOAL or LETTER_PRIZE not in self.acc_items or LETTER_PRIZE in self.inventory():
+            return False
+        self.collect_gift(LETTER_PRIZE)
+        self.fanfare(self.acc_items[LETTER_PRIZE]["pm"],
+                     f"回給紙鶴的信滿 {LETTER_GOAL} 封了！\n送你一疊「{self.acc_items[LETTER_PRIZE]['name']}」（右鍵 → 背包 可以拿在手上）")
         return True
 
     def reply_crane_on(self, now=None):
@@ -13861,9 +14040,21 @@ class Pet(QWidget):
     # ---------- 節日、筆電電量、網路斷線 ----------
     def refresh_holiday(self, day=None):
         """今天要戴的節日配件（聖誕週的聖誕帽、農曆新年的紅包），要先拿到才會戴"""
+        day = day or datetime.date.today()
         aid = HOLIDAY_ITEMS.get(holiday_today(day))
+        if S["new_year_hat"] and (day.month, day.day) == (1, 1):   # v1.56 新年第一天：戴新年小紅帽一整天
+            aid = NEW_YEAR_HAT
         self.holiday_item = aid if aid in self.acc_items and aid in self.inventory() else None
         return self.holiday_item
+
+    def new_year_hat_gift(self):
+        """v1.56 1 月 1 日第一次見面：給一頂原創的新年小紅帽（第一次送，之後每年 1/1 自動戴），回傳要多說的話"""
+        if not S["new_year_hat"] or NEW_YEAR_HAT not in self.acc_items:
+            return ""
+        first = self.holiday_gift(NEW_YEAR_HAT) if NEW_YEAR_HAT not in self.inventory() else False
+        if first:
+            return "\n送你一頂「新年小紅帽」，今天一整天都戴著！（右鍵 → 背包 也找得到）"
+        return "\n今天戴上新年小紅帽～"
 
     def holiday_gift(self, aid, gems=0):
         """節日禮物：第一次給節日配件（舉起來的演出），再加晶石"""
@@ -13909,6 +14100,7 @@ class Pet(QWidget):
                 text = f"新年快樂！{y} 年也請多多指教～"
                 if key.startswith("fire"):
                     self.fireworks = FIREWORK_FRAMES
+                text += self.new_year_hat_gift()                # v1.56 新年第一天：送新年小紅帽
             self.speak(text, 10)
         elif hol == "xmas":
             key = f"xmas{day.isoformat()}"
@@ -15115,7 +15307,7 @@ class Pet(QWidget):
             return None
         st["offwork_day"] = day
         save_json(STATE_FILE, st)
-        rounds = st.get("focus_stats", {}).get(day, {}).get("rounds", 0)
+        rounds = focus_rec(st, day)["rounds"]
         w = st.get("water", {})
         cups = w.get("cups", 0) if w.get("date") == day else 0
         parts = []
@@ -15643,10 +15835,24 @@ class Pet(QWidget):
         st["gems"] = int(st.get("gems", 0)) + REGULAR_GEMS
         save_json(STATE_FILE, st)
         text = f"連續 {REGULAR_DAYS} 天都來「{MAP_NAMES[z]}」！\n送你一枚「{MAP_NAMES[z]}常客徽章」，晶石 +{REGULAR_GEMS}"
+        if self.check_spot_prize():                              # v1.56 集滿 5 枚：再送「老地方胸章」
+            text += f"\n常客徽章集滿 {SPOT_GOAL} 枚了！再送你一枚「{self.acc_items[SPOT_PRIZE]['name']}」（右鍵 → 背包）"
         if self.state in ("drag", "fall"):
             self.speak(text, 5)
         else:
             self.fanfare(item_pm("badge", 64), text)
+        return True
+
+    def regular_badges(self):
+        """v1.56 拿到幾枚常客徽章"""
+        cx = self.adv.get("codex", {}) if isinstance(self.adv.get("codex"), dict) else {}
+        return sum(1 for k in cx if str(k).startswith("regular:"))
+
+    def check_spot_prize(self):
+        """v1.56 常客徽章集滿 5 枚：送原創的「老地方胸章」配件（只送一次）。有送 → True"""
+        if self.regular_badges() < SPOT_GOAL or SPOT_PRIZE not in self.acc_items or SPOT_PRIZE in self.inventory():
+            return False
+        self.collect_gift(SPOT_PRIZE)
         return True
 
     def add_mount_print(self, pos=None, day=None):
@@ -17571,6 +17777,187 @@ class Pet(QWidget):
                 q.drawEllipse(QPointF(x, 86 - k * 2), 2 + k * 3, 1.5 + k)
             q.end()
             self.draw_fx(p, fx)
+
+    # ---------- v1.56 換場：拼圖、洗衣機、抽籤筒 ----------
+    def paint_trans_puzzle(self, p):
+        """拼圖：舊角色裂成 4×4 塊原創的拼圖片（每片有凸起的小圓頭），一片一片轉著飛散、變淡；
+        換人之後新角色的拼圖片從四面八方飛回來，一片一片拼好，最後閃一下"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["puzzle"]["switch"], TRANSITIONS["puzzle"]["end"]
+        img = self.char_image()
+        n, cw, ch = 4, SIZE / 4, (SIZE + TOP) / 4
+        rnd = random.Random(7)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        for k in range(n * n):
+            gx, gy = k % n, k // n
+            ang0 = rnd.uniform(0, math.tau)
+            spin = rnd.uniform(-200, 200)
+            delay = rnd.uniform(0, 0.4)
+            if t < sw:                                        # 裂開飛走
+                u = max(0.0, min(1.0, (t / sw - delay) / (1 - delay)))
+                u = 0.0 if t < 10 else u
+            else:                                             # 飛回來拼好
+                u = 1 - max(0.0, min(1.0, ((t - sw) / (end - sw - 14) - delay * 0.6) / (1 - delay * 0.6)))
+            dist = SIZE * 1.1 * u ** 1.6
+            x = gx * cw + math.cos(ang0) * dist
+            y = gy * ch - TOP + math.sin(ang0) * dist
+            p.save()
+            p.setOpacity(max(0.0, 1 - u))
+            p.translate(x + cw / 2, y + ch / 2)
+            p.rotate(spin * u)
+            p.drawImage(QRectF(-cw / 2, -ch / 2, cw, ch), img, QRectF(gx * cw, gy * ch, cw, ch))
+            if 0 < u < 1:                                     # 拼圖片的邊線＋凸起的小圓頭
+                p.setPen(QPen(QColor(150, 110, 70, 200), max(1.0, SIZE / 96)))
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(QRectF(-cw / 2, -ch / 2, cw, ch))
+                p.setBrush(QColor(236, 210, 160, 200))
+                p.drawEllipse(QPointF(cw / 2, 0), cw * 0.12, cw * 0.12)
+            p.restore()
+        p.restore()
+        if end - 14 <= t < end - 4:                           # 拼好了：閃一下
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            k = (t - end + 14) / 10
+            for x, y in ((8, 30), (56, 34), (30, 18), (46, 70)):
+                self.fx_sparkle(q, x, y, 2 + k * 2, QColor(255, 220, 120))
+            q.end()
+            self.draw_fx(p, fx)
+
+    def paint_trans_washer(self, p):
+        """洗衣機：一台原創的白色小洗衣機（圓圓的玻璃門）降下來把角色罩進去 → 在圓窗裡跟泡泡一起轉圈圈 →
+        「叮」一聲門打開，走出來的是新角色，洗衣機往上收走"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["washer"]["switch"], TRANSITIONS["washer"]["end"]
+        down, up0 = 14, end - 22
+        if t < down:
+            k = t / down
+        elif t < up0:
+            k = 1.0
+        else:
+            k = max(0.0, 1 - (t - up0) / 18)
+        ease = 1 - (1 - k) ** 2
+        top_y = -SIZE * 1.5 + (SIZE * 1.5 - SIZE * 0.08) * ease
+        bw, bh = SIZE * 0.96, SIZE * 1.02
+        cx, cy, r = SIZE / 2, top_y + bh * 0.58, SIZE * 0.36
+        spin = 0.0
+        if down <= t < up0:
+            spin = (t - down) * (24 if abs(t - sw) < 18 else 10)
+        inside = down <= t < up0 - 6
+        if not inside:
+            self.paint_character(p)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if k > 0:
+            p.setPen(QPen(QColor(150, 160, 180), max(1.0, SIZE / 64)))
+            p.setBrush(QColor(246, 248, 252))
+            p.drawRoundedRect(QRectF(cx - bw / 2, top_y, bw, bh), 8, 8)
+            p.setBrush(QColor(214, 220, 232))
+            p.drawRect(QRectF(cx - bw / 2, top_y, bw, bh * 0.16))
+            for n, col in enumerate((QColor(110, 200, 150), QColor(250, 200, 70))):   # 兩顆小按鈕
+                p.setBrush(col)
+                p.drawEllipse(QPointF(cx + bw * (0.22 + n * 0.14), top_y + bh * 0.08), SIZE * 0.035, SIZE * 0.035)
+            p.setBrush(QColor(90, 100, 120))
+            p.drawEllipse(QPointF(cx, cy), r + SIZE * 0.05, r + SIZE * 0.05)
+            p.setBrush(QColor(170, 216, 246))
+            p.drawEllipse(QPointF(cx, cy), r, r)
+            if inside:                                        # 圓窗裡：角色跟泡泡一起轉
+                p.save()
+                path = QPainterPath()
+                path.addEllipse(QPointF(cx, cy), r, r)
+                p.setClipPath(path)
+                p.translate(cx, cy)
+                p.rotate(spin)
+                p.scale(0.55, 0.55)
+                p.translate(-SIZE / 2, -SIZE * 0.6)
+                self.paint_character(p)
+                p.restore()
+                p.setPen(QPen(QColor(255, 255, 255, 220), max(1.0, SIZE / 80)))
+                p.setBrush(QColor(255, 255, 255, 90))
+                for n in range(6):
+                    a = math.radians(spin * 1.3 + n * 60)
+                    p.drawEllipse(QPointF(cx + math.cos(a) * r * 0.65, cy + math.sin(a) * r * 0.65), SIZE * 0.04, SIZE * 0.04)
+            p.setPen(QPen(QColor(255, 255, 255, 200), max(1.5, SIZE / 40)))
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(QRectF(cx - r * 0.7, cy - r * 0.7, r * 1.4, r * 1.4), 110 * 16, 50 * 16)
+        p.restore()
+        if up0 - 8 <= t < up0 + 6:                            # 叮！
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            for x, y in ((10, 20), (54, 22)):
+                self.fx_sparkle(q, x, y, 3, QColor(255, 230, 120))
+            q.end()
+            self.draw_fx(p, fx)
+
+    def paint_trans_fortune_sticks(self, p):
+        """抽籤筒：一個原創的竹籤筒冒出來在角色前面左右搖（喀啦喀啦）→ 掉出一支竹籤，籤上畫著新角色的小臉 →
+        籤「咻」地變大發光，光散開以後新角色站在那裡"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["fortune_sticks"]["switch"], TRANSITIONS["fortune_sticks"]["end"]
+        appear, drop = 10, sw - 14
+        s = SIZE / 64
+        if t < drop:
+            self.paint_character(p)
+        elif t >= sw:
+            k = min(1.0, (t - sw) / 16)
+            p.save()
+            p.setOpacity(k)
+            self.paint_character(p)
+            p.restore()
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if t < sw:                                            # 竹籤筒：搖一搖
+            k = min(1.0, t / appear)
+            shake = math.sin(t * 0.9) * 12 if appear <= t < drop else 0.0
+            p.translate(SIZE * 0.5, SIZE * 0.98)
+            p.rotate(shake)
+            p.scale(k, k)
+            w, h = SIZE * 0.34, SIZE * 0.5
+            for n in range(5):                                # 筒裡露出來的竹籤
+                p.setPen(QPen(QColor(150, 110, 60), max(1.0, s)))
+                p.setBrush(QColor(230, 196, 130))
+                x = -w * 0.32 + n * w * 0.16
+                p.drawRect(QRectF(x - 1.5 * s, -h - (10 + (n * 7) % 9) * s, 3 * s, 14 * s))
+                p.setBrush(QColor(210, 70, 60))
+                p.drawRect(QRectF(x - 1.5 * s, -h - (10 + (n * 7) % 9) * s, 3 * s, 3 * s))
+            p.setPen(QPen(QColor(110, 80, 40), max(1.0, s)))
+            p.setBrush(QColor(200, 160, 90))
+            p.drawRoundedRect(QRectF(-w / 2, -h, w, h), 3 * s, 3 * s)
+            p.setPen(QPen(QColor(150, 110, 60), max(1.0, s)))
+            for yy in (0.25, 0.75):
+                p.drawLine(QPointF(-w / 2, -h * yy), QPointF(w / 2, -h * yy))
+            p.setBrush(QColor(210, 70, 60))
+            p.setPen(Qt.NoPen)
+            p.drawRect(QRectF(-w / 2, -h * 0.55, w, h * 0.1))
+            p.restore()
+            p.save()
+            p.setRenderHint(QPainter.Antialiasing)
+        if drop <= t < sw + 20:                               # 掉出來的那支籤：轉著落下，再變大發光
+            u = (t - drop) / (sw + 20 - drop)
+            x = SIZE * (0.5 + 0.25 * min(1.0, u * 2))
+            y = SIZE * (0.4 + 0.45 * min(1.0, u * 2.2))
+            big = 1.0 + 1.8 * max(0.0, (u - 0.5) * 2)
+            p.setOpacity(1.0 if u < 0.75 else max(0.0, 1 - (u - 0.75) * 4))
+            p.translate(x, y)
+            p.rotate(-70 * (1 - min(1.0, u * 2)))
+            p.scale(big, big)
+            p.setPen(QPen(QColor(150, 110, 60), max(1.0, s)))
+            p.setBrush(QColor(240, 214, 150))
+            p.drawRect(QRectF(-4 * s, -16 * s, 8 * s, 32 * s))
+            p.setBrush(QColor(210, 70, 60))
+            p.drawRect(QRectF(-4 * s, -16 * s, 8 * s, 5 * s))
+            head = {"gecko": QColor(236, 196, 200), "cat": QColor(40, 36, 44), "tooth": QColor(250, 250, 246)}.get(
+                self.hatch.get("to"), QColor(250, 250, 246))
+            p.setBrush(head)
+            p.drawEllipse(QPointF(0, 2 * s), 3 * s, 3 * s)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(60, 40, 40))
+            p.drawEllipse(QPointF(-1.2 * s, 1.5 * s), 0.6 * s, 0.6 * s)
+            p.drawEllipse(QPointF(1.2 * s, 1.5 * s), 0.6 * s, 0.6 * s)
+            if u > 0.5:                                       # 發光
+                p.setBrush(QColor(255, 236, 160, int(160 * (u - 0.5) * 2)))
+                p.drawEllipse(QPointF(0, 0), 14 * s, 20 * s)
+        p.restore()
 
     def paint_trans_page_turn(self, p):
         """翻書頁：腳底下攤開一本原創的大書，角色站在書頁上 → 右邊那一頁翻起來從右翻到左，

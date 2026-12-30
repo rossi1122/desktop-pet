@@ -270,5 +270,39 @@
     -1
    ]
   }
+ },
+ {
+  "id": "lotus_boat",
+  "name": "荷葉小舟",
+  "kind": "water",
+  "seat": 48,
+  "rider_dx": -2,
+  "rider_scale": 0.6,
+  "added": "2026-12-31",
+  "arrival": "bud_bloom",
+  "arrival_name": "從一朵大花苞裡一片一片開出來",
+  "desc": "一大片圓圓的翠綠荷葉當船，葉緣捲起來像船邊，葉面上兩顆小水珠滾來滾去，船尾插著一朵粉紅小荷花。載著你在桌面上慢慢划，後面拖一串小浪花。",
+  "food": [
+   "herb",
+   "fish",
+   "pearl"
+  ],
+  "ride": 16,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    1
+   ],
+   "move": [
+    0,
+    1,
+    0,
+    1
+   ]
+  }
  }
 ]

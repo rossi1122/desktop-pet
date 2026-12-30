@@ -1304,5 +1304,138 @@
   ],
   "added": "2026-12-30",
   "event": true
+ },
+ {
+  "id": "party_cone",
+  "name": "金色派對帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   21
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "confetti_clip",
+  "name": "彩帶髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "mandarin_clip",
+  "name": "小橘子髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   22
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "star_party_glasses",
+  "name": "星星派對眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "glitter_dots",
+  "name": "金色亮片貼",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "streamer_scarf",
+  "name": "彩帶圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   9
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "red_bell_cord",
+  "name": "紅繩鈴鐺項圈",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "party_popper",
+  "name": "拉炮",
+  "slot": "hand",
+  "pivot": [
+   12,
+   24
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "sparkler",
+  "name": "仙女棒",
+  "slot": "hand",
+  "pivot": [
+   14,
+   26
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "countdown_clock",
+  "name": "跨年小鬧鐘",
+  "slot": "hand",
+  "pivot": [
+   16,
+   26
+  ],
+  "added": "2026-12-31"
+ },
+ {
+  "id": "new_year_hat",
+  "name": "新年小紅帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   20
+  ],
+  "added": "2026-12-31",
+  "event": true
+ },
+ {
+  "id": "letter_paper",
+  "name": "紙鶴信紙",
+  "slot": "hand",
+  "pivot": [
+   15,
+   24
+  ],
+  "added": "2026-12-31",
+  "event": true
+ },
+ {
+  "id": "old_spot_pin",
+  "name": "老地方胸章",
+  "slot": "neck",
+  "pivot": [
+   16,
+   6
+  ],
+  "added": "2026-12-31",
+  "event": true
  }
 ]

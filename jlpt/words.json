@@ -2959,6 +2959,222 @@
    "pos": "な形容詞",
    "example": "友達はとても大切です。",
    "example_zh": "朋友非常重要。"
+  },
+  {
+   "level": "N5",
+   "word": "毎晩",
+   "reading": "まいばん",
+   "meaning": "每天晚上",
+   "pos": "名詞",
+   "example": "毎晩、日本語を勉強します。",
+   "example_zh": "每天晚上都讀日文。"
+  },
+  {
+   "level": "N5",
+   "word": "時々",
+   "reading": "ときどき",
+   "meaning": "有時候",
+   "pos": "副詞",
+   "example": "時々、公園を散歩します。",
+   "example_zh": "有時候會去公園散步。"
+  },
+  {
+   "level": "N5",
+   "word": "いつも",
+   "reading": "いつも",
+   "meaning": "總是、平常",
+   "pos": "副詞",
+   "example": "父はいつも七時に起きます。",
+   "example_zh": "爸爸總是七點起床。"
+  },
+  {
+   "level": "N5",
+   "word": "すぐ",
+   "reading": "すぐ",
+   "meaning": "馬上、立刻",
+   "pos": "副詞",
+   "example": "すぐ行きます。",
+   "example_zh": "我馬上過去。"
+  },
+  {
+   "level": "N5",
+   "word": "ゆっくり",
+   "reading": "ゆっくり",
+   "meaning": "慢慢地",
+   "pos": "副詞",
+   "example": "ゆっくり話してください。",
+   "example_zh": "請說慢一點。"
+  },
+  {
+   "level": "N5",
+   "word": "もう",
+   "reading": "もう",
+   "meaning": "已經",
+   "pos": "副詞",
+   "example": "もう晩ご飯を食べました。",
+   "example_zh": "已經吃過晚餐了。"
+  },
+  {
+   "level": "N5",
+   "word": "まだ",
+   "reading": "まだ",
+   "meaning": "還沒、仍然",
+   "pos": "副詞",
+   "example": "宿題はまだです。",
+   "example_zh": "作業還沒寫完。"
+  },
+  {
+   "level": "N5",
+   "word": "とても",
+   "reading": "とても",
+   "meaning": "非常",
+   "pos": "副詞",
+   "example": "このケーキはとても美味しいです。",
+   "example_zh": "這個蛋糕非常好吃。"
+  },
+  {
+   "level": "N5",
+   "word": "あまり",
+   "reading": "あまり",
+   "meaning": "不太（後面接否定）",
+   "pos": "副詞",
+   "example": "肉はあまり食べません。",
+   "example_zh": "不太吃肉。"
+  },
+  {
+   "level": "N5",
+   "word": "ちょっと",
+   "reading": "ちょっと",
+   "meaning": "一點點、稍微",
+   "pos": "副詞",
+   "example": "ちょっと待ってください。",
+   "example_zh": "請稍等一下。"
+  },
+  {
+   "level": "N5",
+   "word": "本棚",
+   "reading": "ほんだな",
+   "meaning": "書架",
+   "pos": "名詞",
+   "example": "辞書は本棚の上にあります。",
+   "example_zh": "字典在書架上面。"
+  },
+  {
+   "level": "N5",
+   "word": "花瓶",
+   "reading": "かびん",
+   "meaning": "花瓶",
+   "pos": "名詞",
+   "example": "花瓶に花を入れました。",
+   "example_zh": "把花插進花瓶裡了。"
+  },
+  {
+   "level": "N5",
+   "word": "電気",
+   "reading": "でんき",
+   "meaning": "電燈、電",
+   "pos": "名詞",
+   "example": "部屋の電気をつけてください。",
+   "example_zh": "請打開房間的燈。"
+  },
+  {
+   "level": "N5",
+   "word": "テレビ",
+   "reading": "テレビ",
+   "meaning": "電視",
+   "pos": "名詞",
+   "example": "夜、テレビを見ます。",
+   "example_zh": "晚上看電視。"
+  },
+  {
+   "level": "N5",
+   "word": "ラジオ",
+   "reading": "ラジオ",
+   "meaning": "收音機",
+   "pos": "名詞",
+   "example": "朝、ラジオで音楽を聞きます。",
+   "example_zh": "早上用收音機聽音樂。"
+  },
+  {
+   "level": "N5",
+   "word": "カメラ",
+   "reading": "カメラ",
+   "meaning": "相機",
+   "pos": "名詞",
+   "example": "新しいカメラで写真を撮りました。",
+   "example_zh": "用新相機拍了照片。"
+  },
+  {
+   "level": "N5",
+   "word": "牛肉",
+   "reading": "ぎゅうにく",
+   "meaning": "牛肉",
+   "pos": "名詞",
+   "example": "牛肉のカレーが好きです。",
+   "example_zh": "喜歡牛肉咖哩。"
+  },
+  {
+   "level": "N5",
+   "word": "豚肉",
+   "reading": "ぶたにく",
+   "meaning": "豬肉",
+   "pos": "名詞",
+   "example": "豚肉を少し買いました。",
+   "example_zh": "買了一點豬肉。"
+  },
+  {
+   "level": "N5",
+   "word": "鶏肉",
+   "reading": "とりにく",
+   "meaning": "雞肉",
+   "pos": "名詞",
+   "example": "鶏肉と野菜を焼きます。",
+   "example_zh": "烤雞肉和蔬菜。"
+  },
+  {
+   "level": "N5",
+   "word": "お菓子",
+   "reading": "おかし",
+   "meaning": "點心、零食",
+   "pos": "名詞",
+   "example": "子供はお菓子が大好きです。",
+   "example_zh": "小孩最喜歡零食了。"
+  },
+  {
+   "level": "N5",
+   "word": "飲み物",
+   "reading": "のみもの",
+   "meaning": "飲料",
+   "pos": "名詞",
+   "example": "飲み物は何がいいですか。",
+   "example_zh": "飲料要喝什麼呢？"
+  },
+  {
+   "level": "N5",
+   "word": "食べ物",
+   "reading": "たべもの",
+   "meaning": "食物",
+   "pos": "名詞",
+   "example": "好きな食べ物は何ですか。",
+   "example_zh": "你喜歡的食物是什麼？"
+  },
+  {
+   "level": "N5",
+   "word": "弾く",
+   "reading": "ひく",
+   "meaning": "彈（樂器）",
+   "pos": "動詞",
+   "example": "姉はピアノを弾きます。",
+   "example_zh": "姊姊會彈鋼琴。"
+  },
+  {
+   "level": "N5",
+   "word": "浴びる",
+   "reading": "あびる",
+   "meaning": "淋（浴）",
+   "pos": "動詞",
+   "example": "毎朝シャワーを浴びます。",
+   "example_zh": "每天早上沖澡。"
   }
  ]
 }

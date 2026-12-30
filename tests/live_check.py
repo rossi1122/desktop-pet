@@ -118,7 +118,7 @@ class LivePet(d.Pet):
         ms["last_arrival"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         d.save_mount_state(ms)
         m = self.check_mount_arrival()
-        self.note("今天的新坐騎（發光水母）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
+        self.note("今天的新坐騎（荷葉小舟）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
         self.note("同一時間不會送第二隻", self.check_mount_arrival() is None)
         QTimer.singleShot(1800, self.ride_mid)
 
@@ -143,10 +143,20 @@ class LivePet(d.Pet):
         ms = d.mount_state()
         self.note("點一下收服、自動騎上去", ms["owned"].get(NEWEST) and self.mount and self.mount["id"] == NEWEST, ms["riding"])
         self.set_state("walk", 2)
+        QTimer.singleShot(1200, self.shot_lotus)
+
+    def shot_lotus(self):                       # v1.56 騎著荷葉小舟在桌面上划水
+        self.shot("riding_lotus")
+        self.note("荷葉小舟是水上坐騎（不會飄起來）", self.mount and self.mount.get("kind") == "water" and self.mount_lift() == 0, self.mount_lift())
+        self.ride("glow_jelly", quiet=True)
+        self.is_dark = lambda now=None: True    # v1.56 水母夜燈：假裝天黑了
+        self.set_state("idle", 2)
         QTimer.singleShot(1200, self.shot_jelly)
 
     def shot_jelly(self):                       # v1.55 騎著發光水母在空中飄
         self.shot("riding_jelly")
+        self.note("天黑騎發光水母會亮起夜燈", self.jelly_glow_on())
+        del self.is_dark
         self.note("騎發光水母會飄在空中", self.mount_lift() > 0, self.mount_lift())
         self.ride("steam_train", quiet=True)
         self.set_state("walk", 2)
@@ -160,6 +170,12 @@ class LivePet(d.Pet):
         t0 = self.check_train_stamp()
         self.note("騎小火車頭蓋一個車站章", bool(t0) and self.stamp_total() == st0 + 1, t0)
         self.note("同一天不會蓋第二個章", self.check_train_stamp() is None)
+        cd = d.MountCodexDialog(self)            # v1.56 車站章冊
+        cd.show()
+        d.QApplication.processEvents()
+        cd.grab().toImage().save(os.path.join(shots, os.environ["LIVE_TAG"] + "_stamp_book.png"))
+        self.note("坐騎圖鑑有車站章冊", len(cd.stamp_labels) == d.STAMP_GOAL and any(g for _, g in cd.stamp_labels), cd.stamp_labels[:2])
+        cd.close()
         self.chime_hour = ""
         t = self.check_train_chime(datetime.datetime.combine(datetime.date.today(), datetime.time(10, 1)))
         self.note("騎小火車頭整點報時", bool(t) and self.steam_on(), t)
@@ -256,7 +272,7 @@ class LivePet(d.Pet):
         QTimer.singleShot(800, done)
 
 
-NEWEST = "glow_jelly"                           # 今天的新坐騎
+NEWEST = "lotus_boat"                           # 今天的新坐騎
 
 
 class _Click:

@@ -199,6 +199,18 @@
   "fish_feed_1": 0,
   "fish_feed_2": 0,
   "fish_feed_3": 0,
+  "floss_dive_0": 0,
+  "floss_dive_1": 3,
+  "floss_dive_2": -4,
+  "floss_dive_3": 16,
+  "mirror_smile_0": 0,
+  "mirror_smile_1": 0,
+  "mirror_smile_2": 0,
+  "mirror_smile_3": 0,
+  "brush_train_0": 0,
+  "brush_train_1": 0,
+  "brush_train_2": 0,
+  "brush_train_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -282,7 +294,15 @@
   "camera_snap_0": 0,
   "camera_snap_1": 0,
   "camera_snap_2": 0,
-  "camera_snap_3": 0
+  "camera_snap_3": 0,
+  "hula_hoop_0": 0,
+  "hula_hoop_1": -1,
+  "hula_hoop_2": 0,
+  "hula_hoop_3": -1,
+  "paint_easel_0": 0,
+  "paint_easel_1": 0,
+  "paint_easel_2": 0,
+  "paint_easel_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -3209,6 +3229,202 @@
     35
    ]
   },
+  "floss_dive_0": {
+   "hand": [
+    64,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "floss_dive_1": {
+   "hand": [
+    62,
+    49
+   ],
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "floss_dive_2": {
+   "hand": [
+    64,
+    26
+   ],
+   "head": [
+    32,
+    6
+   ],
+   "eyes": [
+    32,
+    16
+   ],
+   "neck": [
+    32,
+    31
+   ]
+  },
+  "floss_dive_3": {
+   "head": [
+    32,
+    26
+   ],
+   "eyes": [
+    32,
+    36
+   ]
+  },
+  "mirror_smile_0": {
+   "hand": [
+    55,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mirror_smile_1": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mirror_smile_2": {
+   "hand": [
+    54,
+    35
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "mirror_smile_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_train_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_train_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_train_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "brush_train_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -4528,6 +4744,138 @@
     32,
     35
    ]
+  },
+  "hula_hoop_0": {
+   "hand": [
+    63,
+    30
+   ],
+   "head": [
+    31,
+    10
+   ],
+   "eyes": [
+    31,
+    20
+   ],
+   "neck": [
+    31,
+    35
+   ]
+  },
+  "hula_hoop_1": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    33,
+    9
+   ],
+   "eyes": [
+    33,
+    19
+   ],
+   "neck": [
+    33,
+    34
+   ]
+  },
+  "hula_hoop_2": {
+   "hand": [
+    63,
+    30
+   ],
+   "head": [
+    31,
+    10
+   ],
+   "eyes": [
+    31,
+    20
+   ],
+   "neck": [
+    31,
+    35
+   ]
+  },
+  "hula_hoop_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    33,
+    9
+   ],
+   "eyes": [
+    33,
+    19
+   ],
+   "neck": [
+    33,
+    34
+   ]
+  },
+  "paint_easel_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "paint_easel_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "paint_easel_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "paint_easel_3": {
+   "hand": [
+    64,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -4631,6 +4979,7 @@
    55,
    5
   ],
+  "floss_dive_3": null,
   "lounge_0": null,
   "lounge_1": null,
   "lounge_2": null,
@@ -4649,7 +4998,31 @@
   ],
   "camera_snap_0": null,
   "camera_snap_1": null,
-  "camera_snap_2": null
+  "camera_snap_2": null,
+  "hula_hoop_0": [
+   4,
+   32,
+   55,
+   5
+  ],
+  "hula_hoop_1": [
+   6,
+   32,
+   55,
+   5
+  ],
+  "hula_hoop_2": [
+   4,
+   32,
+   55,
+   5
+  ],
+  "hula_hoop_3": [
+   6,
+   32,
+   55,
+   5
+  ]
  },
  "actions": [
   {
@@ -4936,6 +5309,28 @@
    "secs": 6
   },
   {
+   "id": "floss_dive",
+   "label": "牙線當跳水板，噗通跳進漱口杯",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "mirror_smile",
+   "label": "對著鏡子練習微笑，叮一下",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "brush_train",
+   "label": "用小刷子把小火車玩偶刷亮亮",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -5113,6 +5508,23 @@
    "label": "拿小相機幫你拍照，喀嚓",
    "frames": 4,
    "hold": 12,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "hula_hoop",
+   "label": "轉呼拉圈",
+   "frames": 4,
+   "hold": 5,
+   "once": false,
+   "secs": 4,
+   "daily": true
+  },
+  {
+   "id": "paint_easel",
+   "label": "在小畫板上畫畫，秀給你看",
+   "frames": 4,
+   "hold": 16,
    "once": true,
    "daily": true
   }
