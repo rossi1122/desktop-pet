@@ -1008,6 +1008,74 @@ def gecko(state, i, acc, outfit="none", species="gecko", back=False, tex=False):
         eyes = ["lookR", "half", "lookR", "happy"][i]
         mouth = ["smile", "o", "smile", "tongue"][i]
         hide_slots = {"hand"} if i < 3 else set()
+    # ----- v1.57 大蛇丸：舔荷葉上的水珠、晚上在荷花旁等小飛蟲、裹著羊駝毛毯取暖 -----
+    elif state == "drop_lick":       # 守宮會舔水滴喝水：趴低、伸舌頭把荷葉上的水珠舔掉
+        dy, legs = 4, "sit"
+        arms = ("fwd", "fwd")
+        eyes = ["lookR", "lookR", "half", "happy"][i]
+        mouth = ["smile", "lick1", "lick2", "smile"][i]
+        breathe = [0, 1, 0, 1][i]
+    elif state == "bug_wait":        # 夜行性：晚上蹲在荷花旁邊，盯著飛來飛去的小飛蟲，尾巴尖抖一抖，最後一口咬到
+        dy = 2
+        arms = ("fwd", "fwd")
+        eyes = ["lookU", "wide", "lookR", "happy"][i]
+        mouth = ["smile", "smile", "o", "chew"][i]
+        tail_dy = [0, -2, 2, 0][i]
+    elif state == "wool_wrap":       # 冬天怕冷：鑽進羊駝毛毯裡只露出頭，慢慢眨眼（守宮有眼皮）
+        dy, legs = 6, "none"
+        arms = ("none", "none")
+        eyes = ["open", "half", "closed", "half"][i]
+        breathe = [0, 1, 0, 1][i]
+        hide_slots = {"hand", "neck"}
+    # ----- v1.57 小咪：被拉炮嚇一跳、趴在荷葉邊撥水、坐在小帆船頭吹海風 -----
+    elif state == "popper_startle":  # 旁邊的拉炮「碰」一聲 → 嚇到跳起來、毛豎起來 → 落地 → 瞪著拉炮
+        dy = [0, -5, 0, 0][i]
+        legs = ["sit", "tuck", "stand", "stand"][i]
+        arms = [("rest", "rest"), ("up", "up"), ("down", "down"), ("down", "fwd")][i]
+        eyes = ["lookR", "wide", "wide", "lookR"][i]
+        mouth = ["smile", "o", "o", "smile"][i]
+        tail_dy = [0, -3, -2, 0][i]
+    elif state == "lotus_paddle":    # 趴在小池子邊，伸前腳撥水，撥起小水花
+        dy, legs = 6, "none"
+        arms = [("fwd", "rest"), ("fwd", "fwd"), ("rest", "fwd"), ("fwd", "fwd")][i]
+        eyes = ["lookR", "wide", "lookR", "happy"][i]
+        tail_dy = [0, 1, 0, -1][i]
+    elif state == "boat_breeze":     # 坐在小帆船的船頭，海風吹過來，瞇著眼好舒服
+        dy, legs = 3, "sit"
+        arms = ("rest", "rest")
+        eyes = ["half", "closed", "half", "happy"][i]
+        breathe = [0, 1, 0, 1][i]
+        tail_dy = [0, -1, 0, -1][i]
+    # ----- v1.57 齒：泡在漱口杯裡游仰式、戴派對帽吹紙捲笛、對著小相機比 YA -----
+    elif state == "cup_backstroke":  # 泡在大漱口杯裡，兩隻手輪流往後划（仰式）
+        dy, legs = 15, "none"
+        arms = [("up", "down"), ("down", "down"), ("down", "up"), ("down", "down")][i]
+        eyes = ["happy", "closed", "happy", "closed"][i]
+        mouth = ["smile", "tongue", "smile", "tongue"][i]
+        hide_slots = {"hand", "neck"}
+    elif state == "party_blower":    # 戴尖尖的派對帽，吹紙捲笛：捲起來 → 噗～伸出去 → 縮回來
+        arms = [("down", "hold"), ("down", "hold"), ("down", "wave"), ("down", "hold")][i]
+        eyes = ["open", "squeeze", "happy", "open"][i]
+        mouth = ["o", "o", "o", "smile"][i]
+        dy = [0, -1, -2, 0][i]
+        hide_slots = {"head"}
+    elif state == "peace_photo":     # 對著小相機比 YA：擺好姿勢 → 眨一隻眼 → 喀嚓閃光 → 開心
+        arms = [("down", "down"), ("down", "wave"), ("down", "wave"), ("down", "up")][i]
+        eyes = ["open", "squeeze", "happy", "happy"][i]
+        mouth = ["smile", "tongue", "smile", "tongue"][i]
+    # ----- v1.57 日常動作（三隻都有）：拉派對拉炮、跳繩 -----
+    elif state == "popper_pull":     # 手拿原創的紅白拉炮 → 拉一下 → 彩色紙花噴出來
+        arms = [("down", "hold"), ("down", "fwd"), ("up", "up"), ("down", "wave")][i]
+        eyes = ["lookR", "squeeze", "happy", "happy"][i]
+        mouth = ["smile", "o", "tongue", "smile"][i]
+        hide_slots = {"hand"} if i < 2 else set()
+    elif state == "jump_rope":       # 跳繩：繩子甩到頭上 → 跳起來從腳底下過
+        dy = [0, -5, 0, -5][i]
+        legs = ["stand", "tuck", "stand", "tuck"][i]
+        arms = ("fwd", "fwd")
+        eyes = ["open", "happy", "open", "happy"][i]
+        mouth = ["smile", "tongue", "smile", "o"][i]
+        hide_slots = {"hand"}
     sway = i % 2 if state in ("drag", "shiver") else 0
 
     Y = lambda y: y + dy
@@ -1891,6 +1959,25 @@ def behind_props(d, state, i, Y, cat, tooth):
     elif state == "lotus_watch":                             # v1.56 後面的小池子：藍色水面＋一片荷葉
         d.ellipse((0, 46, 63, 63), fill=(110, 180, 230, 255), outline=(70, 130, 190, 255))
         d.ellipse((6, 50, 22, 56), fill=(96, 176, 96, 255), outline=(52, 116, 60, 255))
+    elif state == "lotus_paddle":                            # v1.57 後面的小池子＋一片荷葉（右邊）
+        d.ellipse((0, 46, 63, 63), fill=(110, 180, 230, 255), outline=(70, 130, 190, 255))
+        d.ellipse((42, 50, 60, 57), fill=(96, 176, 96, 255), outline=(52, 116, 60, 255))
+        d.line([(51, 53), (58, 51)], fill=(150, 214, 130, 255))
+    elif state == "bug_wait":                                # v1.57 夜裡：右上角一彎小月亮
+        d.ellipse((50, 0, 60, 10), fill=(255, 236, 160, 255))
+        d.ellipse((53, -2, 63, 8), fill=(0, 0, 0, 0))
+    elif state == "boat_breeze":                             # v1.57 小帆船的帆（藍白條紋，在角色後面被風吹鼓）
+        bulge = [0, 2, 1, 2][i]
+        d.line([(10, 8), (10, 52)], fill=WOODD, width=2)
+        d.polygon([(12, 10), (12, 46), (30 + bulge, 46), (20 + bulge, 26)], fill=(248, 248, 252, 255), outline=(70, 110, 160, 255))
+        for y in (18, 30, 40):
+            d.line([(12, y), (12 + (y - 8) // 2 + bulge, y)], fill=(90, 140, 200, 255), width=2)
+        d.polygon([(10, 4), (16, 6), (10, 9)], fill=(250, 200, 70, 255))
+    elif state == "jump_rope" and i in (0, 2):               # v1.57 繩子甩到頭上（在身體後面）
+        ty = Y(-2) if not tooth else Y(-1)
+        lx, rx = (6, 58) if tooth else (12, 52)
+        d.line([(lx, Y(44)), (lx - 2, Y(20)), (18, ty + 4), (32, ty), (46, ty + 4), (rx + 2, Y(20)), (rx, Y(44))],
+               fill=(230, 90, 110, 255), width=1, joint="curve")
     elif state == "night_patrol":                            # v1.55 夜裡：右上角一彎原創的小月亮，兩邊各一顆小石頭
         d.ellipse((52, 0, 62, 10), fill=(255, 236, 160, 255))
         d.ellipse((55, -2, 65, 8), fill=(0, 0, 0, 0))
@@ -2604,6 +2691,87 @@ def front_props(im, state, i, Y, anchors, cat, tooth):
             d.ellipse((54, 6, 59, 11), fill=(250, 200, 70, 255))
             d.polygon([(41, 21), (48, 12), (54, 21)], fill=(110, 180, 110, 255))
             d.polygon([(50, 21), (56, 15), (61, 21)], fill=(90, 160, 100, 255))
+    # ----- v1.57 新動作的道具 -----
+    elif state == "drop_lick":                               # 右邊一片斜斜的荷葉，葉子上一顆水珠，被舔一次小一點
+        d.line([(56, 63), (54, 50)], fill=(80, 140, 70, 255), width=2)
+        d.ellipse((40, 44, 63, 54), fill=(96, 176, 96, 255), outline=(52, 116, 60, 255))
+        d.ellipse((43, 45, 60, 51), fill=(150, 214, 130, 255))
+        r = [3, 2, 1, 0][i]
+        if r:
+            d.ellipse((47 - r, 47 - r, 47 + r, 47 + r // 2 + 1), fill=(190, 230, 250, 255), outline=(120, 180, 220, 255))
+            d.point((46, 46 - r // 2), fill=WHITE)
+    elif state == "bug_wait":                                # 右邊一朵粉紅小荷花（站在小池邊）
+        d.ellipse((40, 58, 63, 63), fill=(110, 180, 230, 255), outline=(70, 130, 190, 255))
+        d.line([(53, 60), (53, 48)], fill=(80, 140, 70, 255), width=2)
+        lotus_flower(d, 53, 49, open_=1.0)
+    elif state == "wool_wrap":                               # 裹在身上的羊駝毛毯：紅、橘、青綠條紋＋流蘇
+        top = Y(34) if not tooth else Y(36)
+        d.rounded_rectangle((8, top, 56, 63), radius=6, fill=(214, 84, 70, 255), outline=(140, 50, 40, 255))
+        for k, col in enumerate(((244, 170, 70, 255), (60, 150, 150, 255), (250, 240, 220, 255))):
+            y = top + 5 + k * 6
+            if y < 62:
+                d.line([(10, y), (54, y)], fill=col, width=2)
+        for x in range(10, 56, 3):
+            d.point((x, 62), fill=(250, 240, 220, 255))
+        d.polygon([(8, top + 2), (20, top - 2), (24, top + 6)], fill=(214, 84, 70, 255), outline=(140, 50, 40, 255))   # 毯子角拉上來
+    elif state == "popper_startle":                          # 右下角地上的拉炮，第二格「碰」噴出紙花
+        d.polygon([(48, 62), (60, 54), (62, 60)], fill=(250, 246, 236, 255), outline=(150, 40, 40, 255))
+        d.line([(52, 60), (59, 56)], fill=(220, 70, 70, 255), width=2)
+    elif state == "lotus_paddle":                            # 池子前緣
+        d.arc((0, 46, 63, 63), 20, 160, fill=(70, 130, 190, 255))
+    elif state == "boat_breeze":                             # 船頭：原木色的小船身擋住下半身，藍色水面
+        d.rectangle((0, 58, 63, 63), fill=(92, 170, 228, 255))
+        d.polygon([(2, Y(46)), (62, Y(46)), (56, 61), (8, 61)], fill=(196, 140, 86, 255), outline=WOODD)
+        d.line([(4, Y(49)), (60, Y(49))], fill=(150, 100, 60, 255))
+        d.line([(3, Y(46)), (61, Y(46))], fill=(230, 190, 130, 255))
+    elif state == "cup_backstroke":                          # 角色泡在前面的大漱口杯裡（只露頭和划水的手）
+        d.rectangle((6, 40, 58, 63), fill=(200, 230, 250, 200), outline=(90, 130, 170, 255))
+        d.rectangle((7, 44, 57, 62), fill=(120, 190, 240, 220))
+        d.arc((8, 41, 56, 47), 0, 180, fill=WHITE)
+        d.line([(9, 48), (9, 60)], fill=(230, 245, 255, 255))
+    elif state == "party_blower":                            # 頭上尖尖的派對帽＋嘴邊的紙捲笛（伸出去多長每格不一樣）
+        ax, ay = anchors.get("head", (32, Y(10)))
+        d.polygon([(ax - 7, ay + 2), (ax, ay - 14), (ax + 7, ay + 2)], fill=(80, 150, 230, 255), outline=out)
+        for k in range(3):
+            y = ay - 10 + k * 4
+            d.line([(ax - 2 - k, y + 2), (ax + 2 + k, y)], fill=(250, 200, 70, 255))
+        d.ellipse((ax - 2, ay - 17, ax + 2, ay - 13), fill=(230, 80, 80, 255))
+        ex, ey = anchors.get("eyes", (32, Y(20)))
+        mx, my = ex + 2, ey + 7
+        ln = [3, 12, 18, 6][i]
+        d.line([(mx, my), (mx + ln, my)], fill=(230, 80, 80, 255), width=2)
+        for x in range(mx + 2, mx + ln, 4):
+            d.point((x, my), fill=(250, 220, 120, 255))
+        if ln < 10:                                          # 捲起來的那一圈
+            d.ellipse((mx + ln - 1, my - 2, mx + ln + 3, my + 2), outline=(230, 80, 80, 255))
+        else:
+            d.rectangle((mx + ln, my - 2, mx + ln + 2, my + 1), fill=(250, 200, 70, 255))
+    elif state == "peace_photo":                             # 右邊三腳架上的小相機（原創）；手比 YA
+        d.line([(56, 40), (52, 62)], fill=WOODD)
+        d.line([(56, 40), (60, 62)], fill=WOODD)
+        d.line([(56, 40), (56, 62)], fill=WOODD)
+        d.rectangle((49, 30, 63, 40), fill=(70, 76, 90, 255), outline=(30, 34, 44, 255))
+        d.ellipse((50, 31, 58, 39), fill=(40, 44, 56, 255), outline=(150, 160, 180, 255))
+        d.point((53, 33), fill=WHITE)
+        d.rectangle((59, 28, 62, 30), fill=(220, 70, 60, 255))
+        if i in (1, 2):                                      # YA：兩根手指
+            d.line([(hx - 1, hy - 1), (hx - 3, hy - 6)], fill=out, width=2)
+            d.line([(hx + 1, hy - 1), (hx + 3, hy - 6)], fill=out, width=2)
+            d.line([(hx - 1, hy - 2), (hx - 3, hy - 5)], fill=skin)
+            d.line([(hx + 1, hy - 2), (hx + 3, hy - 5)], fill=skin)
+    elif state == "popper_pull":                             # 手上的紅白拉炮，拉開以後只剩空殼
+        if i < 2:
+            d.polygon([(hx - 2, hy + 2), (hx + 7, hy - 8), (hx + 10, hy - 4)], fill=(250, 246, 236, 255), outline=(150, 40, 40, 255))
+            d.line([(hx + 1, hy - 1), (hx + 7, hy - 5)], fill=(220, 70, 70, 255), width=2)
+            pull = [0, 3][i]
+            d.line([(hx - 2, hy + 2), (hx - 4 - pull, hy + 5 + pull)], fill=(200, 180, 150, 255))
+    elif state == "jump_rope":                               # 兩手握著繩子把手；跳起來時繩子從腳底下過（在前面）
+        lx, rx = (6, 58) if tooth else (12, 52)
+        for x in (lx, rx):
+            d.rectangle((x - 1, Y(40), x + 1, Y(46)), fill=WOODL, outline=WOODD)
+        if i in (1, 3):
+            d.line([(lx, Y(46)), (lx + 4, 60), (32, 63), (rx - 4, 60), (rx, Y(46))],
+                   fill=(230, 90, 110, 255), width=1, joint="curve")
     elif state == "umbrella_spin":                           # 傘柄：從手上斜斜撐到肩膀後面的傘（傘面在 behind_props；齒太大隻，傘面畫在前面）
         d.line([(hx, hy), (UMB_X, UMB_Y + 2)], fill=WOODD, width=2)
         if tooth:
@@ -3355,6 +3523,62 @@ def action_effects(res, state, i, Y, anchors, cat, tooth):
     elif state == "paint_easel" and i == 3:
         sparkle(fx, 36, 6, 2)
         music_note(fx, 6, max(0, Y(6)))
+    # ----- v1.57 新動作的特效 -----
+    elif state == "drop_lick" and i == 3:                       # 水珠喝光了：小星光
+        sparkle(fx, 48, 40, 2, (190, 230, 250, 255))
+    elif state == "bug_wait":                                   # 一隻原創的小飛蟲繞著荷花飛，最後一格被咬到（不見了）
+        if i < 3:
+            bx, by = [(50, 30), (42, 24), (36, 30)][i]
+            fx.point([(bx, by), (bx + 1, by)], fill=(60, 50, 40, 255))
+            fx.point([(bx, by - 1), (bx + 1, by - 1)], fill=(220, 236, 255, 255))
+        else:
+            pixel_heart(fx, 8, max(0, Y(6)))
+        if i in (1, 2):                                         # 尾巴尖抖動的小線
+            fx.line([(3, 50), (6, 48)], fill=OUT)
+    elif state == "wool_wrap" and i in (1, 3):                  # 暖呼呼：頭上冒一點熱氣
+        for x in (24, 40):
+            fx.point([(x, max(0, Y(2))), (x + 1, max(0, Y(0))), (x, max(0, Y(-2)))], fill=(255, 220, 200, 255))
+    elif state == "popper_startle" and i == 1:                  # 碰！紙花噴出來＋驚嚇的豎線
+        for x, y, col in ((50, 44, (230, 80, 80, 255)), (54, 38, (80, 150, 230, 255)), (58, 46, (250, 200, 70, 255)),
+                          (46, 40, (80, 190, 140, 255)), (60, 40, (230, 80, 80, 255))):
+            fx.rectangle((x, y, x + 1, y + 1), fill=col)
+        exclaim(fx, 8, max(0, Y(0)), (220, 70, 60, 255))
+        for x in (14, 50):
+            fx.line([(x, max(0, Y(4))), (x, max(0, Y(8)))], fill=OUT_CAT)
+    elif state == "popper_startle" and i == 2:
+        sweat(fx, 46, max(0, Y(10)))
+    elif state == "lotus_paddle" and i in (1, 3):               # 撥起來的小水花
+        for x, y in ((40, 46), (44, 42), (48, 45), (36, 43)):
+            fx.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(150, 210, 250, 255))
+    elif state == "boat_breeze":                                # 海風：左邊吹過來的風線
+        off = i % 2 * 3
+        for y in (14, 24):
+            fx.line([(56 - off, y), (62 - off, y)], fill=(150, 190, 230, 255))
+        if i == 3:
+            music_note(fx, 56, max(0, Y(4)))
+    elif state == "cup_backstroke":                             # 划水的水花（左右輪流）
+        x0 = 8 if i in (0, 1) else 52
+        for dx, y in ((0, 38), (3, 35), (-3, 36)):
+            fx.ellipse((x0 + dx - 1, y - 1, x0 + dx + 1, y + 1), fill=(150, 210, 250, 255))
+    elif state == "party_blower" and i == 2:                    # 噗～：紙捲笛前端的小紙花
+        sparkle(fx, 60, max(0, Y(24)), 2)
+        music_note(fx, 6, max(0, Y(4)))
+    elif state == "peace_photo" and i == 2:                     # 喀嚓！相機閃光
+        fx.ellipse((50, 26, 62, 38), fill=(255, 255, 240, 200))
+        sparkle(fx, 56, 24, 3, (255, 255, 255, 255))
+    elif state == "peace_photo" and i == 3:
+        pixel_heart(fx, 8, max(0, Y(6)))
+    elif state == "popper_pull" and i >= 2:                     # 彩色紙花噴出來、慢慢飄下
+        fall = (i - 2) * 6
+        for k, (x, y) in enumerate(((44, 6), (50, 2), (56, 8), (40, 12), (60, 14), (48, 16), (54, 20))):
+            col = [(230, 80, 80, 255), (80, 150, 230, 255), (250, 200, 70, 255), (80, 190, 140, 255)][k % 4]
+            fx.rectangle((x, y + fall, x + 1, y + fall + 1), fill=col)
+        if i == 2:
+            fx.line([(hx + 2, hy - 4), (hx + 8, hy - 14)], fill=(250, 200, 70, 255))
+            fx.line([(hx + 4, hy - 2), (hx + 12, hy - 8)], fill=(80, 150, 230, 255))
+    elif state == "jump_rope" and i in (1, 3):                  # 跳起來：腳底下的小彈跳線
+        fx.line([(24, 62), (27, 59)], fill=OUT)
+        fx.line([(40, 62), (37, 59)], fill=OUT)
     shift = SHIFT.get(state, [0, 0, 0, 0])[i]
     if shift:                                                   # 整隻左右晃（跳舞、炸毛發抖）
         moved = Image.new("RGBA", (N, N), (0, 0, 0, 0))
@@ -5305,6 +5529,140 @@ def acc_old_spot_pin():
     return im, (16, 6), "neck", "老地方胸章"
 
 
+# ----- v1.57 草原露營小物（全部原創，跟羊駝一起出發）-----
+CAMP_R, CAMP_RD, CAMP_O, CAMP_T, CAMP_C = (214, 84, 70, 255), (140, 50, 40, 255), (244, 170, 70, 255), (60, 150, 150, 255), (250, 240, 220, 255)
+
+
+def acc_alpaca_beanie():
+    """羊駝毛線帽：奶油色的捲毛毛線帽，兩邊垂下織花耳罩和小流蘇，頂上一顆蓬蓬的捲毛球"""
+    im, d = acc_img()
+    d.chord((6, 6, 26, 28), 180, 360, fill=(246, 236, 218, 255), outline=(170, 150, 120, 255))
+    for x, y in ((10, 12), (15, 9), (20, 10), (23, 15), (12, 16), (18, 14)):
+        d.arc((x - 2, y - 2, x + 2, y + 2), 0, 270, fill=(214, 196, 170, 255))
+    d.rectangle((6, 16, 26, 19), fill=CAMP_R, outline=CAMP_RD)
+    for x in range(8, 26, 4):
+        d.point((x, 17), fill=CAMP_O)
+    for x in (6, 23):                                            # 兩邊的耳罩＋流蘇
+        d.rectangle((x, 19, x + 3, 24), fill=(246, 236, 218, 255), outline=(170, 150, 120, 255))
+        d.line([(x + 1, 25), (x + 1, 28)], fill=CAMP_R)
+        d.line([(x + 2, 25), (x + 2, 27)], fill=CAMP_O)
+    d.ellipse((12, 1, 20, 8), fill=(255, 250, 240, 255), outline=(170, 150, 120, 255))
+    d.arc((13, 2, 17, 6), 90, 360, fill=(214, 196, 170, 255))
+    return im, (16, 19), "head", "羊駝毛線帽"
+
+
+def acc_tent_clip():
+    """小帳篷髮夾：一頂三角形的橘白條紋小帳篷，門簾捲起來，旁邊插一面青綠小旗"""
+    im, d = acc_img()
+    d.polygon([(6, 24), (16, 8), (26, 24)], fill=CAMP_O, outline=(170, 100, 40, 255))
+    d.polygon([(11, 24), (16, 8), (21, 24)], fill=CAMP_C, outline=(170, 100, 40, 255))
+    d.polygon([(14, 24), (16, 16), (18, 24)], fill=(110, 80, 60, 255))
+    d.line([(16, 8), (16, 3)], fill=(110, 80, 60, 255))
+    d.polygon([(16, 3), (22, 5), (16, 7)], fill=CAMP_T)
+    d.line([(4, 24), (28, 24)], fill=(110, 150, 80, 255))
+    return im, (16, 23), "head", "小帳篷髮夾"
+
+
+def acc_camp_flag_clip():
+    """營地三角旗髮夾：一串小小的三角彩旗（紅、橘、青綠、奶油）掛在一條細繩上"""
+    im, d = acc_img()
+    d.line([(4, 10), (16, 14), (28, 10)], fill=(150, 120, 90, 255))
+    for k, col in enumerate((CAMP_R, CAMP_O, CAMP_T, CAMP_C, CAMP_R)):
+        x = 6 + k * 5
+        y = 10 + (4 - abs(k - 2) * 2) if k != 2 else 14
+        d.polygon([(x - 2, y), (x + 2, y), (x, y + 6)], fill=col, outline=(120, 90, 70, 255))
+    d.rectangle((14, 18, 18, 21), fill=(170, 170, 180, 255), outline=(110, 110, 120, 255))
+    return im, (16, 20), "head", "營地三角旗髮夾"
+
+
+def acc_camp_specs():
+    """露營圓框眼鏡：咖啡色的木紋圓框，右邊鏡腳上停一片小綠葉"""
+    im, d = acc_img()
+    for cx in (10, 22):
+        d.ellipse((cx - 6, 10, cx + 6, 21), fill=(220, 240, 250, 120), outline=(130, 90, 60, 255))
+        d.arc((cx - 5, 11, cx + 5, 20), 200, 250, fill=WHITE)
+    d.line([(16, 14), (16, 14)], fill=(130, 90, 60, 255))
+    d.line([(15, 14), (17, 14)], fill=(130, 90, 60, 255))
+    d.polygon([(27, 10), (31, 7), (30, 12)], fill=(110, 180, 100, 255), outline=(60, 120, 60, 255))
+    return im, (16, 15), "face", "露營圓框眼鏡"
+
+
+def acc_cocoa_mustache():
+    """熱可可鬍子：喝完熱可可，嘴巴上留下一圈咖啡色的奶泡小鬍子（兩邊翹起來）"""
+    im, d = acc_img()
+    d.chord((8, 13, 24, 21), 0, 180, fill=(150, 100, 70, 255))
+    d.ellipse((6, 13, 11, 17), fill=(150, 100, 70, 255))
+    d.ellipse((21, 13, 26, 17), fill=(150, 100, 70, 255))
+    for x in (10, 14, 18, 22):
+        d.point((x, 17), fill=(250, 236, 220, 255))
+    d.point((12, 18), fill=(200, 150, 110, 255))
+    return im, (16, 16), "face", "熱可可鬍子"
+
+
+def acc_tassel_scarf():
+    """羊駝流蘇圍巾：紅色底的織毯圍巾，橘色和青綠色的菱形花紋，尾巴一排奶油色流蘇"""
+    im, d = acc_img()
+    d.rounded_rectangle((4, 5, 28, 12), radius=3, fill=CAMP_R, outline=CAMP_RD)
+    for x in range(7, 27, 6):
+        d.polygon([(x, 8), (x + 2, 6), (x + 4, 8), (x + 2, 10)], fill=CAMP_O if (x // 6) % 2 else CAMP_T)
+    d.rectangle((19, 11, 24, 21), fill=CAMP_R, outline=CAMP_RD)
+    d.line([(20, 15), (23, 15)], fill=CAMP_O)
+    for x in range(19, 25):
+        d.line([(x, 22), (x, 24)], fill=CAMP_C)
+    return im, (16, 8), "neck", "羊駝流蘇圍巾"
+
+
+def acc_wood_beads():
+    """營火木珠項鍊：一串大大小小的原木色圓珠，中間一顆刻了小火焰圖案的扁木牌"""
+    im, d = acc_img()
+    for k in range(9):
+        t = k / 8
+        x, y = 5 + 22 * t, 6 + 6 * math.sin(math.pi * t)
+        r = 2 if k % 2 else 1
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(196, 140, 86, 255), outline=(120, 80, 50, 255))
+    d.rounded_rectangle((12, 11, 20, 20), radius=2, fill=(214, 164, 110, 255), outline=(120, 80, 50, 255))
+    d.polygon([(16, 13), (18, 17), (16, 18), (14, 17)], fill=(230, 110, 60, 255))
+    d.point((16, 16), fill=(250, 200, 80, 255))
+    return im, (16, 8), "neck", "營火木珠項鍊"
+
+
+def acc_marshmallow_stick():
+    """烤棉花糖串：一根細樹枝，串著兩顆烤得金黃的棉花糖，最上面那顆有一點焦"""
+    im, d = acc_img()
+    d.line([(9, 30), (21, 10)], fill=(130, 90, 60, 255), width=2)
+    d.line([(14, 22), (11, 20)], fill=(130, 90, 60, 255))
+    for cx, cy, col in ((19, 14, (240, 200, 130, 255)), (22, 8, (220, 160, 90, 255))):
+        d.rounded_rectangle((cx - 3, cy - 3, cx + 3, cy + 3), radius=2, fill=col, outline=(150, 110, 70, 255))
+        d.point((cx - 1, cy - 1), fill=(255, 248, 236, 255))
+    d.point((23, 6), fill=(110, 70, 40, 255))
+    return im, (12, 25), "hand", "烤棉花糖串"
+
+
+def acc_thermos_cup():
+    """露營保溫杯：青綠色的小保溫瓶，杯蓋倒過來當杯子，冒出兩條熱氣"""
+    im, d = acc_img()
+    d.rounded_rectangle((10, 12, 20, 29), radius=2, fill=CAMP_T, outline=(30, 100, 100, 255))
+    d.rectangle((10, 18, 20, 20), fill=CAMP_C)
+    d.rectangle((11, 9, 19, 12), fill=(170, 170, 180, 255), outline=(110, 110, 120, 255))
+    d.line([(12, 14), (12, 26)], fill=(120, 200, 200, 255))
+    for x in (13, 17):
+        d.line([(x, 7), (x + 1, 5), (x, 3)], fill=(220, 220, 230, 255))
+    return im, (15, 24), "hand", "露營保溫杯"
+
+
+def acc_camp_kettle():
+    """營火小水壺：一個圓圓的古銅色小水壺，提把拱起來，壺嘴冒著一團小蒸汽"""
+    im, d = acc_img()
+    d.ellipse((7, 14, 25, 29), fill=(200, 140, 80, 255), outline=(120, 76, 40, 255))
+    d.ellipse((10, 16, 16, 20), fill=(240, 196, 130, 255))
+    d.arc((9, 6, 23, 20), 180, 360, fill=(80, 70, 70, 255), width=2)
+    d.polygon([(24, 20), (30, 15), (29, 18), (25, 23)], fill=(200, 140, 80, 255), outline=(120, 76, 40, 255))
+    d.ellipse((27, 9, 31, 13), fill=(240, 240, 248, 255))
+    d.ellipse((25, 6, 28, 9), fill=(240, 240, 248, 255))
+    d.rectangle((14, 13, 18, 14), fill=(120, 76, 40, 255))
+    return im, (16, 15), "hand", "營火小水壺"
+
+
 NEW_ADDED = {k: "2026-12-22" for k in ("sprout_hat", "bandana", "headlamp", "star_clip", "monocle", "heart_glasses",
                                         "knit_scarf", "pearl_necklace", "tea_mug", "hiking_pole")}
 NEW_ADDED.update({k: "2026-12-23" for k in ("riding_helmet", "carrot_clip", "bunny_ears", "wind_goggles", "star_patch",
@@ -5329,6 +5687,8 @@ NEW_ADDED.update({k: "2026-12-30" for k in ("jelly_cap", "glow_antenna", "moon_j
 NEW_ADDED.update({k: "2026-12-31" for k in ("party_cone", "confetti_clip", "mandarin_clip", "star_party_glasses", "glitter_dots",
                                           "streamer_scarf", "red_bell_cord", "party_popper", "sparkler", "countdown_clock",
                                           "new_year_hat", "letter_paper", "old_spot_pin")})
+NEW_ADDED.update({k: "2027-01-01" for k in ("alpaca_beanie", "tent_clip", "camp_flag_clip", "camp_specs", "cocoa_mustache",
+                                          "tassel_scarf", "wood_beads", "marshmallow_stick", "thermos_cup", "camp_kettle")})
 
 EVENT_ONLY = {"santa_hat", "red_envelope", "photo_frame", "four_shell_necklace",   # v1.55 貝殼收藏冊集齊送
               "new_year_hat", "letter_paper", "old_spot_pin",      # v1.56 新年第一天、回信滿 10 封、常客徽章滿 5 枚
@@ -5400,6 +5760,11 @@ ACCESSORIES = {
     "red_bell_cord": acc_red_bell_cord, "party_popper": acc_party_popper, "sparkler": acc_sparkler,
     "countdown_clock": acc_countdown_clock, "new_year_hat": acc_new_year_hat, "letter_paper": acc_letter_paper,
     "old_spot_pin": acc_old_spot_pin,
+    # v1.57 草原露營小物
+    "alpaca_beanie": acc_alpaca_beanie, "tent_clip": acc_tent_clip, "camp_flag_clip": acc_camp_flag_clip,
+    "camp_specs": acc_camp_specs, "cocoa_mustache": acc_cocoa_mustache, "tassel_scarf": acc_tassel_scarf,
+    "wood_beads": acc_wood_beads, "marshmallow_stick": acc_marshmallow_stick, "thermos_cup": acc_thermos_cup,
+    "camp_kettle": acc_camp_kettle,
 }
 
 
@@ -6643,6 +7008,84 @@ def mount_lotus_boat(state, i):
     return full, front, dy
 
 
+def mount_alpaca(state, i):
+    """捲毛羊駝（v1.57，地上的）：奶油色、一團一團捲捲的毛，長長的脖子往上伸，頭頂一撮蓬蓬的瀏海，
+    兩隻尖尖的耳朵、黑豆眼、小小的嘴巴（停下來會嚼一嚼）。背上鋪一條紅、橘、青綠條紋的織毯，兩邊垂下流蘇。
+    走路時四隻細腿一前一後交替，脖子跟著點頭（原創設計）。回傳 (整隻的圖, 前景部件的圖, 這一格往上下移幾格)"""
+    WOOL, WOOLD, WOOLL = (246, 236, 218, 255), (214, 196, 170, 255), (255, 250, 240, 255)
+    FACE, FACED, HOOF = (236, 220, 196, 255), (196, 172, 140, 255), (110, 84, 70, 255)
+    RED, REDD, ORG, TEAL, CRM = (214, 84, 70, 255), (140, 50, 40, 255), (244, 170, 70, 255), (60, 150, 150, 255), (250, 240, 220, 255)
+    move = state == "move"
+    dy = [0, -1, 0, -1][i] if move else 0
+    nod = [0, 2, 0, 2][i] if move else [0, 1][i]
+    full, front = _mount_canvas(), _mount_canvas()
+    d, f = ImageDraw.Draw(full), ImageDraw.Draw(front)
+    y = dy
+
+    def curls(dr, box, n, col):
+        """沿著橢圓上緣畫一排小捲毛"""
+        x0, y0, x1, y1 = box
+        for k in range(n):
+            t = (k + 0.5) / n
+            cx = x0 + (x1 - x0) * t
+            cy = y0 + (y1 - y0) / 2 - (y1 - y0) / 2 * math.sin(math.pi * t) + 1
+            dr.arc((cx - 2, cy - 2, cx + 2, cy + 2), 180, 360, fill=col)
+
+    def neck_head(dr):
+        """脖子＋頭（兩張圖都要畫，頭蓋在角色前面）"""
+        hy = nod + y
+        dr.rounded_rectangle((42, 18 + hy, 53, 44 + y), radius=4, fill=WOOL, outline=MOUNT_OUT)
+        for yy in range(22, 42, 5):                                 # 脖子上的捲毛
+            dr.arc((43, yy + hy - 2, 47, yy + hy + 2), 90, 270, fill=WOOLD)
+        # 耳朵
+        for ex in (45, 52):
+            dr.polygon([(ex - 2, 9 + hy), (ex, 2 + hy), (ex + 2, 9 + hy)], fill=FACE, outline=MOUNT_OUT)
+            dr.line([(ex, 5 + hy), (ex, 8 + hy)], fill=(230, 170, 170, 255))
+        # 頭（長長的臉往右）
+        dr.rounded_rectangle((42, 8 + hy, 61, 22 + hy), radius=6, fill=FACE, outline=MOUNT_OUT)
+        dr.ellipse((52, 14 + hy, 62, 23 + hy), fill=FACE, outline=MOUNT_OUT)      # 嘴巴那一團
+        dr.rectangle((53, 15 + hy, 60, 21 + hy), fill=FACE)
+        # 頭頂蓬蓬的瀏海
+        for cx in (44, 48, 52):
+            dr.ellipse((cx - 3, 5 + hy, cx + 3, 11 + hy), fill=WOOLL, outline=MOUNT_OUT)
+        dr.rectangle((43, 9 + hy, 54, 10 + hy), fill=WOOLL)
+        # 眼睛（停著的第二格眨眼）
+        if state == "idle" and i == 1:
+            dr.line([(50, 14 + hy), (52, 14 + hy)], fill=MOUNT_OUT)
+        else:
+            dr.rectangle((50, 13 + hy, 52, 15 + hy), fill=(40, 30, 30, 255))
+            dr.point((50, 13 + hy), fill=WHITE)
+        dr.ellipse((47, 17 + hy, 50, 19 + hy), fill=(244, 190, 190, 255))       # 腮紅
+        dr.point([(60, 17 + hy), (59, 17 + hy)], fill=(90, 60, 60, 255))          # 鼻孔
+        chew = 1 if (state == "idle" and i == 1) else 0                         # 嚼一嚼
+        dr.line([(57, 20 + hy), (59 - chew, 21 + hy), (61, 20 + hy)], fill=MOUNT_OUT)
+
+    # 尾巴：一小團捲毛
+    d.ellipse((1, 34 + y, 9, 42 + y), fill=WOOLL, outline=MOUNT_OUT)
+    # 四隻細腿（後面那兩隻顏色深一點）：走路時一前一後
+    sw = [-2, 0, 2, 0][i] if move else 0
+    for lx, s_, col in ((14, -sw, WOOLD), (40, sw, WOOLD), (20, sw, WOOL), (46, -sw, WOOL)):
+        d.polygon([(lx - 2, 50 + y), (lx + 2, 50 + y), (lx + 2 + s_, 60), (lx - 1 + s_, 60)], fill=col, outline=MOUNT_OUT)
+        d.rectangle((lx - 1 + s_, 60, lx + 2 + s_, 62), fill=HOOF)
+    # 身體：一大團捲毛
+    body = (5, 30 + y, 52, 54 + y)
+    d.ellipse(body, fill=WOOL, outline=MOUNT_OUT)
+    curls(d, (7, 30 + y, 50, 40 + y), 9, WOOLD)
+    for cx, cy in ((12, 46), (20, 49), (30, 50), (40, 48), (46, 44)):         # 肚子的捲毛
+        d.arc((cx - 2, cy - 2 + y, cx + 2, cy + 2 + y), 0, 180, fill=WOOLD)
+    d.ellipse((12, 32 + y, 26, 37 + y), fill=WOOLL)
+    # 背上的織毯（角色坐在這裡）：紅底、橘和青綠條紋，兩邊垂流蘇
+    d.polygon([(14, 32 + y), (38, 32 + y), (40, 46 + y), (12, 46 + y)], fill=RED, outline=REDD)
+    for k, col in enumerate((ORG, TEAL, CRM)):
+        yy = 36 + k * 3 + y
+        d.line([(13, yy), (39, yy)], fill=col)
+    for tx in range(13, 40, 3):
+        d.line([(tx, 47 + y), (tx, 48 + y)], fill=CRM)
+    neck_head(d)
+    neck_head(f)
+    return full, front, dy
+
+
 MOUNTS = [
     # id, 名字, 種類（ground 地上／fly 飛行／water 水上）, seat, rider_dx, rider_scale, 加入日期, 出現方式, 出現方式名稱, 介紹, 畫圖函式
     {"id": "chubby_bunny", "name": "圓滾滾大兔", "kind": "ground", "seat": 40, "rider_dx": -6, "rider_scale": 0.7,
@@ -6690,6 +7133,11 @@ MOUNTS = [
      "desc": "一大片圓圓的翠綠荷葉當船，葉緣捲起來像船邊，葉面上兩顆小水珠滾來滾去，船尾插著一朵粉紅小荷花。載著你在桌面上慢慢划，後面拖一串小浪花。",
      "food": ["herb", "fish", "pearl"],
      "draw": mount_lotus_boat},
+    {"id": "curly_alpaca", "name": "捲毛羊駝", "kind": "ground", "seat": 38, "rider_dx": -6, "rider_scale": 0.64,
+     "added": "2027-01-01", "arrival": "tent_pop", "arrival_name": "從一頂小帳篷裡鑽出來",
+     "desc": "奶油色的捲捲毛一團一團的，長長的脖子、頭頂一撮蓬蓬的瀏海，背上鋪著紅橘青綠條紋的織毯、兩邊垂著流蘇。載著你慢慢散步，走一步點一下頭，停下來就嚼一嚼。",
+     "food": ["herb", "potato", "pineapple"],
+     "draw": mount_alpaca},
 ]
 MOUNT_FRAMES = {"idle": 2, "move": 4}
 
@@ -6772,7 +7220,10 @@ ACTIONS = {
               ("rain_door", "下雨天躲在小屋門口看雨", 4, 16, False),
               ("jelly_gaze", "抬頭看水母玩偶的小光點", 4, 16, False),        # v1.56
               ("lotus_watch", "趴在池子邊看荷花慢慢開", 4, 18, True),
-              ("leaf_shade", "白天太亮，頂一片小荷葉遮光打盹", 4, 18, False)],
+              ("leaf_shade", "白天太亮，頂一片小荷葉遮光打盹", 4, 18, False),
+              ("drop_lick", "舔荷葉上的水珠喝水", 4, 14, True),             # v1.57
+              ("bug_wait", "晚上在荷花旁邊等小飛蟲", 4, 14, True),
+              ("wool_wrap", "冬天怕冷，裹著羊駝毛毯取暖", 4, 18, False)],
     "cat":   [("groom", "舔爪子洗臉", 4, 7, False),
               ("stretch", "伸懶腰打哈欠", 4, 12, True),
               ("knead", "踩踩（呼嚕呼嚕）", 4, 6, False),
@@ -6814,7 +7265,10 @@ ACTIONS = {
               ("teaser_tired", "逗貓棒玩累了，坐下來喘氣", 4, 12, False),
               ("jelly_paw", "用前腳拍水母玩偶的觸手", 4, 8, False),          # v1.56
               ("shadow_chase", "追著自己的影子轉圈圈", 4, 5, False),
-              ("laptop_wake", "窩筆電睡到一半被螢幕光照醒", 4, 16, True)],
+              ("laptop_wake", "窩筆電睡到一半被螢幕光照醒", 4, 16, True),
+              ("popper_startle", "被拉炮的聲音嚇一跳", 4, 12, True),          # v1.57
+              ("lotus_paddle", "趴在池子邊用前腳撥水", 4, 10, False),
+              ("boat_breeze", "坐在小帆船頭吹海風", 4, 16, False)],
     "tooth": [("brush", "刷牙", 4, 4, False),
               ("shine", "閃亮亮", 4, 5, False),
               ("shiver", "看到糖果發抖", 4, 2, False),
@@ -6855,7 +7309,10 @@ ACTIONS = {
               ("fish_feed", "在漱口杯旁邊餵小魚", 4, 12, False),
               ("floss_dive", "牙線當跳水板，噗通跳進漱口杯", 4, 12, True),   # v1.56
               ("mirror_smile", "對著鏡子練習微笑，叮一下", 4, 14, True),
-              ("brush_train", "用小刷子把小火車玩偶刷亮亮", 4, 10, False)],
+              ("brush_train", "用小刷子把小火車玩偶刷亮亮", 4, 10, False),
+              ("cup_backstroke", "泡在漱口杯裡游仰式", 4, 10, False),        # v1.57
+              ("party_blower", "戴派對帽吹紙捲笛", 4, 10, True),
+              ("peace_photo", "對著小相機比 YA 拍照", 4, 14, True)],
 }
 
 # v1.28 日常動作：三個角色都有（參考 Shimeji、VPet 這類桌面寵物和遊戲角色的待機動作）
@@ -6882,7 +7339,9 @@ DAILY_ACTIONS = [("chair", "坐椅子翹腳", 4, 12, False),
                  ("bubble_poke", "戳破最後一顆泡泡", 4, 12, True),          # v1.55
                  ("camera_snap", "拿小相機幫你拍照，喀嚓", 4, 12, True),
                  ("hula_hoop", "轉呼拉圈", 4, 5, False),                  # v1.56
-                 ("paint_easel", "在小畫板上畫畫，秀給你看", 4, 16, True)]
+                 ("paint_easel", "在小畫板上畫畫，秀給你看", 4, 16, True),
+                 ("popper_pull", "拉一下派對拉炮，紙花噴出來", 4, 12, True),   # v1.57
+                 ("jump_rope", "跳繩", 4, 6, False)]
 DAILY_SWAP = {"tooth": {"nap": ("lounge", "躺著放空聽歌"), "doze": ("zone", "坐著放空發呆")}}
 # 會一直重複播的動作要播幾秒（沒寫的照格數算）
 ACTION_SECS = {"chair": 10, "nap": 14, "lounge": 10, "read": 10, "dance": 5, "wave": 3, "exercise": 5,
@@ -6900,7 +7359,8 @@ ACTION_SECS = {"chair": 10, "nap": 14, "lounge": 10, "read": 10, "dance": 5, "wa
                "heat_pack": 10, "snow_window": 10, "door_wait": 6, "umbrella_spin": 5, "kite": 5,
                "rain_window": 10, "snow_pat": 5, "bell_run": 4, "towel_cape": 4, "bubble_wand": 6,
                "night_patrol": 6, "rain_door": 10, "teaser_tired": 6, "fish_feed": 6,
-               "jelly_gaze": 7, "leaf_shade": 10, "jelly_paw": 4, "shadow_chase": 3, "brush_train": 5, "hula_hoop": 4}
+               "jelly_gaze": 7, "leaf_shade": 10, "jelly_paw": 4, "shadow_chase": 3, "brush_train": 5, "hula_hoop": 4,
+               "wool_wrap": 10, "lotus_paddle": 5, "boat_breeze": 8, "cup_backstroke": 5, "jump_rope": 4}
 ACTION_ZZZ = {"nap": (22, 14)}        # 這些動作頭上要飄 z（程式畫，跟睡覺一樣）
 TAG_COLOR = {"gecko": COLLAR, "cat": COLLAR_CAT, "tooth": TCOL}
 

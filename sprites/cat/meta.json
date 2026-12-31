@@ -208,6 +208,18 @@
   "laptop_wake_1": 6,
   "laptop_wake_2": 6,
   "laptop_wake_3": 6,
+  "popper_startle_0": 0,
+  "popper_startle_1": -5,
+  "popper_startle_2": 0,
+  "popper_startle_3": 0,
+  "lotus_paddle_0": 6,
+  "lotus_paddle_1": 6,
+  "lotus_paddle_2": 6,
+  "lotus_paddle_3": 6,
+  "boat_breeze_0": 3,
+  "boat_breeze_1": 3,
+  "boat_breeze_2": 3,
+  "boat_breeze_3": 3,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -299,7 +311,15 @@
   "paint_easel_0": 0,
   "paint_easel_1": 0,
   "paint_easel_2": 0,
-  "paint_easel_3": 0
+  "paint_easel_3": 0,
+  "popper_pull_0": 0,
+  "popper_pull_1": 0,
+  "popper_pull_2": 0,
+  "popper_pull_3": 0,
+  "jump_rope_0": 0,
+  "jump_rope_1": -5,
+  "jump_rope_2": 0,
+  "jump_rope_3": -5
  },
  "anchors": {
   "idle_0": {
@@ -3418,6 +3438,222 @@
     41
    ]
   },
+  "popper_startle_0": {
+   "hand": [
+    41,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_startle_1": {
+   "hand": [
+    49,
+    25
+   ],
+   "head": [
+    32,
+    4
+   ],
+   "eyes": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    30
+   ]
+  },
+  "popper_startle_2": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_startle_3": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "lotus_paddle_0": {
+   "hand": [
+    41,
+    52
+   ],
+   "head": [
+    32,
+    15
+   ],
+   "eyes": [
+    32,
+    25
+   ],
+   "neck": [
+    32,
+    41
+   ]
+  },
+  "lotus_paddle_1": {
+   "hand": [
+    48,
+    49
+   ],
+   "head": [
+    32,
+    15
+   ],
+   "eyes": [
+    32,
+    25
+   ],
+   "neck": [
+    32,
+    41
+   ]
+  },
+  "lotus_paddle_2": {
+   "hand": [
+    48,
+    49
+   ],
+   "head": [
+    32,
+    15
+   ],
+   "eyes": [
+    32,
+    25
+   ],
+   "neck": [
+    32,
+    41
+   ]
+  },
+  "lotus_paddle_3": {
+   "hand": [
+    48,
+    49
+   ],
+   "head": [
+    32,
+    15
+   ],
+   "eyes": [
+    32,
+    25
+   ],
+   "neck": [
+    32,
+    41
+   ]
+  },
+  "boat_breeze_0": {
+   "hand": [
+    41,
+    49
+   ],
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "boat_breeze_1": {
+   "hand": [
+    41,
+    49
+   ],
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "boat_breeze_2": {
+   "hand": [
+    41,
+    49
+   ],
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
+  "boat_breeze_3": {
+   "hand": [
+    41,
+    49
+   ],
+   "head": [
+    32,
+    12
+   ],
+   "eyes": [
+    32,
+    22
+   ],
+   "neck": [
+    32,
+    38
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -4869,6 +5105,126 @@
     32,
     35
    ]
+  },
+  "popper_pull_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_pull_1": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_pull_2": {
+   "hand": [
+    49,
+    30
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_pull_3": {
+   "hand": [
+    50,
+    29
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "jump_rope_0": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "jump_rope_1": {
+   "head": [
+    32,
+    4
+   ],
+   "eyes": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    30
+   ]
+  },
+  "jump_rope_2": {
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "jump_rope_3": {
+   "head": [
+    32,
+    4
+   ],
+   "eyes": [
+    32,
+    14
+   ],
+   "neck": [
+    32,
+    30
+   ]
   }
  },
  "actions": [
@@ -5191,6 +5547,29 @@
    "once": true
   },
   {
+   "id": "popper_startle",
+   "label": "被拉炮的聲音嚇一跳",
+   "frames": 4,
+   "hold": 12,
+   "once": true
+  },
+  {
+   "id": "lotus_paddle",
+   "label": "趴在池子邊用前腳撥水",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "boat_breeze",
+   "label": "坐在小帆船頭吹海風",
+   "frames": 4,
+   "hold": 16,
+   "once": false,
+   "secs": 8
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -5390,6 +5769,23 @@
    "frames": 4,
    "hold": 16,
    "once": true,
+   "daily": true
+  },
+  {
+   "id": "popper_pull",
+   "label": "拉一下派對拉炮，紙花噴出來",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "jump_rope",
+   "label": "跳繩",
+   "frames": 4,
+   "hold": 6,
+   "once": false,
+   "secs": 4,
    "daily": true
   }
  ],

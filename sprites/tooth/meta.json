@@ -211,6 +211,18 @@
   "brush_train_1": 0,
   "brush_train_2": 0,
   "brush_train_3": 0,
+  "cup_backstroke_0": 15,
+  "cup_backstroke_1": 15,
+  "cup_backstroke_2": 15,
+  "cup_backstroke_3": 15,
+  "party_blower_0": 0,
+  "party_blower_1": -1,
+  "party_blower_2": -2,
+  "party_blower_3": 0,
+  "peace_photo_0": 0,
+  "peace_photo_1": 0,
+  "peace_photo_2": 0,
+  "peace_photo_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -302,7 +314,15 @@
   "paint_easel_0": 0,
   "paint_easel_1": 0,
   "paint_easel_2": 0,
-  "paint_easel_3": 0
+  "paint_easel_3": 0,
+  "popper_pull_0": 0,
+  "popper_pull_1": 0,
+  "popper_pull_2": 0,
+  "popper_pull_3": 0,
+  "jump_rope_0": 0,
+  "jump_rope_1": -5,
+  "jump_rope_2": 0,
+  "jump_rope_3": -5
  },
  "anchors": {
   "idle_0": {
@@ -3425,6 +3445,174 @@
     35
    ]
   },
+  "cup_backstroke_0": {
+   "head": [
+    32,
+    25
+   ],
+   "eyes": [
+    32,
+    35
+   ]
+  },
+  "cup_backstroke_1": {
+   "head": [
+    32,
+    25
+   ],
+   "eyes": [
+    32,
+    35
+   ]
+  },
+  "cup_backstroke_2": {
+   "head": [
+    32,
+    25
+   ],
+   "eyes": [
+    32,
+    35
+   ]
+  },
+  "cup_backstroke_3": {
+   "head": [
+    32,
+    25
+   ],
+   "eyes": [
+    32,
+    35
+   ]
+  },
+  "party_blower_0": {
+   "hand": [
+    52,
+    41
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "party_blower_1": {
+   "hand": [
+    52,
+    40
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "party_blower_2": {
+   "hand": [
+    64,
+    27
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    33
+   ]
+  },
+  "party_blower_3": {
+   "hand": [
+    52,
+    41
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "peace_photo_0": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "peace_photo_1": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "peace_photo_2": {
+   "hand": [
+    64,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "peace_photo_3": {
+   "hand": [
+    64,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -4876,6 +5064,126 @@
     32,
     35
    ]
+  },
+  "popper_pull_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_pull_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_pull_2": {
+   "hand": [
+    64,
+    30
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "popper_pull_3": {
+   "hand": [
+    65,
+    29
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "jump_rope_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "jump_rope_1": {
+   "head": [
+    32,
+    5
+   ],
+   "eyes": [
+    32,
+    15
+   ],
+   "neck": [
+    32,
+    30
+   ]
+  },
+  "jump_rope_2": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "jump_rope_3": {
+   "head": [
+    32,
+    5
+   ],
+   "eyes": [
+    32,
+    15
+   ],
+   "neck": [
+    32,
+    30
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -4980,6 +5288,10 @@
    5
   ],
   "floss_dive_3": null,
+  "cup_backstroke_0": null,
+  "cup_backstroke_1": null,
+  "cup_backstroke_2": null,
+  "cup_backstroke_3": null,
   "lounge_0": null,
   "lounge_1": null,
   "lounge_2": null,
@@ -5331,6 +5643,28 @@
    "secs": 5
   },
   {
+   "id": "cup_backstroke",
+   "label": "泡在漱口杯裡游仰式",
+   "frames": 4,
+   "hold": 10,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "party_blower",
+   "label": "戴派對帽吹紙捲笛",
+   "frames": 4,
+   "hold": 10,
+   "once": true
+  },
+  {
+   "id": "peace_photo",
+   "label": "對著小相機比 YA 拍照",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -5526,6 +5860,23 @@
    "frames": 4,
    "hold": 16,
    "once": true,
+   "daily": true
+  },
+  {
+   "id": "popper_pull",
+   "label": "拉一下派對拉炮，紙花噴出來",
+   "frames": 4,
+   "hold": 12,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "jump_rope",
+   "label": "跳繩",
+   "frames": 4,
+   "hold": 6,
+   "once": false,
+   "secs": 4,
    "daily": true
   }
  ],

@@ -118,7 +118,7 @@ class LivePet(d.Pet):
         ms["last_arrival"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         d.save_mount_state(ms)
         m = self.check_mount_arrival()
-        self.note("今天的新坐騎（荷葉小舟）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
+        self.note("今天的新坐騎（捲毛羊駝）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
         self.note("同一時間不會送第二隻", self.check_mount_arrival() is None)
         QTimer.singleShot(1800, self.ride_mid)
 
@@ -143,11 +143,38 @@ class LivePet(d.Pet):
         ms = d.mount_state()
         self.note("點一下收服、自動騎上去", ms["owned"].get(NEWEST) and self.mount and self.mount["id"] == NEWEST, ms["riding"])
         self.set_state("walk", 2)
+        QTimer.singleShot(1200, self.shot_alpaca)
+
+    def shot_alpaca(self):                      # v1.57 騎著捲毛羊駝散步，再換荷葉小舟淋雨
+        self.shot("riding_alpaca")
+        self.note("捲毛羊駝是地上坐騎（不會飄起來）", self.mount and self.mount.get("kind") == "ground" and self.mount_lift() == 0, self.mount_lift())
+        self.ride("lotus_boat", quiet=True)
+        self.weather_on = lambda: True          # v1.57 荷葉小舟下雨天：假裝在下雨
+        self.sky = "rain"
+        self.set_state("idle", 2)
         QTimer.singleShot(1200, self.shot_lotus)
 
     def shot_lotus(self):                       # v1.56 騎著荷葉小舟在桌面上划水
         self.shot("riding_lotus")
         self.note("荷葉小舟是水上坐騎（不會飄起來）", self.mount and self.mount.get("kind") == "water" and self.mount_lift() == 0, self.mount_lift())
+        self.note("下雨騎荷葉小舟，葉子上多了小水珠", self.lotus_rain_on())
+        del self.weather_on
+        self.sky = ""
+        class R:
+            def random(self):
+                return 0.0
+            def uniform(self, a, b):
+                return (a + b) / 2
+        g0 = d.gems()
+        b = self.check_float_bubble(rnd=R())    # v1.57 泡泡飄過：飄一顆、點破
+        self.note("泡泡飄過：飄來一顆大泡泡", b is not None)
+        if b is not None:
+            for _ in range(20):
+                d.QApplication.processEvents()
+            b.grab().toImage().save(os.path.join(shots, os.environ["LIVE_TAG"] + "_float_bubble.png"))
+            b.mouseReleaseEvent(_Click())
+            b.mouseReleaseEvent(_Click())
+            self.note("點破泡泡得 1 晶石（連點只算一次）", d.gems() == g0 + d.BUBBLE_GEMS, (g0, d.gems()))
         self.ride("glow_jelly", quiet=True)
         self.is_dark = lambda now=None: True    # v1.56 水母夜燈：假裝天黑了
         self.set_state("idle", 2)
@@ -272,7 +299,7 @@ class LivePet(d.Pet):
         QTimer.singleShot(800, done)
 
 
-NEWEST = "lotus_boat"                           # 今天的新坐騎
+NEWEST = "curly_alpaca"                         # 今天的新坐騎
 
 
 class _Click:

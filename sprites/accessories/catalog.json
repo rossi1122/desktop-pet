@@ -1437,5 +1437,105 @@
   ],
   "added": "2026-12-31",
   "event": true
+ },
+ {
+  "id": "alpaca_beanie",
+  "name": "羊駝毛線帽",
+  "slot": "head",
+  "pivot": [
+   16,
+   19
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "tent_clip",
+  "name": "小帳篷髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   23
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "camp_flag_clip",
+  "name": "營地三角旗髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   20
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "camp_specs",
+  "name": "露營圓框眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "cocoa_mustache",
+  "name": "熱可可鬍子",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "tassel_scarf",
+  "name": "羊駝流蘇圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "wood_beads",
+  "name": "營火木珠項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "marshmallow_stick",
+  "name": "烤棉花糖串",
+  "slot": "hand",
+  "pivot": [
+   12,
+   25
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "thermos_cup",
+  "name": "露營保溫杯",
+  "slot": "hand",
+  "pivot": [
+   15,
+   24
+  ],
+  "added": "2027-01-01"
+ },
+ {
+  "id": "camp_kettle",
+  "name": "營火小水壺",
+  "slot": "hand",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2027-01-01"
  }
 ]

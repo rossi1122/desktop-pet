@@ -3175,6 +3175,222 @@
    "pos": "動詞",
    "example": "毎朝シャワーを浴びます。",
    "example_zh": "每天早上沖澡。"
+  },
+  {
+   "level": "N5",
+   "word": "今朝",
+   "reading": "けさ",
+   "meaning": "今天早上",
+   "pos": "名詞",
+   "example": "今朝は七時に起きました。",
+   "example_zh": "今天早上七點起床了。"
+  },
+  {
+   "level": "N5",
+   "word": "今晩",
+   "reading": "こんばん",
+   "meaning": "今晚",
+   "pos": "名詞",
+   "example": "今晩は家で映画を見ます。",
+   "example_zh": "今晚在家看電影。"
+  },
+  {
+   "level": "N5",
+   "word": "先月",
+   "reading": "せんげつ",
+   "meaning": "上個月",
+   "pos": "名詞",
+   "example": "先月、京都へ行きました。",
+   "example_zh": "上個月去了京都。"
+  },
+  {
+   "level": "N5",
+   "word": "来月",
+   "reading": "らいげつ",
+   "meaning": "下個月",
+   "pos": "名詞",
+   "example": "来月から新しい仕事が始まります。",
+   "example_zh": "下個月開始新的工作。"
+  },
+  {
+   "level": "N5",
+   "word": "毎週",
+   "reading": "まいしゅう",
+   "meaning": "每週",
+   "pos": "名詞",
+   "example": "毎週日曜日にプールで泳ぎます。",
+   "example_zh": "每個星期天去游泳池游泳。"
+  },
+  {
+   "level": "N5",
+   "word": "毎月",
+   "reading": "まいつき",
+   "meaning": "每個月",
+   "pos": "名詞",
+   "example": "毎月、本を二冊読みます。",
+   "example_zh": "每個月讀兩本書。"
+  },
+  {
+   "level": "N5",
+   "word": "毎年",
+   "reading": "まいとし",
+   "meaning": "每年",
+   "pos": "名詞",
+   "example": "毎年、お正月に家族と会います。",
+   "example_zh": "每年過年都跟家人見面。"
+  },
+  {
+   "level": "N5",
+   "word": "一昨日",
+   "reading": "おととい",
+   "meaning": "前天",
+   "pos": "名詞",
+   "example": "一昨日は雨でした。",
+   "example_zh": "前天下雨。"
+  },
+  {
+   "level": "N5",
+   "word": "明後日",
+   "reading": "あさって",
+   "meaning": "後天",
+   "pos": "名詞",
+   "example": "明後日、友達が来ます。",
+   "example_zh": "後天朋友要來。"
+  },
+  {
+   "level": "N5",
+   "word": "半分",
+   "reading": "はんぶん",
+   "meaning": "一半",
+   "pos": "名詞",
+   "example": "ケーキを半分食べました。",
+   "example_zh": "蛋糕吃了一半。"
+  },
+  {
+   "level": "N5",
+   "word": "全部",
+   "reading": "ぜんぶ",
+   "meaning": "全部",
+   "pos": "名詞",
+   "example": "宿題は全部終わりました。",
+   "example_zh": "作業全部寫完了。"
+  },
+  {
+   "level": "N5",
+   "word": "始める",
+   "reading": "はじめる",
+   "meaning": "開始（做某事）",
+   "pos": "動詞",
+   "example": "九時に仕事を始めます。",
+   "example_zh": "九點開始工作。"
+  },
+  {
+   "level": "N5",
+   "word": "貸す",
+   "reading": "かす",
+   "meaning": "借給（別人）",
+   "pos": "動詞",
+   "example": "友達に傘を貸しました。",
+   "example_zh": "把傘借給朋友了。"
+  },
+  {
+   "level": "N5",
+   "word": "借りる",
+   "reading": "かりる",
+   "meaning": "借（進來）",
+   "pos": "動詞",
+   "example": "図書館で本を借ります。",
+   "example_zh": "在圖書館借書。"
+  },
+  {
+   "level": "N5",
+   "word": "返す",
+   "reading": "かえす",
+   "meaning": "歸還",
+   "pos": "動詞",
+   "example": "明日、本を返します。",
+   "example_zh": "明天還書。"
+  },
+  {
+   "level": "N5",
+   "word": "並ぶ",
+   "reading": "ならぶ",
+   "meaning": "排隊、排成一排",
+   "pos": "動詞",
+   "example": "店の前に人が並んでいます。",
+   "example_zh": "店門口有人在排隊。"
+  },
+  {
+   "level": "N5",
+   "word": "消す",
+   "reading": "けす",
+   "meaning": "關掉、擦掉",
+   "pos": "動詞",
+   "example": "寝る前に電気を消します。",
+   "example_zh": "睡覺前關燈。"
+  },
+  {
+   "level": "N5",
+   "word": "頼む",
+   "reading": "たのむ",
+   "meaning": "拜託、點（餐）",
+   "pos": "動詞",
+   "example": "コーヒーを二つ頼みました。",
+   "example_zh": "點了兩杯咖啡。"
+  },
+  {
+   "level": "N5",
+   "word": "困る",
+   "reading": "こまる",
+   "meaning": "困擾、傷腦筋",
+   "pos": "動詞",
+   "example": "財布を忘れて困りました。",
+   "example_zh": "忘了帶錢包，好傷腦筋。"
+  },
+  {
+   "level": "N5",
+   "word": "生まれる",
+   "reading": "うまれる",
+   "meaning": "出生",
+   "pos": "動詞",
+   "example": "私は三月に生まれました。",
+   "example_zh": "我是三月出生的。"
+  },
+  {
+   "level": "N5",
+   "word": "太い",
+   "reading": "ふとい",
+   "meaning": "粗、胖",
+   "pos": "形容詞",
+   "example": "この木はとても太いです。",
+   "example_zh": "這棵樹非常粗。"
+  },
+  {
+   "level": "N5",
+   "word": "細い",
+   "reading": "ほそい",
+   "meaning": "細",
+   "pos": "形容詞",
+   "example": "細い道を歩きました。",
+   "example_zh": "走了一條窄窄的小路。"
+  },
+  {
+   "level": "N5",
+   "word": "若い",
+   "reading": "わかい",
+   "meaning": "年輕",
+   "pos": "形容詞",
+   "example": "あの先生はとても若いです。",
+   "example_zh": "那位老師非常年輕。"
+  },
+  {
+   "level": "N5",
+   "word": "低い",
+   "reading": "ひくい",
+   "meaning": "低、矮",
+   "pos": "形容詞",
+   "example": "この机は少し低いです。",
+   "example_zh": "這張桌子有點矮。"
   }
  ]
 }

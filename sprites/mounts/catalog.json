@@ -304,5 +304,39 @@
     1
    ]
   }
+ },
+ {
+  "id": "curly_alpaca",
+  "name": "捲毛羊駝",
+  "kind": "ground",
+  "seat": 38,
+  "rider_dx": -6,
+  "rider_scale": 0.64,
+  "added": "2027-01-01",
+  "arrival": "tent_pop",
+  "arrival_name": "從一頂小帳篷裡鑽出來",
+  "desc": "奶油色的捲捲毛一團一團的，長長的脖子、頭頂一撮蓬蓬的瀏海，背上鋪著紅橘青綠條紋的織毯、兩邊垂著流蘇。載著你慢慢散步，走一步點一下頭，停下來就嚼一嚼。",
+  "food": [
+   "herb",
+   "potato",
+   "pineapple"
+  ],
+  "ride": 26,
+  "frames": {
+   "idle": 2,
+   "move": 4
+  },
+  "bob": {
+   "idle": [
+    0,
+    0
+   ],
+   "move": [
+    0,
+    -1,
+    0,
+    -1
+   ]
+  }
  }
 ]
