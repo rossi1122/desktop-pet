@@ -1537,5 +1537,105 @@
    15
   ],
   "added": "2027-01-01"
+ },
+ {
+  "id": "whale_clip",
+  "name": "小鯨魚髮夾",
+  "slot": "head",
+  "pivot": [
+   16,
+   24
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "meteor_band",
+  "name": "流星髮箍",
+  "slot": "head",
+  "pivot": [
+   16,
+   18
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "star_specs",
+  "name": "星座眼鏡",
+  "slot": "face",
+  "pivot": [
+   16,
+   15
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "moon_sticker",
+  "name": "彎月臉貼",
+  "slot": "face",
+  "pivot": [
+   16,
+   16
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "whale_scarf",
+  "name": "鯨尾圍巾",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "star_sand",
+  "name": "星砂瓶項鍊",
+  "slot": "neck",
+  "pivot": [
+   16,
+   8
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "comet_pin",
+  "name": "彗星胸針",
+  "slot": "neck",
+  "pivot": [
+   16,
+   14
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "telescope",
+  "name": "觀星小望遠鏡",
+  "slot": "hand",
+  "pivot": [
+   11,
+   26
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "star_lantern",
+  "name": "許願星星燈",
+  "slot": "hand",
+  "pivot": [
+   11,
+   27
+  ],
+  "added": "2027-01-02"
+ },
+ {
+  "id": "star_scroll",
+  "name": "星圖卷軸",
+  "slot": "hand",
+  "pivot": [
+   10,
+   22
+  ],
+  "added": "2027-01-02"
  }
 ]

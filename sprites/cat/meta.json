@@ -220,6 +220,18 @@
   "boat_breeze_1": 3,
   "boat_breeze_2": 3,
   "boat_breeze_3": 3,
+  "tent_tail_0": 0,
+  "tent_tail_1": 0,
+  "tent_tail_2": 0,
+  "tent_tail_3": 0,
+  "bubble_swat_0": 0,
+  "bubble_swat_1": 0,
+  "bubble_swat_2": -4,
+  "bubble_swat_3": 0,
+  "yarn_push_0": 0,
+  "yarn_push_1": 0,
+  "yarn_push_2": 0,
+  "yarn_push_3": 1,
   "chair_0": -6,
   "chair_1": -6,
   "chair_2": -6,
@@ -319,7 +331,15 @@
   "jump_rope_0": 0,
   "jump_rope_1": -5,
   "jump_rope_2": 0,
-  "jump_rope_3": -5
+  "jump_rope_3": -5,
+  "roast_mallow_0": 4,
+  "roast_mallow_1": 4,
+  "roast_mallow_2": 4,
+  "roast_mallow_3": 4,
+  "warmup_0": -1,
+  "warmup_1": 0,
+  "warmup_2": 0,
+  "warmup_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -3654,6 +3674,154 @@
     38
    ]
   },
+  "tent_tail_0": {},
+  "tent_tail_1": {},
+  "tent_tail_2": {},
+  "tent_tail_3": {},
+  "bubble_swat_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_swat_1": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "bubble_swat_2": {
+   "hand": [
+    49,
+    26
+   ],
+   "head": [
+    32,
+    5
+   ],
+   "eyes": [
+    32,
+    15
+   ],
+   "neck": [
+    32,
+    31
+   ]
+  },
+  "bubble_swat_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "yarn_push_0": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "yarn_push_1": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "yarn_push_2": {
+   "hand": [
+    48,
+    43
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "yarn_push_3": {
+   "hand": [
+    47,
+    47
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    36
+   ]
+  },
   "chair_0": {
    "hand": [
     41,
@@ -5225,6 +5393,134 @@
     32,
     30
    ]
+  },
+  "roast_mallow_0": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "roast_mallow_1": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "roast_mallow_2": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "roast_mallow_3": {
+   "head": [
+    32,
+    13
+   ],
+   "eyes": [
+    32,
+    23
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "warmup_0": {
+   "hand": [
+    49,
+    29
+   ],
+   "head": [
+    32,
+    8
+   ],
+   "eyes": [
+    32,
+    18
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "warmup_1": {
+   "hand": [
+    45,
+    46
+   ],
+   "head": [
+    30,
+    9
+   ],
+   "eyes": [
+    30,
+    19
+   ],
+   "neck": [
+    30,
+    35
+   ]
+  },
+  "warmup_2": {
+   "hand": [
+    51,
+    30
+   ],
+   "head": [
+    34,
+    9
+   ],
+   "eyes": [
+    34,
+    19
+   ],
+   "neck": [
+    34,
+    35
+   ]
+  },
+  "warmup_3": {
+   "hand": [
+    47,
+    46
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "actions": [
@@ -5570,6 +5866,28 @@
    "secs": 8
   },
   {
+   "id": "tent_tail",
+   "label": "鑽進帳篷門簾裡，只露出尾巴甩來甩去",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "bubble_swat",
+   "label": "跳起來拍飄過去的肥皂泡",
+   "frames": 4,
+   "hold": 10,
+   "once": true
+  },
+  {
+   "id": "yarn_push",
+   "label": "把毛線球從桌上推下去，看著它掉",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -5787,6 +6105,23 @@
    "once": false,
    "secs": 4,
    "daily": true
+  },
+  {
+   "id": "roast_mallow",
+   "label": "蹲在小營火旁邊烤棉花糖",
+   "frames": 4,
+   "hold": 16,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "warmup",
+   "label": "做伸展操",
+   "frames": 4,
+   "hold": 12,
+   "once": false,
+   "secs": 5,
+   "daily": true
   }
  ],
  "tag_frames": {
@@ -5889,6 +6224,10 @@
    23,
    5
   ],
+  "tent_tail_0": null,
+  "tent_tail_1": null,
+  "tent_tail_2": null,
+  "tent_tail_3": null,
   "nap_0": null,
   "nap_1": null,
   "nap_2": null,
@@ -5935,6 +6274,18 @@
   ],
   "hula_hoop_3": [
    22,
+   31,
+   23,
+   5
+  ],
+  "warmup_1": [
+   19,
+   31,
+   23,
+   5
+  ],
+  "warmup_2": [
+   23,
    31,
    23,
    5

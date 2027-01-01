@@ -223,6 +223,18 @@
   "peace_photo_1": 0,
   "peace_photo_2": 0,
   "peace_photo_3": 0,
+  "cocoa_wipe_0": 0,
+  "cocoa_wipe_1": 0,
+  "cocoa_wipe_2": 0,
+  "cocoa_wipe_3": 0,
+  "snow_steps_0": 0,
+  "snow_steps_1": -1,
+  "snow_steps_2": 0,
+  "snow_steps_3": -1,
+  "star_wish_0": 0,
+  "star_wish_1": 0,
+  "star_wish_2": 0,
+  "star_wish_3": 0,
   "chair_0": -5,
   "chair_1": -5,
   "chair_2": -5,
@@ -322,7 +334,15 @@
   "jump_rope_0": 0,
   "jump_rope_1": -5,
   "jump_rope_2": 0,
-  "jump_rope_3": -5
+  "jump_rope_3": -5,
+  "roast_mallow_0": 4,
+  "roast_mallow_1": 4,
+  "roast_mallow_2": 4,
+  "roast_mallow_3": 4,
+  "warmup_0": -1,
+  "warmup_1": 0,
+  "warmup_2": 0,
+  "warmup_3": 0
  },
  "anchors": {
   "idle_0": {
@@ -3613,6 +3633,198 @@
     35
    ]
   },
+  "cocoa_wipe_0": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cocoa_wipe_1": {
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cocoa_wipe_2": {
+   "hand": [
+    54,
+    27
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "cocoa_wipe_3": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "snow_steps_0": {
+   "hand": [
+    60,
+    47
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "snow_steps_1": {
+   "hand": [
+    62,
+    45
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "snow_steps_2": {
+   "hand": [
+    63,
+    43
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "snow_steps_3": {
+   "hand": [
+    62,
+    45
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "star_wish_0": {
+   "hand": [
+    63,
+    43
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "star_wish_1": {
+   "hand": [
+    63,
+    43
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "star_wish_2": {
+   "hand": [
+    63,
+    43
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
+  "star_wish_3": {
+   "hand": [
+    63,
+    43
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
+  },
   "chair_0": {
    "hand": [
     56,
@@ -5184,6 +5396,134 @@
     32,
     30
    ]
+  },
+  "roast_mallow_0": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "roast_mallow_1": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "roast_mallow_2": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "roast_mallow_3": {
+   "head": [
+    32,
+    14
+   ],
+   "eyes": [
+    32,
+    24
+   ],
+   "neck": [
+    32,
+    39
+   ]
+  },
+  "warmup_0": {
+   "hand": [
+    64,
+    29
+   ],
+   "head": [
+    32,
+    9
+   ],
+   "eyes": [
+    32,
+    19
+   ],
+   "neck": [
+    32,
+    34
+   ]
+  },
+  "warmup_1": {
+   "hand": [
+    60,
+    46
+   ],
+   "head": [
+    30,
+    10
+   ],
+   "eyes": [
+    30,
+    20
+   ],
+   "neck": [
+    30,
+    35
+   ]
+  },
+  "warmup_2": {
+   "hand": [
+    66,
+    30
+   ],
+   "head": [
+    34,
+    10
+   ],
+   "eyes": [
+    34,
+    20
+   ],
+   "neck": [
+    34,
+    35
+   ]
+  },
+  "warmup_3": {
+   "hand": [
+    62,
+    46
+   ],
+   "head": [
+    32,
+    10
+   ],
+   "eyes": [
+    32,
+    20
+   ],
+   "neck": [
+    32,
+    35
+   ]
   }
  },
  "sleep_is_spin": true,
@@ -5331,6 +5671,18 @@
   ],
   "hula_hoop_3": [
    6,
+   32,
+   55,
+   5
+  ],
+  "warmup_1": [
+   3,
+   32,
+   55,
+   5
+  ],
+  "warmup_2": [
+   7,
    32,
    55,
    5
@@ -5665,6 +6017,28 @@
    "once": true
   },
   {
+   "id": "cocoa_wipe",
+   "label": "喝熱可可留下奶泡鬍子，趕快擦乾淨",
+   "frames": 4,
+   "hold": 14,
+   "once": true
+  },
+  {
+   "id": "snow_steps",
+   "label": "戴羊駝毛線帽在雪地上踩腳印",
+   "frames": 4,
+   "hold": 8,
+   "once": false,
+   "secs": 5
+  },
+  {
+   "id": "star_wish",
+   "label": "對著流星雙手合十許願",
+   "frames": 4,
+   "hold": 16,
+   "once": true
+  },
+  {
    "id": "chair",
    "label": "坐椅子翹腳",
    "frames": 4,
@@ -5877,6 +6251,23 @@
    "hold": 6,
    "once": false,
    "secs": 4,
+   "daily": true
+  },
+  {
+   "id": "roast_mallow",
+   "label": "蹲在小營火旁邊烤棉花糖",
+   "frames": 4,
+   "hold": 16,
+   "once": true,
+   "daily": true
+  },
+  {
+   "id": "warmup",
+   "label": "做伸展操",
+   "frames": 4,
+   "hold": 12,
+   "once": false,
+   "secs": 5,
    "daily": true
   }
  ],

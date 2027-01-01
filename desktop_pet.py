@@ -42,7 +42,7 @@ from PySide6.QtCore import (Qt, QTimer, QRectF, QPointF, QObject, Signal, QLockF
                             QStandardPaths)
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QIcon, QAction, QActionGroup,
                            QPainterPath, QPen, QFont, QFontMetrics, QTransform, QCursor, QImage,
-                           QRadialGradient, QPolygonF)
+                           QRadialGradient, QPolygonF, QLinearGradient, QBrush)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog,
                                QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QScrollArea, QFrame, QFileDialog, QGridLayout, QDateEdit,
@@ -144,6 +144,16 @@ DEFAULT_SETTINGS = {
     "_focus_streak 說明": "專注連續天數：連續 2 天以上有完成專注，專注時頭上出現小火焰和天數；false = 關掉",
     "float_bubbles": True,
     "_float_bubbles 說明": "泡泡飄過：偶爾有一顆大肥皂泡從螢幕下面飄上來，點破得 1 晶石（一天最多 3 顆）；false = 關掉",
+    "rare_bubble": True,
+    "_rare_bubble 說明": "稀有泡泡：泡泡飄過偶爾是金色的，點破得 3 晶石（一天最多 1 顆）；false = 只有普通泡泡",
+    "streak_colors": True,
+    "_streak_colors 說明": "專注火焰變色：連續專注 7 天火焰變藍色、30 天變金色（只是畫面）；false = 一直是橘色",
+    "lotus_seeds": True,
+    "_lotus_seeds 說明": "荷葉採蓮子：騎荷葉小舟時偶爾漂來一顆蓮蓬，點一下得到食材「蓮子」（一天最多 2 顆）；false = 關掉",
+    "alpaca_blanket": True,
+    "_alpaca_blanket 說明": "羊駝毛毯暖呼呼：15 度以下騎捲毛羊駝，身上多一條小毛毯、不會冷到發抖；false = 關掉",
+    "weekend_morning": True,
+    "_weekend_morning 說明": "週末早晨：週六、週日第一次見面，寵物做伸展操說「今天不用早起～」；false = 關掉",
     "train_stamps": True,
     "_train_stamps 說明": "車站章集點：每天第一次騎蒸汽小火車頭時蓋一個原創車站章，集滿 7 個送晶石；false = 關掉",
     "countdown_cheer": True,
@@ -1762,6 +1772,21 @@ def focus_streak(st, day=None):
         n += 1
         d -= datetime.timedelta(days=1)
     return n
+
+
+# v1.58 專注火焰變色：橘色（一開始）、藍色（7 天）、金色（30 天），由亮到暗 6 個顏色
+FLAME_PALETTES = {"orange": [(250, 220, 90), (250, 200, 70), (244, 150, 60), (240, 120, 50), (230, 90, 50), (200, 70, 40)],
+                  "blue": [(220, 240, 255), (170, 220, 255), (120, 190, 250), (90, 150, 240), (70, 110, 220), (50, 80, 180)],
+                  "gold": [(255, 252, 220), (255, 240, 150), (250, 220, 90), (240, 196, 60), (220, 170, 40), (180, 130, 30)]}
+
+
+def streak_color(n):
+    """連續專注 n 天的火焰是什麼顏色（設定 streak_colors 關掉就一直是橘色）"""
+    if S["streak_colors"]:
+        for need, col in STREAK_COLORS:
+            if n >= need:
+                return col
+    return "orange"
 
 
 def mmss(sec):
@@ -4257,7 +4282,8 @@ CHORUS_COOLDOWN, CHORUS_CHANCE, CHORUS_SECS = 90, 0.35, 2.5
 # v1.53 騎乘時撿到的東西：海邊尋寶（水上坐騎 → 小貝殼）、紙鶴信差（大紙鶴 → 小紙條）
 #   setting：設定檔開關、per_day：一天最多幾個、gems：點一下得幾顆晶石、chance：每分鐘出現的機率
 RIDE_FINDS = {"shell": {"setting": "beach_finds", "per_day": 3, "gems": 2, "chance": 0.22, "name": "小貝殼"},
-              "letter": {"setting": "crane_letters", "per_day": 2, "gems": 1, "chance": 0.25, "name": "小紙條"}}
+              "letter": {"setting": "crane_letters", "per_day": 2, "gems": 1, "chance": 0.25, "name": "小紙條"},
+              "lotus": {"setting": "lotus_seeds", "per_day": 2, "gems": 0, "chance": 0.25, "name": "蓮蓬"}}   # v1.58 得到食材「蓮子」
 LETTER_MOUNTS = {"paper_crane"}
 RIDE_FIND_LIFE = 90                 # 撿到的東西在桌面上停幾秒，沒點就漂走／飛走
 LETTER_TIPS = ["記得站起來伸伸懶腰喔！", "喝一口水吧～", "看看遠方，讓眼睛休息 20 秒", "今天也辛苦了，慢慢來就好",
@@ -4288,6 +4314,12 @@ WEEKEND_LAZY_CHANCE, WEEKEND_WALK = 0.2, 0.6
 FOCUS_STREAK_MIN = 2                 # v1.57 專注連續幾天以上才在頭上顯示小火焰
 # v1.57 泡泡飄過：一天最多幾顆、點破得幾顆晶石、每分鐘出現的機率、從下面飄到上面要幾秒
 BUBBLE_PER_DAY, BUBBLE_GEMS, BUBBLE_CHANCE, BUBBLE_RISE_SECS = 3, 1, 0.06, 14
+# v1.58 稀有泡泡：飄出來的泡泡有幾成機率是金色的、點破得幾顆晶石、一天最多幾顆
+RARE_BUBBLE_CHANCE, RARE_BUBBLE_GEMS, RARE_BUBBLE_PER_DAY = 0.12, 3, 1
+# v1.58 專注火焰變色：連續幾天以上變什麼顏色（由大到小）
+STREAK_COLORS = [(30, "gold"), (7, "blue")]
+LOTUS_SEED_MOUNTS = {"lotus_boat"}   # v1.58 荷葉採蓮子：會漂來蓮蓬的坐騎
+ALPACA_WARM_MOUNTS, ALPACA_WARM_TEMP = {"curly_alpaca"}, 15.0   # v1.58 羊駝毛毯暖呼呼：幾度以下蓋毛毯
 STAMP_GOAL, STAMP_GEMS = 7, 10
 STATION_NAMES = ["晨霧站", "麥田站", "風車站", "小溪站", "楓葉站", "星砂站", "終點山丘站"]
 # v1.55 常客徽章：連續幾天去過桌面地圖上同一個地點，送一枚徽章和晶石
@@ -4390,9 +4422,10 @@ GLIDE_SECONDS = 7.0                       # 體力 0 段時可以滑翔幾秒，
 POT_MAX = 5                               # 一次最多放 5 個食材
 INGREDIENTS = {"mushroom": "林間蘑菇", "berry": "紅莓", "herb": "香草", "fish": "河魚",
                "honey": "蜂蜜", "potato": "地瓜", "cricket": "蟋蟀",
-               "mango": "芒果", "pineapple": "鳳梨", "pearl": "珍珠"}
+               "mango": "芒果", "pineapple": "鳳梨", "pearl": "珍珠", "lotus_seed": "蓮子"}
 ING_WEIGHT = {"mushroom": 3, "berry": 3, "herb": 3, "fish": 2, "honey": 2, "potato": 3, "cricket": 2,
-              "mango": 2, "pineapple": 2, "pearl": 2}
+              "mango": 2, "pineapple": 2, "pearl": 2,
+              "lotus_seed": 0}                   # v1.58 蓮子只有騎荷葉小舟採得到（禮物盒、散步不會掉）
 ING_SEASON = {"mango": (5, 6, 7, 8, 9)}          # 芒果是夏天的水果：夏天很常撿到，其他季節很少
 BUFFS = {"speed": "腳步輕快", "warm": "暖呼呼", "glow": "閃閃發光", "stamina": "精力充沛"}
 BUFF_DESC = {"speed": "走路變快", "warm": "不怕冷", "glow": "全身亮晶晶", "stamina": "滑翔體力少用一半"}
@@ -4421,6 +4454,7 @@ DISHES = {        # id: (名稱, 每個食材補幾個半顆心, 效果, 每個�
     "dubious_green": ("綠油油的料理", 0, None, 0),
     "dubious_purple": ("紫嘟嘟的料理", 0, None, 0),
     "dubious_gold":  ("黃澄澄的料理", 0, None, 0),
+    "lotus_soup":    ("蓮子湯", 2, "warm", 4),            # v1.58 荷葉採蓮子
 }
 FAILED_DISHES = {"dubious", "dubious_green", "dubious_purple", "dubious_gold"}
 FAVORITE_DISH = {"gecko": {"roast_cricket"}, "cat": {"roast_fish", "herb_fish"}, "tooth": {"herb_tea"}}
@@ -4474,7 +4508,7 @@ def cook(ings):
     if len(kinds) == 1:
         return {"mushroom": "skewer", "fish": "roast_fish", "potato": "roast_potato", "berry": "roast_berry",
                 "honey": "honey_candy", "herb": "herb_tea", "mango": "mango_slice",
-                "pineapple": "roast_pineapple", "pearl": "brown_pearl"}[ings[0]]
+                "pineapple": "roast_pineapple", "pearl": "brown_pearl", "lotus_seed": "lotus_soup"}[ings[0]]
     return "mixed"
 
 
@@ -6975,6 +7009,9 @@ TRANSITIONS = {
     "gacha": {"name": "扭蛋機", "switch": 54, "end": 108},             # v1.57
     "countdown": {"name": "跨年倒數", "switch": 50, "end": 100},
     "curtain": {"name": "窗簾拉開", "switch": 46, "end": 98},
+    "tent_swap": {"name": "帳篷換人", "switch": 44, "end": 96},       # v1.58
+    "smoke_ring": {"name": "營火煙圈", "switch": 48, "end": 100},
+    "yarn_ball": {"name": "毛線球", "switch": 50, "end": 104},
 }
 
 
@@ -9705,6 +9742,7 @@ ARRIVALS = {
     "soap_bubble": {"name": "裝在一顆大肥皂泡裡飄下來，落地「啵」一聲破掉", "frames": 124},   # v1.55 發光水母
     "bud_bloom": {"name": "從一朵大花苞裡一片一片開出來", "frames": 128},   # v1.56 荷葉小舟
     "tent_pop": {"name": "從一頂小帳篷裡鑽出來", "frames": 130},   # v1.57 捲毛羊駝
+    "star_fall": {"name": "跟著一串流星落下來，最後一顆變成坐騎", "frames": 116},   # v1.58 迷你空中鯨
 }
 # v1.47 坐騎餵食、騎乘小旅行
 MOUNT_LOVE_MAX = 10                 # 親密度最多 10 顆愛心
@@ -10687,6 +10725,85 @@ class MountArrival(QWidget):
         p.drawPolygon(QPolygonF([QPointF(0, -h - 9 * s), QPointF(8 * s, -h - 7.5 * s + wave), QPointF(0, -h - 5.5 * s)]))
         p.restore()
 
+    def paint_meteor(self, p, hx, hy, dx, dy, r, length, alpha=1.0):
+        """一顆原創的小流星：白黃色的圓頭，後面拖一條漸漸變淡的光尾巴（dx, dy：往哪個方向飛）"""
+        n = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / n, dy / n
+        tail = QPointF(hx - ux * length, hy - uy * length)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(max(0.0, min(1.0, alpha)))
+        grad = QLinearGradient(QPointF(hx, hy), tail)
+        grad.setColorAt(0.0, QColor(255, 236, 150, 230))
+        grad.setColorAt(0.5, QColor(250, 170, 200, 120))
+        grad.setColorAt(1.0, QColor(150, 180, 250, 0))
+        p.setPen(QPen(QBrush(grad), max(1.5, r * 1.3), Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(hx, hy), tail)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 250, 220))
+        p.drawEllipse(QPointF(hx, hy), r, r)
+        p.setBrush(QColor(255, 255, 255))
+        p.drawEllipse(QPointF(hx - r * 0.25, hy - r * 0.25), r * 0.45, r * 0.45)
+        p.restore()
+
+    def paint_star_burst(self, p, cx, cy, age, size, col=None):
+        """落地的小星光：一顆五角星變大再變淡，旁邊四個小光點往外飛（age 0～1）"""
+        if not 0 <= age <= 1:
+            return
+        col = col or QColor(255, 226, 110)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(1 - age)
+        r = size * (0.5 + age)
+        pts = []
+        for k in range(10):
+            a = -math.pi / 2 + k * math.pi / 5
+            rr = r if k % 2 == 0 else r * 0.45
+            pts.append(QPointF(cx + math.cos(a) * rr, cy + math.sin(a) * rr))
+        p.setPen(QPen(QColor(200, 140, 40), max(1.0, SIZE / 64)))
+        p.setBrush(col)
+        p.drawPolygon(QPolygonF(pts))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 240))
+        for k in range(4):
+            a = math.pi / 4 + k * math.pi / 2
+            d_ = size * (0.6 + 1.4 * age)
+            p.drawEllipse(QPointF(cx + math.cos(a) * d_, cy + math.sin(a) * d_), size * 0.12, size * 0.12)
+        p.restore()
+
+    def paint_arrival_star_fall(self, p, t):
+        """跟著一串流星落下來：右上方一顆一顆劃下來四顆小流星（拖著光尾巴），落地各冒一朵小星光 →
+        最後一顆最大的流星落在正中間、「叮」地炸開一大朵星星光 → 迷你空中鯨從光裡慢慢變大游出來，停在你面前"""
+        s = self.ms / 64
+        ground = self.h_
+        dur = 18
+        for t0, fxr in ((6, 0.2), (18, 0.8), (30, 0.36), (42, 0.64)):       # 四顆小流星：落在兩邊
+            u = (t - t0) / dur
+            lx, ly = self.w_ * fxr, ground - 5 * s
+            sx, sy = lx + self.w_ * 0.3, -6 * s
+            if 0 <= u < 1:
+                e = u * u
+                self.paint_meteor(p, sx + (lx - sx) * e, sy + (ly - sy) * e, lx - sx, ly - sy, 3.0 * s, 30 * s)
+            elif u >= 1:
+                self.paint_star_burst(p, lx, ly, (t - t0 - dur) / 14, 8 * s)
+        big0, big_dur = 56, 24                                             # 最後一顆大流星
+        cx, cy = self.w_ / 2, ground - self.ms * 0.45
+        u = (t - big0) / big_dur
+        if 0 <= u < 1:
+            e = u * u
+            sx, sy = self.w_ * 0.95, -10 * s
+            self.paint_meteor(p, sx + (cx - sx) * e, sy + (cy - sy) * e, cx - sx, cy - sy, 4.0 * s, 36 * s)
+        hit = big0 + big_dur
+        if t >= hit:
+            self.paint_star_burst(p, cx, cy, (t - hit) / 26, 14 * s, QColor(255, 236, 150))
+        if t >= hit + 4:                                                    # 鯨魚從星光裡變大游出來
+            k = min(1.0, (t - hit - 4) / 26)
+            e = 1 - (1 - k) ** 2
+            sc = 0.2 + 0.8 * e
+            lift = (1 - e) * self.ms * 0.3 + 2 * s * math.sin(t * 0.15) * (1 - k * 0.5)
+            self.draw_mount(p, self.w_ / 2, ground - lift, scale=sc, state="move" if k < 1 else "idle",
+                            step=t // 5, opacity=min(1.0, 0.25 + k))
+
     def paint_arrival_tent_pop(self, p, t):
         """從一頂小帳篷裡鑽出來：地上「啪」地撐開一頂原創的橘色小帳篷 → 帳篷左右晃、裡面有東西在動（冒出小塵土）→
         門簾往兩邊收起來 → 捲毛羊駝從帳篷裡一步一步走出來、越走越近 → 帳篷收起來折成一小包不見"""
@@ -10828,11 +10945,12 @@ class RideFind(QWidget):
         self.sz = int(max(32, SIZE * 0.42))
         self.setFixedSize(self.sz, self.sz)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("咦？漂來一個小貝殼…點一下撿起來" if kind == "shell" else "大紙鶴送來一張小紙條！點一下打開")
+        self.setToolTip({"shell": "咦？漂來一個小貝殼…點一下撿起來", "lotus": "漂來一顆蓮蓬！點一下採下來"}.get(
+            kind, "大紙鶴送來一張小紙條！點一下打開"))
         self.t, self.popped, self.taken = 0, 0, False
         geo = pet.screen_geo()
         self.life = RIDE_FIND_LIFE * FPS
-        if kind == "shell":                                   # 從離寵物比較遠的那一邊漂過來
+        if kind in ("shell", "lotus"):                        # 從離寵物比較遠的那一邊漂過來
             start_left = pet.x() + SIZE / 2 > geo.center().x()
             self.x0 = geo.left() if start_left else geo.right() - self.sz
             tx = pet.x() - self.sz - 8 if start_left else pet.x() + SIZE + 8
@@ -10884,6 +11002,8 @@ class RideFind(QWidget):
         s = self.sz / 32
         if self.kind == "shell":
             self.paint_shell(p, s)
+        elif self.kind == "lotus":
+            self.paint_lotus_pod(p, s)
         else:
             self.paint_letter(p, s)
         if not self.popped and (self.t // 10) % 3 == 0:       # 一閃一閃的小星光
@@ -10934,6 +11054,35 @@ class RideFind(QWidget):
             x = k * 8 * s + sh
             p.drawArc(QRectF(x, self.sz * 0.82, 8 * s, 5 * s), 0, 180 * 16)
 
+    def paint_lotus_pod(self, p, s):
+        """v1.58 原創的小蓮蓬：翠綠色的倒圓錐，上面一個一個小洞，帶一小截莖，浮在小浪上輕輕晃"""
+        bob = math.sin(self.t * 0.15) * 1.5 * s
+        p.save()
+        p.translate(self.sz / 2, self.sz * 0.6 + bob)
+        p.rotate(math.sin(self.t * 0.08) * 6)
+        p.setPen(QPen(QColor(80, 140, 70), max(1.5, 2 * s)))
+        p.drawLine(QPointF(0, 2 * s), QPointF(-2 * s, 9 * s))
+        p.setPen(QPen(QColor(60, 110, 60), max(1.0, s)))
+        p.setBrush(QColor(120, 180, 100))
+        path = QPainterPath(QPointF(-11 * s, -9 * s))
+        path.lineTo(QPointF(11 * s, -9 * s))
+        path.quadTo(QPointF(8 * s, 3 * s), QPointF(0, 4 * s))
+        path.quadTo(QPointF(-8 * s, 3 * s), QPointF(-11 * s, -9 * s))
+        p.drawPath(path)
+        p.setBrush(QColor(150, 206, 120))
+        p.drawEllipse(QRectF(-11 * s, -12 * s, 22 * s, 6 * s))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(60, 96, 56))
+        for x, y in ((-6, -9), (0, -10), (6, -9), (-3, -8), (3, -8)):
+            p.drawEllipse(QPointF(x * s, y * s), 1.2 * s, 1.0 * s)
+        p.restore()
+        p.setPen(QPen(QColor(92, 170, 228), max(1.5, 1.6 * s)))   # 小浪
+        p.setBrush(Qt.NoBrush)
+        sh = (self.t // 4) % 8 * s
+        for k in range(-1, 4):
+            x = k * 8 * s + sh
+            p.drawArc(QRectF(x, self.sz * 0.82, 8 * s, 5 * s), 0, 180 * 16)
+
     def paint_letter(self, p, s):
         """原創的小紙條：奶油色的紙對折成小信封的樣子，封口一顆水藍色小圓點（跟大紙鶴同一種花色）"""
         tilt = math.sin(self.t * 0.18) * 14 if self.t < self.IN_FRAMES else math.sin(self.t * 0.05) * 3
@@ -10969,15 +11118,16 @@ class RideFind(QWidget):
 class FloatBubble(QWidget):
     """v1.57 泡泡飄過：一顆原創的大肥皂泡（彩虹色的邊、一個白色反光）從螢幕下面左右晃著慢慢飄上去。
     點一下「啵」破掉得晶石；飄出螢幕上面就不見"""
-    def __init__(self, pet, x=None, rnd=None):
+    def __init__(self, pet, x=None, rnd=None, gold=False):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.pet = pet
+        self.gold = bool(gold)                                # v1.58 稀有泡泡：金色的
         self.sz = int(max(36, SIZE * 0.5))
         self.setFixedSize(self.sz, self.sz)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("一顆大泡泡飄過來了！點一下戳破它")
+        self.setToolTip("金色的稀有泡泡！快點一下戳破它" if self.gold else "一顆大泡泡飄過來了！點一下戳破它")
         self.t, self.popped, self.taken = 0, 0, False
         geo = pet.screen_geo()
         r = rnd or random
@@ -11018,7 +11168,7 @@ class FloatBubble(QWidget):
         if self.popped:                                       # 啵！幾滴小水花往外噴
             k = self.popped / 12
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(190, 230, 250, int(230 * (1 - k))))
+            p.setBrush(QColor(250, 214, 110, int(230 * (1 - k))) if self.gold else QColor(190, 230, 250, int(230 * (1 - k))))
             for n in range(8):
                 a = n * math.pi / 4
                 p.drawEllipse(QPointF(c + math.cos(a) * r * (0.6 + k), c + math.sin(a) * r * (0.6 + k)), 2.0, 2.0)
@@ -11026,13 +11176,25 @@ class FloatBubble(QWidget):
             return
         wob = 1 + 0.04 * math.sin(self.t * 0.2)
         grad = QRadialGradient(QPointF(c, c), r)
-        grad.setColorAt(0.0, QColor(255, 255, 255, 10))
-        grad.setColorAt(0.8, QColor(200, 230, 255, 50))
-        grad.setColorAt(1.0, QColor(255, 210, 240, 120))
-        p.setBrush(grad)
-        hue = (self.t * 3) % 360
-        p.setPen(QPen(QColor.fromHsv(hue, 120, 255, 200), max(1.5, self.sz / 28)))
+        if self.gold:                                         # v1.58 金色的稀有泡泡：金黃色的泡泡＋亮晶晶
+            grad.setColorAt(0.0, QColor(255, 250, 220, 40))
+            grad.setColorAt(0.8, QColor(255, 220, 110, 110))
+            grad.setColorAt(1.0, QColor(240, 180, 60, 190))
+            p.setBrush(grad)
+            p.setPen(QPen(QColor(220, 160, 40, 230), max(1.5, self.sz / 24)))
+        else:
+            grad.setColorAt(0.0, QColor(255, 255, 255, 10))
+            grad.setColorAt(0.8, QColor(200, 230, 255, 50))
+            grad.setColorAt(1.0, QColor(255, 210, 240, 120))
+            p.setBrush(grad)
+            hue = (self.t * 3) % 360
+            p.setPen(QPen(QColor.fromHsv(hue, 120, 255, 200), max(1.5, self.sz / 28)))
         p.drawEllipse(QPointF(c, c), r * wob, r / wob)
+        if self.gold and (self.t // 8) % 2 == 0:              # 一閃一閃的小星光
+            p.setPen(QPen(QColor(255, 250, 200), max(1.0, self.sz / 30)))
+            x, y, k = c + r * 0.45, c - r * 0.5, r * 0.18
+            p.drawLine(QPointF(x - k, y), QPointF(x + k, y))
+            p.drawLine(QPointF(x, y - k), QPointF(x, y + k))
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 255, 255, 220))
         p.drawEllipse(QPointF(c - r * 0.4, c - r * 0.4), r * 0.18, r * 0.11)
@@ -11044,7 +11206,7 @@ class FloatBubble(QWidget):
             return
         self.taken = True
         self.popped = 1
-        self.pet.pop_float_bubble(getattr(self, "day", None))
+        self.pet.pop_float_bubble(getattr(self, "day", None), gold=self.gold)
 
     def remove(self):
         self.timer.stop()
@@ -13104,6 +13266,8 @@ class Pet(QWidget):
         self.paint_character(p, oy=oy)
         p.restore()
         self.paint_mount(p, "front")
+        if self.alpaca_warm_on():                                # v1.58 羊駝毛毯暖呼呼：身上蓋一條小毛毯
+            self.paint_alpaca_blanket(p, seat, k, dx)
         if self.chorus_on():                                     # v1.52 坐騎打呼合唱：寵物頭上也冒小哈欠
             self.paint_chorus(p, seat, k, dx)
         if self.steam_on():                                      # v1.54 小火車整點報時：煙囪冒一大團蒸汽
@@ -13112,6 +13276,40 @@ class Pet(QWidget):
             self.paint_jelly_glow(p, behind=False)
         if self.lotus_rain_on():                                 # v1.57 荷葉小舟下雨天：葉子上的小水珠變多
             self.paint_lotus_rain(p)
+        p.restore()
+
+    # ---------- v1.58 羊駝毛毯暖呼呼 ----------
+    def alpaca_warm_on(self):
+        """15 度以下騎著捲毛羊駝：身上蓋一條羊駝毛毯，不會冷到發抖"""
+        return (bool(S["alpaca_blanket"]) and bool(self.mount) and self.mount.get("id") in ALPACA_WARM_MOUNTS
+                and self.temperature is not None and self.temperature < ALPACA_WARM_TEMP)
+
+    def paint_alpaca_blanket(self, p, seat, k, dx):
+        """原創的紅橘青綠條紋小毛毯，從肩膀披到腿上，底下一排奶油色流蘇"""
+        s = SIZE / 64
+        cx = SIZE / 2 + dx
+        top, bot = seat - SIZE * k * 0.5, seat + 2 * s
+        w = SIZE * k * 0.72
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath(QPointF(cx - w * 0.32, top))
+        path.quadTo(QPointF(cx, top - 3 * s), QPointF(cx + w * 0.32, top))
+        path.lineTo(QPointF(cx + w / 2, bot))
+        path.lineTo(QPointF(cx - w / 2, bot))
+        path.closeSubpath()
+        p.setPen(QPen(QColor(140, 50, 40), max(1.0, s)))
+        p.setBrush(QColor(214, 84, 70))
+        p.drawPath(path)
+        for n, col in enumerate((QColor(244, 170, 70), QColor(60, 150, 150), QColor(250, 240, 220))):
+            y = top + (bot - top) * (0.3 + n * 0.2)
+            frac = 0.32 + (0.5 - 0.32) * (y - top) / max(1.0, bot - top)
+            p.setPen(QPen(col, max(1.0, 1.4 * s)))
+            p.drawLine(QPointF(cx - w * frac + s, y), QPointF(cx + w * frac - s, y))
+        p.setPen(QPen(QColor(250, 240, 220), max(1.0, s)))
+        x = cx - w / 2 + 2 * s
+        while x < cx + w / 2 - s:
+            p.drawLine(QPointF(x, bot), QPointF(x, bot + 2 * s))
+            x += 3 * s
         p.restore()
 
     # ---------- v1.57 荷葉小舟下雨天 ----------
@@ -13152,7 +13350,7 @@ class Pet(QWidget):
         """週末偶爾挑一個懶散的動作（躺著、坐著發呆、看書、喝茶）；不是週末或沒抽中 → None"""
         if not self.weekend_lazy_on(day) or (rnd or random).random() >= WEEKEND_LAZY_CHANCE:
             return None
-        acts = [a for a in WEEKEND_LAZY_ACTS if self.action(a)]
+        acts = [a for a in WEEKEND_LAZY_ACTS if self.action(a) and a != self.state]   # v1.58 不要做完又馬上做同一個
         return (rnd or random).choice(acts) if acts else None
 
     # ---------- v1.57 專注連續天數 ----------
@@ -13176,11 +13374,10 @@ class Pet(QWidget):
         q = QPainter(fx)
         flick = (self.frame // 6) % 2
         x0, y0 = 4, 4
-        for yy, (a, b, col) in enumerate(((3, 3, (250, 220, 90)), (2, 4, (250, 200, 70)), (2 - flick, 4, (244, 150, 60)),
-                                          (1, 5, (240, 120, 50)), (1, 5, (230, 90, 50)), (1, 5, (230, 90, 50)),
-                                          (2, 4, (200, 70, 40)))):
+        pal = FLAME_PALETTES[streak_color(n)]                    # v1.58 連續 7 天變藍色、30 天變金色
+        for yy, (a, b, ci) in enumerate(((3, 3, 0), (2, 4, 1), (2 - flick, 4, 2), (1, 5, 3), (1, 5, 4), (1, 5, 4), (2, 4, 5))):
             for xx in range(a, b + 1):
-                q.setPen(QColor(*col))
+                q.setPen(QColor(*pal[ci]))
                 q.drawPoint(x0 + xx, y0 + yy)
         q.setPen(QColor(255, 244, 180))
         q.drawPoint(x0 + 3, y0 + 4)
@@ -13203,35 +13400,49 @@ class Pet(QWidget):
         if (not S["float_bubbles"] or self.float_bubble is not None or self.hatch or self.fs_hidden
                 or self.focusing() or self.state in ("drag", "fall", "faint")):
             return None
-        if quest_progress("bubble_pop", day=day) >= BUBBLE_PER_DAY:
+        normal_left = quest_progress("bubble_pop", day=day) < BUBBLE_PER_DAY
+        gold_left = bool(S["rare_bubble"]) and quest_progress("gold_bubble", day=day) < RARE_BUBBLE_PER_DAY
+        if not normal_left and not gold_left:
             return None
-        if (rnd or random).random() >= BUBBLE_CHANCE:
+        r = rnd or random
+        if r.random() >= BUBBLE_CHANCE:
             return None
-        self.float_bubble = FloatBubble(self, rnd=rnd)
+        gold = gold_left and r.random() >= 1 - RARE_BUBBLE_CHANCE      # v1.58 稀有泡泡：偶爾是金色的
+        if not gold and not normal_left:
+            return None
+        self.float_bubble = FloatBubble(self, rnd=rnd, gold=gold)
         self.float_bubble.day = day
         self.float_bubble.show()
         return self.float_bubble
 
-    def pop_float_bubble(self, day=None):
-        """點破泡泡：晶石 +1（一天最多 3 顆）。回傳得到幾顆晶石"""
-        if quest_progress("bubble_pop", day=day) >= BUBBLE_PER_DAY:
-            return 0
+    def bump_day(self, key, day=None):
+        """今天的次數 +1（day 是測試用的指定日期）"""
         if day is None or day == datetime.date.today():
-            bump_daily("bubble_pop")
-        else:                                                   # 測試用：指定日期
+            bump_daily(key)
+        else:
             st = load_json(STATE_FILE, {})
             dd = st.get("daily", {}) if st.get("daily", {}).get("date") == day.isoformat() else {"date": day.isoformat()}
-            dd["bubble_pop"] = dd.get("bubble_pop", 0) + 1
+            dd[key] = dd.get(key, 0) + 1
             st["daily"] = dd
             save_json(STATE_FILE, st)
+
+    def pop_float_bubble(self, day=None, gold=False):
+        """點破泡泡：晶石 +1（一天最多 3 顆）；v1.58 金色的稀有泡泡 +3（一天最多 1 顆）。回傳得到幾顆晶石"""
+        key, cap, g = ("gold_bubble", RARE_BUBBLE_PER_DAY, RARE_BUBBLE_GEMS) if gold else ("bubble_pop", BUBBLE_PER_DAY, BUBBLE_GEMS)
+        if quest_progress(key, day=day) >= cap:
+            return 0
+        self.bump_day(key, day)
         st = load_json(STATE_FILE, {})
-        st["gems"] = int(st.get("gems", 0) or 0) + BUBBLE_GEMS
+        st["gems"] = int(st.get("gems", 0) or 0) + g
         save_json(STATE_FILE, st)
         if self.state in ("idle", "walk") and not self.mount:
-            self.set_state("happy", 1.0)
+            self.set_state("happy", 1.5 if gold else 1.0)
         if S["chatter_enabled"]:
-            self.speak(f"啵！點破一顆泡泡，晶石 +{BUBBLE_GEMS}（今天第 {quest_progress('bubble_pop', day=day)} 顆）", 3)
-        return BUBBLE_GEMS
+            if gold:
+                self.speak(f"哇！是金色的稀有泡泡！晶石 +{g}", 4)
+            else:
+                self.speak(f"啵！點破一顆泡泡，晶石 +{g}（今天第 {quest_progress('bubble_pop', day=day)} 顆）", 3)
+        return g
 
     # ---------- v1.56 水母夜燈 ----------
     def jelly_glow_on(self, now=None):
@@ -13454,6 +13665,9 @@ class Pet(QWidget):
             return None
         if self.mount.get("id") in LETTER_MOUNTS:
             return "letter"
+        if (self.mount.get("id") in LOTUS_SEED_MOUNTS and S["lotus_seeds"]
+                and quest_progress("find_lotus") < RIDE_FINDS["lotus"]["per_day"]):
+            return "lotus"                                      # v1.58 荷葉採蓮子：今天還沒採滿就先漂蓮蓬
         if self.mount.get("kind") == "water":
             return "shell"
         return None
@@ -13472,7 +13686,8 @@ class Pet(QWidget):
         self.ride_find.day = day
         self.ride_find.show()
         if S["chatter_enabled"]:
-            self.speak("咦？水上漂來一個小貝殼！" if kind == "shell" else f"「{self.mount['name']}」好像帶了一張小紙條回來…", 4)
+            self.speak({"shell": "咦？水上漂來一個小貝殼！", "lotus": "咦？荷葉旁邊漂來一顆蓮蓬！"}.get(
+                kind, f"「{self.mount['name']}」好像帶了一張小紙條回來…"), 4)
         return self.ride_find
 
     def letter_text(self, day=None):
@@ -13496,14 +13711,15 @@ class Pet(QWidget):
         if kind not in RIDE_FINDS or quest_progress(f"find_{kind}", day=day) >= RIDE_FINDS[kind]["per_day"]:
             return 0
         text = self.letter_text(day) if kind == "letter" else ""
-        if day is None or day == datetime.date.today():
-            bump_daily(f"find_{kind}")
-        else:                                                   # 測試用：指定日期
-            st = load_json(STATE_FILE, {})
-            dd = st.get("daily", {}) if st.get("daily", {}).get("date") == day.isoformat() else {"date": day.isoformat()}
-            dd[f"find_{kind}"] = dd.get(f"find_{kind}", 0) + 1
-            st["daily"] = dd
-            save_json(STATE_FILE, st)
+        self.bump_day(f"find_{kind}", day)
+        if kind == "lotus":                                     # v1.58 荷葉採蓮子：得到食材「蓮子」
+            self.add_ingredient("lotus_seed")
+            self.codex_add("find:lotus")
+            if self.state in ("idle", "walk") and not self.mount:
+                self.set_state("happy", 1.2)
+            self.speak(f"採到一顆蓮蓬！剝出「蓮子」放進食材袋（今天第 {quest_progress('find_lotus', day=day)} 顆）\n"
+                       "丟進料理鍋可以煮蓮子湯（右鍵 → 冒險 → 料理鍋）", 6)
+            return 0
         g = RIDE_FINDS[kind]["gems"]
         st = load_json(STATE_FILE, {})
         st["gems"] = int(st.get("gems", 0)) + g
@@ -14723,6 +14939,9 @@ class Pet(QWidget):
         if idle > 300:
             return None
         lines = []
+        weekend = bool(S["weekend_morning"]) and today.weekday() >= 5      # v1.58 週末早晨
+        if weekend:
+            lines.append(f"{'週六' if today.weekday() == 5 else '週日'}早安～今天不用早起～")
         if S["morning_line"]:
             lines.append(f"{greeting_word(dt.hour)}！{morning_line(today)}")
         ups = [c for c in countdown_items(today) if c[1] >= 0][:3]
@@ -14738,6 +14957,8 @@ class Pet(QWidget):
         self.speak("\n".join(lines), 12)
         if any(k == 0 for _, k, _ in ups) and self.state not in ("drag", "fall"):
             self.set_state("happy", 2)
+        elif weekend and not self.mount and self.state in ("idle", "walk", "sleep"):
+            self.do_action("warmup")                              # 週末早晨：先伸展一下
         return "morning"
 
     def on_sun(self, sun):
@@ -15455,6 +15676,7 @@ class Pet(QWidget):
                 self.regen_acc = 0.0
                 self.heal(1, quiet=True)
         if (self.is_cold() and self.outfit != "snow" and not self.buff_on("warm", now)
+                and not self.alpaca_warm_on()                     # v1.58 蓋著羊駝毛毯就不會冷
                 and now - self.cold_said > 20 * 60 and not self.focusing() and not self.hatch
                 and self.state not in ("drag", "fall", "faint")):
             self.cold_said = now
@@ -18510,6 +18732,158 @@ class Pet(QWidget):
         p.drawRoundedRect(QRectF(-2 * s, rod_y - 2 * s, SIZE + 4 * s, 4 * s), 2 * s, 2 * s)
         for x in (-2 * s, SIZE + 2 * s):
             p.drawEllipse(QPointF(x, rod_y), 3 * s, 3 * s)
+        p.restore()
+
+    # ---------- v1.58 換場：帳篷換人、營火煙圈、毛線球 ----------
+    def paint_trans_tent_swap(self, p):
+        """帳篷換人：地上「啪」地撐開一頂原創的橘白小帳篷蓋住舊角色 → 帳篷左右晃、冒出小塵土 →
+        裡面換人 → 門簾往兩邊收起來 → 帳篷收扁不見，站著新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["tent_swap"]["switch"], TRANSITIONS["tent_swap"]["end"]
+        s = SIZE / 64
+        pitch, fold = 12, end - 16
+        self.paint_character(p)
+        if t < pitch:
+            hk = min(1.1, t / pitch * 1.25)
+        elif t < fold:
+            hk = 1.0
+        else:
+            hk = max(0.0, 1 - (t - fold) / (end - fold))
+        if hk <= 0.02:
+            return
+        openk = min(1.0, max(0.0, (t - sw - 6) / 14))
+        tilt = math.sin(t * 0.8) * 3 if pitch <= t < sw else 0.0
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(SIZE / 2, SIZE)
+        p.rotate(tilt)
+        p.scale(1.0, hk)
+        top, wall = -(SIZE + TOP * 0.95), -(SIZE + TOP * 0.1)
+        line = QPen(QColor(170, 100, 40), max(1.0, s))
+        p.setPen(line)
+        p.setBrush(QColor(244, 170, 70))
+        half = SIZE / 2 - s
+        p.drawPolygon(QPolygonF([QPointF(-half, 0), QPointF(-half, wall), QPointF(0, top), QPointF(half, wall), QPointF(half, 0)]))
+        p.setBrush(QColor(250, 240, 220))
+        cw = SIZE * 0.17
+        p.drawPolygon(QPolygonF([QPointF(-cw, 0), QPointF(-cw, top * 0.88), QPointF(0, top), QPointF(cw, top * 0.88), QPointF(cw, 0)]))
+        door = -SIZE * 0.45
+        p.setBrush(QColor(80, 56, 44))
+        p.drawPolygon(QPolygonF([QPointF(-SIZE * 0.13, 0), QPointF(0, door), QPointF(SIZE * 0.13, 0)]))
+        p.setBrush(QColor(236, 214, 180))
+        for side in (-1, 1):                                  # 門簾：打開時往兩邊收
+            inner = side * SIZE * 0.13 * openk * 0.9
+            outer = side * SIZE * 0.15
+            p.drawPolygon(QPolygonF([QPointF(inner, 0), QPointF(0, door), QPointF(outer, 0)]))
+        p.setPen(QPen(QColor(220, 140, 60), max(1.0, s)))
+        for x in (-half + 5 * s, half - 5 * s):
+            p.drawLine(QPointF(x, wall + 8 * s), QPointF(x, -4 * s))
+        p.restore()
+        if pitch <= t < sw and (t // 6) % 2 == 0:               # 裡面有人在動：腳邊冒小塵土
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            x = 8 if (t // 12) % 2 else 56
+            q.setPen(Qt.NoPen)
+            q.setBrush(QColor(214, 196, 168, 200))
+            q.drawEllipse(QPointF(x, 61), 3, 2)
+            q.end()
+            self.draw_fx(p, fx)
+        if sw <= t < sw + 10:
+            fx = self.fx_layer()
+            q = QPainter(fx)
+            self.fx_sparkle(q, 32, 4, 2 + (t - sw) / 4, QColor(255, 220, 120))
+            q.end()
+            self.draw_fx(p, fx)
+
+    def paint_trans_smoke_ring(self, p):
+        """營火煙圈：腳邊升起一小堆原創營火 → 冒出一個大煙圈往上飄、越變越大把角色整個套住 →
+        煙裡面換人 → 煙圈往外散開變淡，營火也熄掉"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["smoke_ring"]["switch"], TRANSITIONS["smoke_ring"]["end"]
+        s = SIZE / 64
+        self.paint_character(p)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        fire = min(1.0, t / 8) if t < end - 14 else max(0.0, (end - t) / 14)
+        if fire > 0:                                          # 營火：兩根木柴＋跳動的火焰
+            cx, gy = SIZE / 2, SIZE
+            p.setPen(QPen(QColor(96, 64, 40), max(1.5, 2 * s)))
+            p.drawLine(QPointF(cx - 9 * s, gy - 1 * s), QPointF(cx + 9 * s, gy - 5 * s))
+            p.drawLine(QPointF(cx + 9 * s, gy - 1 * s), QPointF(cx - 9 * s, gy - 5 * s))
+            fl = (t // 3) % 2
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(244, 150, 60, int(255 * fire)))
+            p.drawPolygon(QPolygonF([QPointF(cx - 6 * s, gy - 3 * s), QPointF(cx - fl * s, gy - (16 + fl * 2) * s * fire), QPointF(cx + 6 * s, gy - 3 * s)]))
+            p.setBrush(QColor(250, 220, 90, int(255 * fire)))
+            p.drawPolygon(QPolygonF([QPointF(cx - 3 * s, gy - 3 * s), QPointF(cx + fl * s, gy - 10 * s * fire), QPointF(cx + 3 * s, gy - 3 * s)]))
+        rise0 = 10
+        if t >= rise0:                                        # 煙圈：越飄越高、越來越大；到換人的時候整個罩住
+            if t < sw:
+                k = (t - rise0) / (sw - rise0)
+                cy = SIZE * (0.9 - 0.42 * k)
+                r = SIZE * (0.1 + 0.5 * k)
+                cover = max(0.0, (k - 0.55) / 0.45)
+                ring_a = 220
+            else:
+                k = (t - sw) / (end - sw)
+                cy = SIZE * 0.48 - SIZE * 0.15 * k
+                r = SIZE * (0.6 + 0.35 * k)
+                cover = max(0.0, 1 - k * 2.2)
+                ring_a = int(220 * max(0.0, 1 - k))
+            if cover > 0:
+                p.setPen(Qt.NoPen)
+                for n in range(7):                            # 蓬蓬的煙團（好幾顆圓疊在一起）
+                    a = n * math.tau / 7 + t * 0.03
+                    p.setBrush(QColor(226, 224, 230, int(235 * cover)))
+                    p.drawEllipse(QPointF(SIZE / 2 + math.cos(a) * r * 0.45, cy + math.sin(a) * r * 0.55), r * 0.55, r * 0.6)
+                p.drawEllipse(QPointF(SIZE / 2, cy), r * 0.7, r * 0.8)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(200, 196, 210, ring_a), max(2.0, r * 0.18)))
+            p.drawEllipse(QPointF(SIZE / 2, cy), r, r * 0.55)
+            p.setPen(QPen(QColor(245, 244, 248, ring_a), max(1.0, r * 0.06)))
+            p.drawEllipse(QPointF(SIZE / 2, cy - r * 0.05), r * 0.9, r * 0.45)
+        p.restore()
+
+    def paint_trans_yarn_ball(self, p):
+        """毛線球：一條粉紅色的原創毛線從旁邊飛過來，一圈一圈把舊角色纏成一顆大毛線球 →
+        毛線球左右滾一滾 → 毛線一圈一圈鬆開，裡面是新角色"""
+        t = self.hatch["t"]
+        sw, end = TRANSITIONS["yarn_ball"]["switch"], TRANSITIONS["yarn_ball"]["end"]
+        s = SIZE / 64
+        wrap_end, unwrap0 = sw - 12, sw + 12
+        if t < wrap_end:
+            k = t / wrap_end
+        elif t < unwrap0:
+            k = 1.0
+        else:
+            k = max(0.0, 1 - (t - unwrap0) / (end - unwrap0 - 6))
+        roll = math.sin((t - wrap_end) * 0.35) * SIZE * 0.07 if wrap_end <= t < unwrap0 else 0.0
+        self.paint_character(p)
+        if k <= 0:
+            return
+        cx, cy = SIZE / 2 + roll, SIZE * 0.52
+        R = SIZE * 0.5
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        fill = max(0.0, (k - 0.55) / 0.45)
+        if fill > 0:
+            p.setPen(QPen(QColor(170, 60, 100), max(1.0, s)))
+            p.setBrush(QColor(240, 130, 160, int(255 * fill)))
+            p.drawEllipse(QPointF(cx, cy), R, R)
+        n = int(k * 16)
+        spin = roll / (SIZE * 0.07) * 20 if roll else 0.0
+        for j in range(n):                                    # 一圈一圈的毛線
+            a = j * 23 + spin
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(a)
+            p.setPen(QPen(QColor(255, 190, 210) if j % 2 else QColor(220, 100, 140), max(1.2, 1.4 * s)))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(0, 0), R * 0.98, R * (0.25 + 0.05 * (j % 5)))
+            p.restore()
+        if t < wrap_end or t >= unwrap0:                      # 還在纏／鬆開：一條毛線拉到旁邊
+            p.setPen(QPen(QColor(220, 100, 140), max(1.2, 1.4 * s)))
+            p.drawLine(QPointF(cx + R * 0.8, cy + R * 0.5), QPointF(SIZE, SIZE - 2 * s))
         p.restore()
 
     def paint_trans_page_turn(self, p):

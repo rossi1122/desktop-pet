@@ -118,7 +118,7 @@ class LivePet(d.Pet):
         ms["last_arrival"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         d.save_mount_state(ms)
         m = self.check_mount_arrival()
-        self.note("今天的新坐騎（捲毛羊駝）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
+        self.note("今天的新坐騎（迷你空中鯨）送上門", m is not None and m["id"] == NEWEST, m and m["id"])
         self.note("同一時間不會送第二隻", self.check_mount_arrival() is None)
         QTimer.singleShot(1800, self.ride_mid)
 
@@ -143,11 +143,22 @@ class LivePet(d.Pet):
         ms = d.mount_state()
         self.note("點一下收服、自動騎上去", ms["owned"].get(NEWEST) and self.mount and self.mount["id"] == NEWEST, ms["riding"])
         self.set_state("walk", 2)
+        QTimer.singleShot(1200, self.shot_whale)
+
+    def shot_whale(self):                       # v1.58 騎著迷你空中鯨在空中游，再換捲毛羊駝（天冷蓋毛毯）
+        self.shot("riding_whale")
+        self.note("迷你空中鯨是飛行坐騎（會飄在空中）", self.mount and self.mount.get("kind") == "fly" and self.mount_lift() > 0, self.mount_lift())
+        self.temp_bk = self.temperature
+        self.temperature = 8.0                  # v1.58 羊駝毛毯暖呼呼：假裝 8 度
+        self.ride("curly_alpaca", quiet=True)
+        self.set_state("walk", 2)
         QTimer.singleShot(1200, self.shot_alpaca)
 
     def shot_alpaca(self):                      # v1.57 騎著捲毛羊駝散步，再換荷葉小舟淋雨
         self.shot("riding_alpaca")
         self.note("捲毛羊駝是地上坐騎（不會飄起來）", self.mount and self.mount.get("kind") == "ground" and self.mount_lift() == 0, self.mount_lift())
+        self.note("8 度騎捲毛羊駝蓋上小毛毯", self.alpaca_warm_on())
+        self.temperature = self.temp_bk
         self.ride("lotus_boat", quiet=True)
         self.weather_on = lambda: True          # v1.57 荷葉小舟下雨天：假裝在下雨
         self.sky = "rain"
@@ -175,6 +186,18 @@ class LivePet(d.Pet):
             b.mouseReleaseEvent(_Click())
             b.mouseReleaseEvent(_Click())
             self.note("點破泡泡得 1 晶石（連點只算一次）", d.gems() == g0 + d.BUBBLE_GEMS, (g0, d.gems()))
+        if self.ride_find is not None:
+            self.ride_find.remove()
+        n0 = int(self.adv["bag"].get("lotus_seed", 0))
+        f = self.check_ride_finds(rnd=R())      # v1.58 荷葉採蓮子：漂來一顆蓮蓬、點一下
+        self.note("騎荷葉小舟漂來蓮蓬", f is not None and f.kind == "lotus", f and f.kind)
+        if f is not None:
+            for _ in range(20):
+                d.QApplication.processEvents()
+            f.grab().toImage().save(os.path.join(shots, os.environ["LIVE_TAG"] + "_lotus_pod.png"))
+            f.mouseReleaseEvent(_Click())
+            f.mouseReleaseEvent(_Click())
+            self.note("點蓮蓬得到 1 顆蓮子（連點只算一次）", int(self.adv["bag"].get("lotus_seed", 0)) == n0 + 1)
         self.ride("glow_jelly", quiet=True)
         self.is_dark = lambda now=None: True    # v1.56 水母夜燈：假裝天黑了
         self.set_state("idle", 2)
@@ -299,7 +322,7 @@ class LivePet(d.Pet):
         QTimer.singleShot(800, done)
 
 
-NEWEST = "curly_alpaca"                         # 今天的新坐騎
+NEWEST = "sky_whale"                            # 今天的新坐騎
 
 
 class _Click:

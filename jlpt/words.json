@@ -3391,6 +3391,222 @@
    "pos": "形容詞",
    "example": "この机は少し低いです。",
    "example_zh": "這張桌子有點矮。"
+  },
+  {
+   "level": "N5",
+   "word": "星",
+   "reading": "ほし",
+   "meaning": "星星",
+   "pos": "名詞",
+   "example": "夜空に星がたくさん見えます。",
+   "example_zh": "夜空中看得到很多星星。"
+  },
+  {
+   "level": "N5",
+   "word": "雲",
+   "reading": "くも",
+   "meaning": "雲",
+   "pos": "名詞",
+   "example": "白い雲がゆっくり動いています。",
+   "example_zh": "白色的雲慢慢地在移動。"
+  },
+  {
+   "level": "N5",
+   "word": "晩",
+   "reading": "ばん",
+   "meaning": "晚上",
+   "pos": "名詞",
+   "example": "晩に友達と電話しました。",
+   "example_zh": "晚上和朋友講了電話。"
+  },
+  {
+   "level": "N5",
+   "word": "門",
+   "reading": "もん",
+   "meaning": "大門",
+   "pos": "名詞",
+   "example": "学校の門の前で待ちます。",
+   "example_zh": "在學校大門前面等。"
+  },
+  {
+   "level": "N5",
+   "word": "村",
+   "reading": "むら",
+   "meaning": "村子",
+   "pos": "名詞",
+   "example": "祖母は小さい村に住んでいます。",
+   "example_zh": "奶奶住在一個小村子裡。"
+  },
+  {
+   "level": "N5",
+   "word": "四角い",
+   "reading": "しかくい",
+   "meaning": "方形的",
+   "pos": "い形容詞",
+   "example": "四角い箱に本を入れました。",
+   "example_zh": "把書放進了方形的箱子裡。"
+  },
+  {
+   "level": "N5",
+   "word": "賑やか",
+   "reading": "にぎやか",
+   "meaning": "熱鬧",
+   "pos": "な形容詞",
+   "example": "夜の町はとても賑やかです。",
+   "example_zh": "晚上的街上非常熱鬧。"
+  },
+  {
+   "level": "N5",
+   "word": "丈夫",
+   "reading": "じょうぶ",
+   "meaning": "堅固、結實",
+   "pos": "な形容詞",
+   "example": "この鞄はとても丈夫です。",
+   "example_zh": "這個包包非常耐用。"
+  },
+  {
+   "level": "N5",
+   "word": "大丈夫",
+   "reading": "だいじょうぶ",
+   "meaning": "沒問題、不要緊",
+   "pos": "な形容詞",
+   "example": "少し寒いですが、大丈夫です。",
+   "example_zh": "有點冷，不過沒關係。"
+  },
+  {
+   "level": "N5",
+   "word": "飛ぶ",
+   "reading": "とぶ",
+   "meaning": "飛",
+   "pos": "動詞",
+   "example": "鳥が空を飛んでいます。",
+   "example_zh": "鳥在天空中飛。"
+  },
+  {
+   "level": "N5",
+   "word": "登る",
+   "reading": "のぼる",
+   "meaning": "爬、登",
+   "pos": "動詞",
+   "example": "日曜日に山に登りました。",
+   "example_zh": "星期天去爬了山。"
+  },
+  {
+   "level": "N5",
+   "word": "鼻",
+   "reading": "はな",
+   "meaning": "鼻子",
+   "pos": "名詞",
+   "example": "寒くて鼻が赤くなりました。",
+   "example_zh": "太冷了，鼻子變紅了。"
+  },
+  {
+   "level": "N5",
+   "word": "靴下",
+   "reading": "くつした",
+   "meaning": "襪子",
+   "pos": "名詞",
+   "example": "新しい靴下を買いました。",
+   "example_zh": "買了新的襪子。"
+  },
+  {
+   "level": "N5",
+   "word": "上着",
+   "reading": "うわぎ",
+   "meaning": "外套",
+   "pos": "名詞",
+   "example": "寒いから上着を着てください。",
+   "example_zh": "很冷，請穿上外套。"
+  },
+  {
+   "level": "N5",
+   "word": "洋服",
+   "reading": "ようふく",
+   "meaning": "衣服",
+   "pos": "名詞",
+   "example": "姉は洋服が大好きです。",
+   "example_zh": "姊姊非常喜歡衣服。"
+  },
+  {
+   "level": "N5",
+   "word": "絵",
+   "reading": "え",
+   "meaning": "畫",
+   "pos": "名詞",
+   "example": "弟は猫の絵を描きました。",
+   "example_zh": "弟弟畫了一張貓的畫。"
+  },
+  {
+   "level": "N5",
+   "word": "葉書",
+   "reading": "はがき",
+   "meaning": "明信片",
+   "pos": "名詞",
+   "example": "旅行先から葉書を出しました。",
+   "example_zh": "從旅行的地方寄了明信片。"
+  },
+  {
+   "level": "N5",
+   "word": "シャワー",
+   "reading": "シャワー",
+   "meaning": "淋浴",
+   "pos": "名詞",
+   "example": "朝、シャワーを浴びます。",
+   "example_zh": "早上沖澡。"
+  },
+  {
+   "level": "N5",
+   "word": "歯ブラシ",
+   "reading": "はブラシ",
+   "meaning": "牙刷",
+   "pos": "名詞",
+   "example": "新しい歯ブラシで歯を磨きます。",
+   "example_zh": "用新牙刷刷牙。"
+  },
+  {
+   "level": "N5",
+   "word": "タオル",
+   "reading": "タオル",
+   "meaning": "毛巾",
+   "pos": "名詞",
+   "example": "タオルで顔を拭きました。",
+   "example_zh": "用毛巾擦了臉。"
+  },
+  {
+   "level": "N5",
+   "word": "ベッド",
+   "reading": "ベッド",
+   "meaning": "床",
+   "pos": "名詞",
+   "example": "毎晩十一時にベッドに入ります。",
+   "example_zh": "每天晚上十一點上床。"
+  },
+  {
+   "level": "N5",
+   "word": "布団",
+   "reading": "ふとん",
+   "meaning": "被子、棉被",
+   "pos": "名詞",
+   "example": "冬は暖かい布団で寝ます。",
+   "example_zh": "冬天蓋暖和的棉被睡覺。"
+  },
+  {
+   "level": "N5",
+   "word": "毛布",
+   "reading": "もうふ",
+   "meaning": "毛毯",
+   "pos": "名詞",
+   "example": "寒い夜は毛布をもう一枚かけます。",
+   "example_zh": "冷的晚上再多蓋一條毛毯。"
+  },
+  {
+   "level": "N5",
+   "word": "ボタン",
+   "reading": "ボタン",
+   "meaning": "按鈕、釦子",
+   "pos": "名詞",
+   "example": "この青いボタンを押してください。",
+   "example_zh": "請按這個藍色的按鈕。"
   }
  ]
 }
